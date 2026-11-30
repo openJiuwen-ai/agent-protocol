@@ -360,7 +360,7 @@ class A4PUserSignatureMethod(Protocol):
 
 #### `src/a4p/credential_store.py`
 
-`A4PCredentialStore` 提供 `save()`、`get()`、`list_for_user()`、`list_all()`。record 使用通用字段 `userId`、`credentialId`、`signatureMethod`、`publicKey`、`details`、`metadata`、`createdAt`；WebAuthn sign count 通过替换 record 更新。
+`A4PCredentialStore` 提供 `save()`、`update()`、`get()`、`list_for_user()`、`list_all()`。record 使用通用字段 `userId`、`credentialId`、`signatureMethod`、`publicKey`、`details`、`metadata`、`createdAt`；WebAuthn sign count 必须通过 `update(credentialId, mutator)` 在存储自身的互斥区内重读、改写并写回，调用方的陈旧快照不得覆盖磁盘上的新值。`WebAuthnSignatureMethod` 在构造时校验该能力：缺少 `update()` 的旧实现在配置阶段即抛 `CredentialStoreCapabilityError`；迁移期可用 `LegacyCredentialStoreAdapter` 包装只实现 `save()`/`get()`/`list_*()` 的旧存储（读改写不再原子，属显式降级）。
 
 | 实现 | 适用范围 | 主要限制 |
 | --- | --- | --- |

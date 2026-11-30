@@ -16,10 +16,13 @@ import pytest
 from a4p import credential_store
 from a4p.credential_store import (
     CREDENTIAL_STORE_SCHEMA_VERSION,
+    CredentialStoreCapabilityError,
     CredentialStoreFormatError,
     CredentialStoreLockError,
     JsonFileCredentialStore,
+    LegacyCredentialStoreAdapter,
     UserCredentialRecord,
+    require_atomic_credential_store,
 )
 from a4p.intent.usage_store import SQLiteIntentTokenUsageStore
 
@@ -439,3 +442,91 @@ def test_json_file_credential_store_reports_replace_contention_as_lock_error(
 def test_lock_contention_classifier_ignores_unrelated_os_errors(error, expected) -> None:
     """只有锁竞争类错误才按超时重试，坏句柄/磁盘满等必须立刻上抛。"""
     assert credential_store._is_lock_contention(error) is expected
+
+
+class _LegacyCredentialStore:
+    """只实现旧契约（save/get/list_*）的自定义存储，用于迁移路径验证。"""
+
+    def __init__(self) -> None:
+        self.records: dict[str, UserCredentialRecord] = {}
+
+    def save(self, record: UserCredentialRecord) -> None:
+        self.records[record.credentialId] = record
+
+    def get(self, credential_id: str) -> UserCredentialRecord | None:
+        return self.records.get(credential_id)
+
+    def list_for_user(self, user_id: str) -> list[UserCredentialRecord]:
+        return [record for record in self.records.values() if record.userId == user_id]
+
+    def list_all(self) -> list[UserCredentialRecord]:
+        return list(self.records.values())
+
+
+def _webauthn_record(credential_id: str = "cred-1", sign_count: int = 5) -> UserCredentialRecord:
+    return UserCredentialRecord(
+        userId="user-1",
+        credentialId=credential_id,
+        signatureMethod="webauthn",
+        publicKey={"format": "cose", "value": "pk"},
+        details={"signCount": sign_count},
+        createdAt="2026-01-01T00:00:00Z",
+    )
+
+
+def test_require_atomic_credential_store_names_the_missing_update() -> None:
+    """缺少 update() 的旧存储在配置期就要报错，并指向迁移适配器。"""
+    with pytest.raises(CredentialStoreCapabilityError) as excinfo:
+        require_atomic_credential_store(_LegacyCredentialStore())
+
+    message = str(excinfo.value)
+    assert "update" in message
+    assert "LegacyCredentialStoreAdapter" in message
+
+
+def test_require_atomic_credential_store_accepts_builtin_stores(tmp_path) -> None:
+    """内置实现（内存/JSON 文件）满足原子更新契约。"""
+    assert require_atomic_credential_store(
+        credential_store.InMemoryCredentialStore()
+    ) is not None
+    assert require_atomic_credential_store(
+        JsonFileCredentialStore(tmp_path / "credentials.json")
+    ) is not None
+
+
+def test_legacy_credential_store_adapter_implements_atomic_update() -> None:
+    """适配器用旧存储的 get/save 实现 update()，signCount 能被更新。"""
+    legacy = _LegacyCredentialStore()
+    adapter = LegacyCredentialStoreAdapter(legacy)
+    assert require_atomic_credential_store(adapter) is adapter
+    adapter.save(_webauthn_record())
+
+    updated = adapter.update(
+        "cred-1",
+        lambda record: replace(record, details={**record.details, "signCount": 6}),
+    )
+
+    assert updated is not None
+    assert updated.details["signCount"] == 6
+    assert legacy.get("cred-1") is not None
+    assert legacy.get("cred-1").details["signCount"] == 6
+
+
+def test_legacy_credential_store_adapter_rejects_credential_id_change() -> None:
+    """适配器与内置实现同语义：update() 不得改 credentialId。"""
+    adapter = LegacyCredentialStoreAdapter(_LegacyCredentialStore())
+    adapter.save(_webauthn_record())
+
+    with pytest.raises(ValueError, match="must not change credentialId"):
+        adapter.update("cred-1", lambda record: replace(record, credentialId="cred-2"))
+
+
+def test_webauthn_method_validates_store_at_construction() -> None:
+    """WebAuthn 方法在配置阶段校验后端能力，缺 update() 不再拖到验签时崩。"""
+    from a4p.user_signature.webauthn import WebAuthnSignatureMethod
+
+    with pytest.raises(CredentialStoreCapabilityError, match="update"):
+        WebAuthnSignatureMethod(_LegacyCredentialStore())
+
+    adapted = WebAuthnSignatureMethod(LegacyCredentialStoreAdapter(_LegacyCredentialStore()))
+    assert isinstance(adapted.credential_store, LegacyCredentialStoreAdapter)

@@ -11,7 +11,13 @@ from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
-from a4p.credential_store import A4PCredentialStore, UserCredentialRecord, utc_now_iso
+from a4p.credential_store import (
+    A4PCredentialStore,
+    UserCredentialRecord,
+    require_atomic_credential_store,
+    update_credential,
+    utc_now_iso,
+)
 from a4p.errors import UserCredentialNotRegisteredError
 from a4p.mandate_security import derive_user_authorization_challenge
 from a4p.user_signature.contracts import (
@@ -83,7 +89,10 @@ class WebAuthnSignatureMethod:
         rp_name: str = "A4P",
         expected_origin: str = "http://localhost:8970",
     ) -> None:
-        self.credential_store = credential_store
+        # Validate the store contract here, not on the first verify(): a store
+        # that only implements save/get/list_* would otherwise fail deep in the
+        # assertion path with an AttributeError.
+        self.credential_store = require_atomic_credential_store(credential_store)
         self.rp_id = rp_id
         self.rp_name = rp_name
         self.expected_origin = expected_origin
@@ -310,7 +319,7 @@ class WebAuthnSignatureMethod:
                 },
             )
 
-        self.credential_store.update(credential_id, _mutate)
+        update_credential(self.credential_store, credential_id, _mutate)
         return outcome[-1] if outcome else (False, "WebAuthn signature invalid")
 
 

@@ -2,10 +2,12 @@
 
 from a4p.client import A4PClient
 from a4p.credential_store import (
+    CredentialStoreCapabilityError,
     CredentialStoreFormatError,
     CredentialStoreLockError,
     InMemoryCredentialStore,
     JsonFileCredentialStore,
+    LegacyCredentialStoreAdapter,
     UserCredentialRecord,
 )
 from a4p.errors import (
@@ -66,6 +68,7 @@ __all__ = [
     "A4PUserSigner",
     "ApprovingA4PUserAuthorizer",
     "CredentialKeyConflictError",
+    "CredentialStoreCapabilityError",
     "CredentialStoreFormatError",
     "CredentialStoreLockError",
     "InMemoryCredentialStore",
@@ -75,6 +78,7 @@ __all__ = [
     "IntentMandate",
     "IntentToken",
     "JsonFileCredentialStore",
+    "LegacyCredentialStoreAdapter",
     "MandateSecurityError",
     "OperationAuthorizationChallenge",
     "OperationAuthorizationCompletionRequest",

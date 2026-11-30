@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from collections.abc import Callable, Iterator
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 
 CREDENTIAL_STORE_SCHEMA_VERSION = 2
@@ -158,6 +158,113 @@ class A4PCredentialStore(Protocol):
 
     def list_all(self) -> list[UserCredentialRecord]:
         """Return all credential records."""
+
+
+_REQUIRED_STORE_METHODS = ("save", "get", "list_for_user", "list_all")
+_StoreT = TypeVar("_StoreT", bound=A4PCredentialStore)
+
+
+class CredentialStoreCapabilityError(TypeError):
+    """Raised when a credential store cannot provide an operation we rely on."""
+
+
+def require_atomic_credential_store(store: _StoreT) -> _StoreT:
+    """Fail at wiring time when *store* cannot do an atomic read-modify-write.
+
+    ``update()`` is what keeps the WebAuthn sign counter from being rolled back
+    by a stale snapshot, so it is part of the contract now. Checking here (when
+    the verifier is configured) turns a store written against the old
+    ``save``/``get``/``list_*`` contract into a clear configuration error
+    instead of an ``AttributeError`` on the first signature verification.
+    """
+    missing = [
+        name
+        for name in (*_REQUIRED_STORE_METHODS, "update")
+        if not callable(getattr(store, name, None))
+    ]
+    if missing:
+        raise CredentialStoreCapabilityError(
+            f"{type(store).__name__} cannot be used as a WebAuthn credential store: "
+            f"missing {', '.join(missing)}. Implement update(credential_id, mutator) "
+            "so the sign-count read-modify-write stays atomic, or wrap a store that "
+            "predates update() in LegacyCredentialStoreAdapter to opt into the "
+            "non-atomic compatibility behaviour."
+        )
+    return store
+
+
+def update_credential(
+    store: A4PCredentialStore,
+    credential_id: str,
+    mutator: Callable[
+        [UserCredentialRecord | None], UserCredentialRecord | None
+    ],
+) -> UserCredentialRecord | None:
+    """Call ``store.update()``, reporting a missing implementation explicitly."""
+    updater = getattr(store, "update", None)
+    if not callable(updater):
+        raise CredentialStoreCapabilityError(
+            f"{type(store).__name__} does not implement update(); an atomic "
+            "read-modify-write is required to update WebAuthn sign counts without "
+            "rolling them back across processes."
+        )
+    return updater(credential_id, mutator)
+
+
+class LegacyCredentialStoreAdapter:
+    """Migration path for credential stores written before ``update()`` existed.
+
+    The adapter implements ``update()`` as ``get()`` + ``save()`` so existing
+    custom stores keep working. That read-modify-write is only as atomic as the
+    wrapped store: two processes can still interleave and roll the sign counter
+    back. Wrap a legacy store explicitly when accepting that limitation is a
+    conscious choice, and implement a real ``update()`` when it is not.
+    """
+
+    def __init__(self, store: A4PCredentialStore) -> None:
+        missing = [
+            name
+            for name in _REQUIRED_STORE_METHODS
+            if not callable(getattr(store, name, None))
+        ]
+        if missing:
+            raise CredentialStoreCapabilityError(
+                f"{type(store).__name__} cannot be adapted: missing {', '.join(missing)}"
+            )
+        self._store = store
+
+    def save(self, record: UserCredentialRecord) -> None:
+        self._store.save(record)
+
+    def get(self, credential_id: str) -> UserCredentialRecord | None:
+        return self._store.get(credential_id)
+
+    def list_for_user(self, user_id: str) -> list[UserCredentialRecord]:
+        return self._store.list_for_user(user_id)
+
+    def list_all(self) -> list[UserCredentialRecord]:
+        return self._store.list_all()
+
+    def update(
+        self,
+        credential_id: str,
+        mutator: Callable[
+            [UserCredentialRecord | None], UserCredentialRecord | None
+        ],
+    ) -> UserCredentialRecord | None:
+        updated = mutator(self._store.get(credential_id))
+        if updated is None:
+            return None
+        if not _valid_record(updated):
+            raise ValueError("Invalid credential record")
+        if updated.credentialId != credential_id:
+            raise ValueError(
+                "update() must not change credentialId "
+                f"({credential_id!r} -> {updated.credentialId!r})"
+            )
+        self._store.save(updated)
+        return updated
+
 
 def utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -376,11 +483,15 @@ class JsonFileCredentialStore(InMemoryCredentialStore):
 
 __all__ = [
     "A4PCredentialStore",
+    "CredentialStoreCapabilityError",
     "CredentialStoreLockError",
     "CREDENTIAL_STORE_SCHEMA_VERSION",
     "CredentialStoreFormatError",
     "InMemoryCredentialStore",
     "JsonFileCredentialStore",
+    "LegacyCredentialStoreAdapter",
     "UserCredentialRecord",
+    "require_atomic_credential_store",
+    "update_credential",
     "utc_now_iso",
 ]
