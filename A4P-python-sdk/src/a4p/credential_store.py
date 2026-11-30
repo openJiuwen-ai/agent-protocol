@@ -150,6 +150,22 @@ class A4PCredentialStore(Protocol):
         values written by another process in between).
         """
 
+    def add_unique(
+        self,
+        record: UserCredentialRecord,
+        matches: Callable[[UserCredentialRecord], bool],
+    ) -> tuple[UserCredentialRecord, bool]:
+        """Insert ``record`` unless an existing record matches, atomically.
+
+        ``matches`` is evaluated against the records as they exist *at that
+        moment*, inside the same critical section as the insert, and returns
+        whether a record already represents the same credential (for Ed25519:
+        same signature method and public key). Returns the record that is now
+        stored plus whether this call created it, so two concurrent
+        registrations of one key produce exactly one record and only one
+        ``created=True`` answer.
+        """
+
     def get(self, credential_id: str) -> UserCredentialRecord | None:
         """Return one credential record by credential id."""
 
@@ -211,6 +227,50 @@ def update_credential(
     return updater(credential_id, mutator)
 
 
+def _add_unique_implementation(
+    store: A4PCredentialStore,
+) -> Callable[
+    [UserCredentialRecord, Callable[[UserCredentialRecord], bool]],
+    tuple[UserCredentialRecord, bool],
+]:
+    adder = getattr(store, "add_unique", None)
+    if not callable(adder):
+        raise CredentialStoreCapabilityError(
+            f"{type(store).__name__} does not implement add_unique(); registering a "
+            "credential must evaluate the duplicate check and write the record in one "
+            "atomic step, otherwise two concurrent registrations of the same key leave "
+            "two credential records behind. Implement add_unique(record, matches), or "
+            "wrap a store that predates it in LegacyCredentialStoreAdapter to opt into "
+            "the non-atomic compatibility behaviour."
+        )
+    return adder
+
+
+def require_unique_registration_store(store: _StoreT) -> _StoreT:
+    """Fail at wiring time when *store* cannot insert a credential atomically.
+
+    Ed25519 registration is idempotent per public key: it looks for an existing
+    record and only then writes. Checking the capability when the method is
+    configured turns a store written against the old contract into a clear
+    configuration error instead of a duplicate credential on a concurrent
+    retry.
+    """
+    _add_unique_implementation(store)
+    return store
+
+
+def add_unique_credential(
+    store: A4PCredentialStore,
+    record: UserCredentialRecord,
+    matches: Callable[[UserCredentialRecord], bool],
+) -> tuple[UserCredentialRecord, bool]:
+    """Call ``store.add_unique()``, reporting a missing implementation explicitly."""
+    adder = _add_unique_implementation(store)
+    if not _valid_record(record):
+        raise ValueError("Invalid credential record")
+    return adder(record, matches)
+
+
 class LegacyCredentialStoreAdapter:
     """Migration path for credential stores written before ``update()`` existed.
 
@@ -265,6 +325,23 @@ class LegacyCredentialStoreAdapter:
         self._store.save(updated)
         return updated
 
+    def add_unique(
+        self,
+        record: UserCredentialRecord,
+        matches: Callable[[UserCredentialRecord], bool],
+    ) -> tuple[UserCredentialRecord, bool]:
+        """Check-then-write through the wrapped store, which is not atomic.
+
+        The adapter exists so a legacy store keeps working; two concurrent
+        registrations of one key can still both pass the check and store two
+        records. Implement ``add_unique()`` on the store to close that window.
+        """
+        for existing in self._store.list_all():
+            if matches(existing):
+                return existing, False
+        self._store.save(record)
+        return record, True
+
 
 def utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -296,6 +373,18 @@ class InMemoryCredentialStore:
                 raise ValueError("Invalid credential record")
             self._records[updated.credentialId] = updated
             return updated
+
+    def add_unique(
+        self,
+        record: UserCredentialRecord,
+        matches: Callable[[UserCredentialRecord], bool],
+    ) -> tuple[UserCredentialRecord, bool]:
+        with self._lock:
+            for existing in self._records.values():
+                if matches(existing):
+                    return existing, False
+            self._records[record.credentialId] = record
+            return record, True
 
     def get(self, credential_id: str) -> UserCredentialRecord | None:
         with self._lock:
@@ -374,6 +463,29 @@ class JsonFileCredentialStore(InMemoryCredentialStore):
             self._records[updated.credentialId] = updated
             return updated
 
+    def add_unique(
+        self,
+        record: UserCredentialRecord,
+        matches: Callable[[UserCredentialRecord], bool],
+    ) -> tuple[UserCredentialRecord, bool]:
+        """Check for a duplicate and insert while holding the file lock.
+
+        The inherited in-memory check would only see this instance's cached
+        records, and another process may have registered the same key since the
+        last refresh, so the check runs against the freshly read payload inside
+        the same critical section as the append.
+        """
+        with self._lock, _exclusive_file_lock(self._lock_path()):
+            payload = self._read_payload_checked()
+            items = payload["credentials"]
+            for item in items:
+                existing = self._record_from_item(item)
+                if existing is not None and matches(existing):
+                    return existing, False
+            items.append(asdict(record))
+            self._flush(payload)
+            self._records[record.credentialId] = record
+            return record, True
 
     def _lock_path(self) -> Path:
         return self.path.with_name(self.path.name + ".lock")
@@ -491,7 +603,9 @@ __all__ = [
     "JsonFileCredentialStore",
     "LegacyCredentialStoreAdapter",
     "UserCredentialRecord",
+    "add_unique_credential",
     "require_atomic_credential_store",
+    "require_unique_registration_store",
     "update_credential",
     "utc_now_iso",
 ]

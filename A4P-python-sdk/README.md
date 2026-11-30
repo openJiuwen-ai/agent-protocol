@@ -173,7 +173,7 @@ note_mcp_a4p smoke tests passed
 保存记录时会保留未知字段及文件中的其他记录。同一个文件有多个写入进程时，读取、合并与落盘
 在该文件的跨进程锁（`<path>.lock`）内完成，WebAuthn sign count 也通过锁内 `update()` 更新，
 不再需要调用方额外协调。自定义凭据存储必须实现 `update(credentialId, mutator)` 做原子读改写；
-只有旧接口的存储可在配置时用 `LegacyCredentialStoreAdapter` 包装后传给 `WebAuthnSignatureMethod`。
+只有旧接口的存储可在配置时用 `LegacyCredentialStoreAdapter` 包装后传给 `WebAuthnSignatureMethod`；Ed25519 注册还需要 `add_unique(record, matches)`，让"按公钥查重 + 写入"在同一临界区内完成，同一密钥的并发注册只会留下一条凭据。
 文件结构或 schema 版本不受支持时，仍会报 `CredentialStoreFormatError`。
 
 ### 运行测试

@@ -10,7 +10,13 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from a4p.credential_store import A4PCredentialStore, UserCredentialRecord, utc_now_iso
+from a4p.credential_store import (
+    A4PCredentialStore,
+    UserCredentialRecord,
+    add_unique_credential,
+    require_unique_registration_store,
+    utc_now_iso,
+)
 from a4p.errors import CredentialKeyConflictError, UserCredentialNotRegisteredError
 from a4p.security import (
     ed25519_public_key_from_base64url,
@@ -65,7 +71,9 @@ class RegisteredEd25519Method:
     signature_method = ED25519_SIGNATURE_METHOD
 
     def __init__(self, credential_store: A4PCredentialStore) -> None:
-        self.credential_store = credential_store
+        # Registration is check-then-write: without an atomic add_unique() two
+        # concurrent registrations of one public key each store a credential.
+        self.credential_store = require_unique_registration_store(credential_store)
 
     def method_policy(self) -> dict[str, Any]:
         return {}
@@ -80,23 +88,6 @@ class RegisteredEd25519Method:
             raise ValueError("metadata must be an object")
         metadata = deepcopy(dict(metadata_raw or {}))
 
-        matching: UserCredentialRecord | None = None
-        for record in self.credential_store.list_all():
-            if (
-                record.signatureMethod == self.signature_method
-                and record.publicKey == public_key
-            ):
-                matching = record
-                break
-        if matching is not None:
-            if matching.userId != user_id:
-                raise CredentialKeyConflictError()
-            return {
-                "registered": True,
-                "created": False,
-                "credential": asdict(matching),
-            }
-
         record = UserCredentialRecord(
             userId=user_id,
             credentialId=f"cred_{secrets.token_urlsafe(32)}",
@@ -105,11 +96,29 @@ class RegisteredEd25519Method:
             metadata=metadata,
             createdAt=utc_now_iso(),
         )
-        self.credential_store.save(record)
+        # 查重与写入必须在同一个原子操作里完成：注册已经移到工作线程，
+        # list_all() 与 save() 之间可以插进另一次注册，两个请求就都会
+        # created=True 并各写一个不同的 credentialId。
+        stored, created = add_unique_credential(
+            self.credential_store,
+            record,
+            lambda existing: (
+                existing.signatureMethod == self.signature_method
+                and existing.publicKey == public_key
+            ),
+        )
+        if not created:
+            if stored.userId != user_id:
+                raise CredentialKeyConflictError()
+            return {
+                "registered": True,
+                "created": False,
+                "credential": asdict(stored),
+            }
         return {
             "registered": True,
             "created": True,
-            "credential": asdict(record),
+            "credential": asdict(stored),
         }
 
     def signing_options(

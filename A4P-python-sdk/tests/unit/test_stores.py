@@ -23,6 +23,7 @@ from a4p.credential_store import (
     LegacyCredentialStoreAdapter,
     UserCredentialRecord,
     require_atomic_credential_store,
+    require_unique_registration_store,
 )
 from a4p.intent.usage_store import SQLiteIntentTokenUsageStore
 
@@ -530,3 +531,44 @@ def test_webauthn_method_validates_store_at_construction() -> None:
 
     adapted = WebAuthnSignatureMethod(LegacyCredentialStoreAdapter(_LegacyCredentialStore()))
     assert isinstance(adapted.credential_store, LegacyCredentialStoreAdapter)
+
+
+def test_require_unique_registration_store_names_the_missing_add_unique() -> None:
+    """缺少 add_unique() 的旧存储在配置期报错，并指向迁移适配器。"""
+    with pytest.raises(CredentialStoreCapabilityError) as excinfo:
+        require_unique_registration_store(_LegacyCredentialStore())
+
+    message = str(excinfo.value)
+    assert "add_unique" in message
+    assert "LegacyCredentialStoreAdapter" in message
+
+
+def test_require_unique_registration_store_accepts_builtin_stores(tmp_path) -> None:
+    """内置实现（内存/JSON 文件）都满足原子注册契约。"""
+    assert require_unique_registration_store(
+        credential_store.InMemoryCredentialStore()
+    ) is not None
+    assert require_unique_registration_store(
+        JsonFileCredentialStore(tmp_path / "credentials.json")
+    ) is not None
+
+
+def test_legacy_credential_store_adapter_add_unique_is_best_effort() -> None:
+    """适配器用旧存储的 list_all/save 实现 add_unique()：命中即返回，未命中才写入。"""
+    legacy = _LegacyCredentialStore()
+    adapter = LegacyCredentialStoreAdapter(legacy)
+    record = _webauthn_record()
+
+    def same_key(existing: UserCredentialRecord) -> bool:
+        return existing.publicKey == record.publicKey
+
+    stored, created = adapter.add_unique(record, same_key)
+    again, created_again = adapter.add_unique(
+        replace(record, credentialId="cred-2"), same_key
+    )
+
+    assert created is True
+    assert stored.credentialId == "cred-1"
+    assert created_again is False
+    assert again.credentialId == "cred-1"
+    assert len(legacy.records) == 1
