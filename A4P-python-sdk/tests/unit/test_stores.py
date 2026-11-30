@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import errno
 import json
 import multiprocessing
+import os
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +17,7 @@ from a4p import credential_store
 from a4p.credential_store import (
     CREDENTIAL_STORE_SCHEMA_VERSION,
     CredentialStoreFormatError,
+    CredentialStoreLockError,
     JsonFileCredentialStore,
     UserCredentialRecord,
 )
@@ -232,6 +236,68 @@ def _save_many_records(store_path: str, tag: str, count: int) -> None:
         store.save(UserCredentialRecord("demo-user", f"cred-{tag}-{index}", "ed25519", {}))
 
 
+def _increment_sign_count(store_path: str, increments: int) -> None:
+    store = JsonFileCredentialStore(store_path)
+
+    def bump(record: UserCredentialRecord | None) -> UserCredentialRecord | None:
+        assert record is not None
+        return replace(
+            record,
+            details={**record.details, "signCount": int(record.details["signCount"]) + 1},
+        )
+
+    for _ in range(increments):
+        store.update("cred-1", bump)
+        time.sleep(0.002)
+
+
+def _hold_lock_file(lock_path: str, ready_path: str, hold_seconds: float) -> None:
+    handle = open(lock_path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        Path(ready_path).write_text("ready", encoding="utf-8")
+        time.sleep(hold_seconds)
+    finally:
+        handle.close()
+
+
+def _mp_context() -> multiprocessing.context.BaseContext:
+    methods = multiprocessing.get_all_start_methods()
+    return multiprocessing.get_context("fork" if "fork" in methods else "spawn")
+
+
+def _run_processes(processes: list[multiprocessing.Process], timeout: float = 180.0) -> None:
+    """启动子进程并收敛结果；超时先终止再失败，避免残留进程污染后续用例。"""
+    for process in processes:
+        process.start()
+    try:
+        for process in processes:
+            process.join(timeout=timeout)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=10)
+                pytest.fail(
+                    f"worker {process.name} still alive after {timeout}s "
+                    f"(exitcode={process.exitcode})"
+                )
+            assert process.exitcode == 0, (
+                f"worker {process.name} exited with {process.exitcode}"
+            )
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=10)
+
+
 def test_json_file_credential_store_keeps_concurrent_cross_process_writes(tmp_path) -> None:
     """两个进程并发写同一凭据文件时，两份记录都必须保留。
 
@@ -243,17 +309,12 @@ def test_json_file_credential_store_keeps_concurrent_cross_process_writes(tmp_pa
         UserCredentialRecord("demo-user", "seed", "ed25519", {})
     )
 
-    methods = multiprocessing.get_all_start_methods()
-    context = multiprocessing.get_context("fork" if "fork" in methods else "spawn")
+    context = _mp_context()
     processes = [
         context.Process(target=_save_many_records, args=(str(path), tag, 40))
         for tag in ("alpha", "beta")
     ]
-    for process in processes:
-        process.start()
-    for process in processes:
-        process.join(timeout=180)
-        assert process.exitcode == 0
+    _run_processes(processes)
 
     credential_ids = {
         record.credentialId for record in JsonFileCredentialStore(path).list_all()
@@ -262,3 +323,119 @@ def test_json_file_credential_store_keeps_concurrent_cross_process_writes(tmp_pa
         f"cred-{tag}-{index}" for tag in ("alpha", "beta") for index in range(40)
     }
     assert credential_ids == expected
+
+
+def test_json_file_credential_store_update_prevents_signcount_rollback(tmp_path) -> None:
+    """并发 update() 递增 signCount 时，最终值必须等于总递增次数。
+
+    只锁 save() 不足以阻止回退：进程 A 读到 signCount=0 后进程 B 先写入 7，
+    A 再用携带 0 的整条快照落盘就把 7 覆盖回旧值（issue #121 的 C 场景）。
+    update() 在锁内重读磁盘记录，因此每次递增都基于最新值。
+    """
+    path = tmp_path / "credentials.json"
+    JsonFileCredentialStore(path).save(
+        UserCredentialRecord(
+            "demo-user",
+            "cred-1",
+            "webauthn",
+            {"format": "cose", "value": "public-key"},
+            details={"signCount": 0},
+        )
+    )
+
+    context = _mp_context()
+    processes = [
+        context.Process(target=_increment_sign_count, args=(str(path), 25))
+        for _ in range(2)
+    ]
+    _run_processes(processes)
+
+    record = JsonFileCredentialStore(path).get("cred-1")
+    assert record is not None
+    assert record.details["signCount"] == 50
+
+
+def test_json_file_credential_store_update_leaves_store_untouched_on_none(tmp_path) -> None:
+    """update() 的 mutator 返回 None 时既不落盘也不改动内存视图。"""
+    path = tmp_path / "credentials.json"
+    store = JsonFileCredentialStore(path)
+    record = UserCredentialRecord("demo-user", "cred-1", "ed25519", {})
+    store.save(record)
+    before = path.read_bytes()
+
+    assert store.update("cred-1", lambda current: None) is None
+    assert path.read_bytes() == before
+    assert store.get("cred-1") == record
+
+
+def test_json_file_credential_store_update_rejects_credential_id_change(tmp_path) -> None:
+    """update() 不允许借 mutator 改 credentialId，避免静默产生重复条目。"""
+    path = tmp_path / "credentials.json"
+    store = JsonFileCredentialStore(path)
+    record = UserCredentialRecord("demo-user", "cred-1", "ed25519", {})
+    store.save(record)
+
+    with pytest.raises(ValueError, match="must not change credentialId"):
+        store.update("cred-1", lambda current: replace(current, credentialId="cred-2"))
+    assert [item.credentialId for item in store.list_all()] == ["cred-1"]
+
+
+def test_json_file_credential_store_lock_timeout_is_reported_as_lock_error(
+    tmp_path, monkeypatch,
+) -> None:
+    """锁被其它进程占用超过超时预算时，两个平台都抛 CredentialStoreLockError。"""
+    path = tmp_path / "credentials.json"
+    store = JsonFileCredentialStore(path)
+    lock_path = path.with_name(path.name + ".lock")
+    ready_path = tmp_path / "lock-ready"
+
+    context = _mp_context()
+    holder = context.Process(
+        target=_hold_lock_file, args=(str(lock_path), str(ready_path), 30.0)
+    )
+    holder.start()
+    try:
+        deadline = time.monotonic() + 15
+        while not ready_path.exists():
+            if time.monotonic() > deadline:
+                pytest.fail("lock holder never became ready")
+            time.sleep(0.01)
+
+        monkeypatch.setattr(credential_store, "LOCK_TIMEOUT_SECONDS", 0.3)
+        with pytest.raises(CredentialStoreLockError):
+            store.save(UserCredentialRecord("demo-user", "cred-1", "ed25519", {}))
+    finally:
+        holder.terminate()
+        holder.join(timeout=10)
+
+
+def test_json_file_credential_store_reports_replace_contention_as_lock_error(
+    tmp_path, monkeypatch,
+) -> None:
+    """os.replace 重试耗尽后抛 CredentialStoreLockError，而不是原始 PermissionError。"""
+    path = tmp_path / "credentials.json"
+    store = JsonFileCredentialStore(path)
+    record = UserCredentialRecord("demo-user", "cred-1", "ed25519", {})
+    store.save(record)
+
+    def fail_replace(source, destination) -> None:
+        raise PermissionError(13, "sharing violation")
+
+    monkeypatch.setattr(credential_store.os, "replace", fail_replace)
+    monkeypatch.setattr(credential_store, "LOCK_RETRY_INTERVAL_SECONDS", 0.0)
+    with pytest.raises(CredentialStoreLockError):
+        store.save(replace(record, details={"updated": True}))
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (PermissionError(errno.EACCES, "busy"), True),
+        (BlockingIOError(errno.EAGAIN, "busy"), True),
+        (OSError(errno.EBADF, "bad file descriptor"), False),
+        (OSError(errno.ENOSPC, "no space left on device"), False),
+    ],
+)
+def test_lock_contention_classifier_ignores_unrelated_os_errors(error, expected) -> None:
+    """只有锁竞争类错误才按超时重试，坏句柄/磁盘满等必须立刻上抛。"""
+    assert credential_store._is_lock_contention(error) is expected
