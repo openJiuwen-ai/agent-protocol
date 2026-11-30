@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
+import threading
 import time
 from typing import Any
 
@@ -46,6 +48,12 @@ class IntentAuthorizationService:
         self.user_signature_method = user_signature_method
         self.token_usage_store = token_usage_store
         self._pending: dict[str, dict[str, Any]] = {}
+        # Verification now runs in a worker thread, so two concurrent complete
+        # requests for the same mandate could both pass verification and both
+        # mint a token. Reserve the mandate for the duration of one completion
+        # to keep the "one authorization, one token" guarantee.
+        self._completions_in_flight: set[str] = set()
+        self._completions_lock = threading.Lock()
 
     async def prepare(
         self,
@@ -91,7 +99,8 @@ class IntentAuthorizationService:
             )
             mandate_id = mandate_identifier(mandate)
             signing_options = (
-                self.user_signature_method.signing_options(
+                await asyncio.to_thread(
+                    self.user_signature_method.signing_options,
                     user_id=user_id,
                     mandate=mandate,
                 )
@@ -140,6 +149,39 @@ class IntentAuthorizationService:
                 rejectReason=f"No pending intent authorization: {mandate_id}",
                 verificationResult=VerificationResult.fail("No pending intent authorization", "AUTHORIZATION_NOT_PENDING"),
             )
+        if not self._claim_completion(mandate_id):
+            # The previous request for this mandate is still verifying: issuing
+            # a second token would break the one-authorization-one-token rule.
+            return IntentAuthorizationResponse(
+                approved=False,
+                rejectReason=f"Intent authorization is already being completed: {mandate_id}",
+                verificationResult=VerificationResult.fail(
+                    "Intent authorization completion already in progress",
+                    "AUTHORIZATION_NOT_PENDING",
+                ),
+            )
+        try:
+            return await self._complete_claimed(mandate_id, signed_mandate, pending)
+        finally:
+            self._release_completion(mandate_id)
+
+    def _claim_completion(self, mandate_id: str) -> bool:
+        with self._completions_lock:
+            if mandate_id in self._completions_in_flight:
+                return False
+            self._completions_in_flight.add(mandate_id)
+            return True
+
+    def _release_completion(self, mandate_id: str) -> None:
+        with self._completions_lock:
+            self._completions_in_flight.discard(mandate_id)
+
+    async def _complete_claimed(
+        self,
+        mandate_id: str,
+        signed_mandate: dict[str, Any],
+        pending: dict[str, Any],
+    ) -> IntentAuthorizationResponse:
         payload = pending["request"]
         mandate = pending["mandate"]
         if not mandate_matches_pending(
@@ -154,7 +196,11 @@ class IntentAuthorizationService:
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, "MANDATE_PENDING_MISMATCH"),
             )
-        valid, reason = verify_intent_mandate(
+        # Signature verification reaches the credential store, where a
+        # cross-process file lock can wait for seconds; keep that wait off the
+        # event loop.
+        valid, reason = await asyncio.to_thread(
+            verify_intent_mandate,
             signed_mandate,
             expected_server=str(payload.get("server") or self.server_id),
             expected_user_id=str(payload.get("userId") or ""),

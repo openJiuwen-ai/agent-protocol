@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 
 from a4p import approve_user_mandate
 from a4p.intent import mandate as intent_mandate
+from a4p.intent import service as intent_service
 from a4p.intent import token as intent_token
 from a4p.intent.usage_store import (
     IntentTokenUsageStoreError,
@@ -731,3 +733,71 @@ def test_custom_intent_display_text_renderer_is_signed() -> None:
         assert completed.intentToken is not None
 
     asyncio.run(run())
+
+
+def test_concurrent_complete_verifies_off_loop_and_issues_one_token(monkeypatch) -> None:
+    """同一 pending 授权的并发完成只能签发一个 token，且验签不占事件循环。
+
+    验签已经移到工作线程：若不做完成占位，两个并发请求会同时看到 pending、
+    同时验签成功并各签发一个 token，一次性语义被破坏。这里用一个会阻塞的
+    verify 卡住第一个请求，确认第二个请求被拒，同时事件循环仍在推进。
+    """
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def blocking_verify(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        calls.append(1)
+        started.set()
+        assert release.wait(timeout=5)
+        return True, ""
+
+    monkeypatch.setattr(intent_service, "verify_intent_mandate", blocking_verify)
+
+    async def run() -> None:
+        server = A4PServer(server_id="local://test", require_user_signature=False)
+        prepared = await server.prepare_intent_authorization(
+            {
+                "agentId": "agent-1",
+                "userId": "user-1",
+                "intent": {
+                    "actions": [{"name": "delete_note", "params": {"note_id": "*"}}]
+                },
+                "validitySeconds": 60,
+            }
+        )
+        assert prepared.mandate is not None
+        approved = approve_user_mandate(prepared.mandate)
+
+        first = asyncio.create_task(
+            server.complete_intent_authorization({"signedMandate": approved})
+        )
+        assert await asyncio.to_thread(started.wait, 5)
+
+        # 工作线程验签期间，事件循环仍能调度其他协程。
+        ticks: list[str] = []
+
+        async def ticker() -> None:
+            ticks.append("tick")
+
+        asyncio.create_task(ticker())
+        await asyncio.sleep(0.02)
+        assert ticks == ["tick"]
+        assert not first.done()
+
+        second = await server.complete_intent_authorization({"signedMandate": approved})
+        assert second.approved is False
+        assert second.verificationResult is not None
+        assert second.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
+
+        release.set()
+        first_result = await first
+        assert first_result.approved is True
+        assert first_result.intentToken is not None
+
+    try:
+        asyncio.run(run())
+    finally:
+        release.set()
+
+    assert calls == [1]

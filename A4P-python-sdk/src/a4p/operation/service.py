@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
+import threading
 import time
 from copy import deepcopy
 from typing import Any
@@ -58,6 +60,10 @@ class OperationAuthorizationService:
         self.require_user_signature = require_user_signature
         self.user_signature_method = user_signature_method
         self._pending: dict[str, dict[str, Any]] = {}
+        # Completion verification runs in a worker thread; reserve the pending
+        # operation so two concurrent requests cannot both be approved.
+        self._completions_in_flight: set[str] = set()
+        self._completions_lock = threading.Lock()
 
     async def prepare(
         self,
@@ -101,7 +107,8 @@ class OperationAuthorizationService:
             )
             operation_id = mandate_identifier(mandate)
             signing_options = (
-                self.user_signature_method.signing_options(
+                await asyncio.to_thread(
+                    self.user_signature_method.signing_options,
                     user_id=user_id,
                     mandate=mandate,
                 )
@@ -155,6 +162,41 @@ class OperationAuthorizationService:
                 rejectReason=f"No pending operation authorization: {operation_id}",
                 verificationResult=VerificationResult.fail("No pending operation authorization", "AUTHORIZATION_NOT_PENDING"),
             )
+        if not self._claim_completion(operation_id):
+            # Another request is already verifying this one-time authorization.
+            return OperationAuthorizationResult(
+                approved=False,
+                rejectReason=f"Operation authorization is already being completed: {operation_id}",
+                verificationResult=VerificationResult.fail(
+                    "Operation authorization completion already in progress",
+                    "AUTHORIZATION_NOT_PENDING",
+                ),
+            )
+        try:
+            return await self._complete_claimed(
+                operation_id, signed_mandate, request_payload, pending
+            )
+        finally:
+            self._release_completion(operation_id)
+
+    def _claim_completion(self, operation_id: str) -> bool:
+        with self._completions_lock:
+            if operation_id in self._completions_in_flight:
+                return False
+            self._completions_in_flight.add(operation_id)
+            return True
+
+    def _release_completion(self, operation_id: str) -> None:
+        with self._completions_lock:
+            self._completions_in_flight.discard(operation_id)
+
+    async def _complete_claimed(
+        self,
+        operation_id: str,
+        signed_mandate: dict[str, Any],
+        request_payload: dict[str, Any],
+        pending: dict[str, Any],
+    ) -> OperationAuthorizationResult:
         mandate = pending["mandate"]
         prepared_request = pending["request"]
         prepared_operation = pending["operation"]
@@ -199,7 +241,10 @@ class OperationAuthorizationService:
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, "OPERATION_MANDATE_MISMATCH"),
             )
-        valid, reason = verify_operation_mandate_for_completion(
+        # Verification reaches the credential store and may wait on its
+        # cross-process lock, so it must not run on the event loop.
+        valid, reason = await asyncio.to_thread(
+            verify_operation_mandate_for_completion,
             signed_mandate,
             expected=current_operation,
             expected_user_id=str(prepared_request.get("userId") or ""),
