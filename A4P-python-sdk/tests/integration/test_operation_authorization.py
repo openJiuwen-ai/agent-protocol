@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import threading
 
 import pytest
 
@@ -9,6 +10,7 @@ from a4p import (
     approve_user_mandate,
     derive_user_authorization_challenge,
 )
+from a4p.operation import service as operation_service
 from a4p.user_signature.webauthn import (
     WebAuthnSignatureMethod,
     b64url_decode,
@@ -280,3 +282,71 @@ def test_operation_webauthn_user_signature_path_is_accepted(
         assert calls == 1
 
     asyncio.run(run())
+
+
+def test_cancelled_complete_keeps_claim_until_background_verification_ends(monkeypatch) -> None:
+    """operation 授权取消后，后台验签仍须完成提交，且占位不能提前释放。
+
+    与 intent 授权同因同解：验签写回的 signCount 不可回滚，取消等待若同时释放
+    完成占位，重试会重复验签并把合法重试判成克隆攻击。
+    """
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def blocking_verify(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        calls.append(1)
+        started.set()
+        assert release.wait(timeout=5)
+        return True, ""
+
+    monkeypatch.setattr(
+        operation_service,
+        "verify_operation_mandate_for_completion",
+        blocking_verify,
+    )
+
+    async def run() -> None:
+        server = A4PServer(server_id="local://test")
+        operation = {"action": "delete_note", "params": {"note_id": "note-1"}}
+        prepared = await server.prepare_operation_authorization(
+            {
+                "agentId": "agent-1",
+                "userId": "user-1",
+                "operation": operation,
+                "validitySeconds": 60,
+            }
+        )
+        assert prepared.mandate is not None
+        signed = sign_user_mandate(prepared.mandate)
+        request = {"signedMandate": signed, "operation": operation}
+
+        task = asyncio.create_task(server.complete_operation_authorization(request))
+        assert await asyncio.to_thread(started.wait, 5)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        retry = await server.complete_operation_authorization(request)
+        assert retry.approved is False
+        assert retry.verificationResult is not None
+        assert retry.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
+        assert calls == [1]
+
+        release.set()
+        for _ in range(200):
+            if not server._operation._completions_in_flight:
+                break
+            await asyncio.sleep(0.01)
+        assert not server._operation._completions_in_flight
+
+        after = await server.complete_operation_authorization(request)
+        assert after.approved is False
+        assert after.rejectReason == f"No pending operation authorization: {signed['operationId']}"
+        assert calls == [1]
+
+    try:
+        asyncio.run(run())
+    finally:
+        release.set()

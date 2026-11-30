@@ -160,10 +160,29 @@ class IntentAuthorizationService:
                     "AUTHORIZATION_NOT_PENDING",
                 ),
             )
-        try:
-            return await self._complete_claimed(mandate_id, signed_mandate, pending)
-        finally:
-            self._release_completion(mandate_id)
+        # 验签会写回 WebAuthn signCount，而线程一旦跑起来就停不下来。把"验签 +
+        # 提交结果"整体放进同一个工作线程，并只在它真正结束后释放完成占位：
+        # 否则调用方取消后占位立刻释放，重试会用同一断言再验一次，这时计数已经
+        # 被后台写过，克隆检测会把合法重试拒掉，授权却仍停在待完成状态。
+        completion = asyncio.ensure_future(
+            asyncio.to_thread(
+                self._complete_claimed, mandate_id, signed_mandate, pending
+            )
+        )
+        completion.add_done_callback(
+            lambda finished: self._completion_finished(mandate_id, finished)
+        )
+        return await asyncio.shield(completion)
+
+    def _completion_finished(
+        self,
+        mandate_id: str,
+        completion: asyncio.Future[Any],
+    ) -> None:
+        self._release_completion(mandate_id)
+        if not completion.cancelled():
+            # 等待方可能已经取消，取走异常以免留下 "never retrieved" 警告。
+            completion.exception()
 
     def _claim_completion(self, mandate_id: str) -> bool:
         with self._completions_lock:
@@ -176,12 +195,14 @@ class IntentAuthorizationService:
         with self._completions_lock:
             self._completions_in_flight.discard(mandate_id)
 
-    async def _complete_claimed(
+    def _complete_claimed(
         self,
         mandate_id: str,
         signed_mandate: dict[str, Any],
         pending: dict[str, Any],
     ) -> IntentAuthorizationResponse:
+        # 本方法整体在工作线程里执行：验签之后的 commit（摘 pending、签发 token）
+        # 必须紧跟着完成，不能在事件循环上另起一段，否则取消会让两者分裂。
         payload = pending["request"]
         mandate = pending["mandate"]
         if not mandate_matches_pending(
@@ -197,10 +218,9 @@ class IntentAuthorizationService:
                 verificationResult=VerificationResult.fail(reason, "MANDATE_PENDING_MISMATCH"),
             )
         # Signature verification reaches the credential store, where a
-        # cross-process file lock can wait for seconds; keep that wait off the
-        # event loop.
-        valid, reason = await asyncio.to_thread(
-            verify_intent_mandate,
+        # cross-process file lock can wait for seconds; this runs off the
+        # event loop precisely so that wait cannot stall other connections.
+        valid, reason = verify_intent_mandate(
             signed_mandate,
             expected_server=str(payload.get("server") or self.server_id),
             expected_user_id=str(payload.get("userId") or ""),
