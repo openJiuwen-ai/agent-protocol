@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -32,8 +33,17 @@ MAX_REQUEST_LINE_SIZE = 8 * 1024
 
 # A peer that connects and then stalls mid-request (slowloris) holds a task and
 # a file descriptor for as long as it likes: asyncio imposes no read timeout of
-# its own, so every read below is bounded by this budget.
+# its own. Every individual read below (one request/header line, or one body
+# chunk of READ_CHUNK_SIZE) must therefore complete within this budget, so a
+# client that keeps making progress is never cut off while a stalled one is
+# dropped after the budget.
 DEFAULT_READ_TIMEOUT_SECONDS = 10.0
+
+# Body chunk granularity for the per-read idle timeout: a peer must deliver
+# READ_CHUNK_SIZE bytes within the read timeout, which both bounds total time
+# for a 1 MiB body and rules out a byte-at-a-time trickle.
+BODY_READ_CHUNK_SIZE = 64 * 1024
+
 
 
 class _PayloadTooLarge(Exception):
@@ -76,6 +86,12 @@ def a4p_http_read_timeout() -> float:
         timeout = float(raw)
     except ValueError:
         raise ValueError(f"A4P_HTTP_READ_TIMEOUT_S must be a number, got {raw!r}") from None
+    # float() happily accepts "inf", "nan" and overflowing literals such as
+    # "1e400"; none of them are usable as a timeout ("inf" never fires, "nan"
+    # fires immediately), so they must fail loudly instead of silently
+    # disabling or collapsing the read budget.
+    if not math.isfinite(timeout):
+        raise ValueError(f"A4P_HTTP_READ_TIMEOUT_S must be finite, got {raw!r}")
     if timeout <= 0:
         raise ValueError(f"A4P_HTTP_READ_TIMEOUT_S must be positive, got {timeout}")
     return timeout
@@ -96,6 +112,11 @@ class A4PHTTPServer:
         self.read_timeout_seconds = (
             a4p_http_read_timeout() if read_timeout_seconds is None else float(read_timeout_seconds)
         )
+        if not math.isfinite(self.read_timeout_seconds):
+            raise ValueError(
+                "read_timeout_seconds must be finite, "
+                f"got {self.read_timeout_seconds!r}"
+            )
         if self.read_timeout_seconds <= 0:
             raise ValueError(
                 f"read_timeout_seconds must be positive, got {self.read_timeout_seconds}"
@@ -128,13 +149,10 @@ class A4PHTTPServer:
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             try:
-                request = await asyncio.wait_for(
-                    self._read_request(reader),
-                    timeout=self.read_timeout_seconds,
-                )
+                request = await self._read_request(reader)
             except (asyncio.TimeoutError, TimeoutError):
                 logger.warning(
-                    "[A4PHTTPServer] dropping client that did not finish its request within %ss",
+                    "[A4PHTTPServer] dropping client that stalled for more than %ss mid-request",
                     self.read_timeout_seconds,
                 )
                 return
@@ -167,11 +185,45 @@ class A4PHTTPServer:
             writer.close()
             await writer.wait_closed()
 
-    async def _read_request(self, reader: asyncio.StreamReader) -> _HTTPRequest | None:
+    async def _read_line(self, reader: asyncio.StreamReader, too_long: str) -> bytes:
+        """Read one CRLF-terminated line, bounded by the per-read timeout."""
         try:
-            first_line = await reader.readline()
-        except ValueError:  # request line longer than the stream limit
-            raise _BadRequest("request line too long") from None
+            return await asyncio.wait_for(
+                reader.readline(), timeout=self.read_timeout_seconds
+            )
+        except ValueError:  # line longer than the stream limit
+            raise _BadRequest(too_long) from None
+
+    async def _read_body(self, reader: asyncio.StreamReader, size: int) -> bytes:
+        """Read exactly *size* bytes as chunks, each bounded by the read timeout.
+
+        Bounding per chunk (instead of the whole body) keeps a legitimately slow
+        upload alive while still cutting a peer that stops sending: every
+        ``BODY_READ_CHUNK_SIZE`` bytes must arrive within the budget, so a
+        byte-at-a-time trickle cannot hold the connection either.
+        """
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining:
+            wanted = min(remaining, BODY_READ_CHUNK_SIZE)
+            try:
+                chunk = await asyncio.wait_for(
+                    reader.readexactly(wanted), timeout=self.read_timeout_seconds
+                )
+            except asyncio.IncompleteReadError:
+                # A peer that declares Content-Length: N and then sends fewer
+                # bytes before closing makes readexactly raise
+                # IncompleteReadError.  That is neither _PayloadTooLarge nor
+                # _BadRequest, so it used to fall through to the generic
+                # handler: a 500 that echoed the exception text back to the
+                # peer.  Report it as a malformed request instead.
+                raise _BadRequest("incomplete body") from None
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+
+    async def _read_request(self, reader: asyncio.StreamReader) -> _HTTPRequest | None:
+        first_line = await self._read_line(reader, "request line too long")
         if not first_line:
             return None
         parts = first_line.decode("iso-8859-1").strip().split(maxsplit=2)
@@ -196,30 +248,17 @@ class A4PHTTPServer:
         if body_size > MAX_BODY_SIZE:
             raise _PayloadTooLarge
         if body_size:
-            try:
-                body = await reader.readexactly(body_size)
-            except asyncio.IncompleteReadError:
-                # A peer that declares Content-Length: N and then sends fewer
-                # bytes before closing makes readexactly raise
-                # IncompleteReadError.  That is neither _PayloadTooLarge nor
-                # _BadRequest, so it used to fall through to the generic
-                # handler below: a 500 that echoed the exception text back to
-                # the peer.  Report it as a malformed request instead.
-                raise _BadRequest("incomplete body") from None
+            body = await self._read_body(reader, body_size)
         else:
             body = b"{}"
         return _HTTPRequest(method=method.upper(), path=path, body=body)
 
-    @staticmethod
-    async def _read_headers(reader: asyncio.StreamReader) -> dict[str, str]:
+    async def _read_headers(self, reader: asyncio.StreamReader) -> dict[str, str]:
         headers: dict[str, str] = {}
         total = 0
         count = 0
         while True:
-            try:
-                raw = await reader.readline()
-            except ValueError:  # header line longer than the stream limit
-                raise _BadRequest("request headers too long") from None
+            raw = await self._read_line(reader, "request headers too long")
             if raw in {b"", b"\n", b"\r\n"}:
                 return headers
             if len(raw) > MAX_HEADER_LINE_SIZE:
