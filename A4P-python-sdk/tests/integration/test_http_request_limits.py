@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import socket
 import time
 
@@ -384,12 +385,18 @@ def test_http_slow_but_progressing_upload_is_not_cut() -> None:
     asyncio.run(run())
 
 
-def test_http_trickling_upload_is_still_cut() -> None:
+def test_http_trickling_upload_is_still_cut(caplog: pytest.LogCaptureFixture) -> None:
     """逐字节挤牙膏的上传仍必须被掐断，避免逐读超时退化成无上限。
 
     每块都要求在一个预算窗口内到齐，所以「每次只发 1 字节」永远凑不满一个
     64 KiB 分块，连接会在预算后关闭（客户端读到 EOF 而不是响应）。
+
+    macOS / Python 3.13 上连接被服务端中止后，``reader.read()`` 会抛出
+    ``BrokenPipeError``（而非 ``ConnectionResetError``）；只捕获后两者会让
+    "服务端已按预期掐断"的用例反而失败。读侧把 ``ConnectionError`` 这一类
+    都当作 EOF，再用日志断言关闭原因确实是读超时，避免把别的异常当成通过。
     """
+    caplog.set_level(logging.WARNING, logger="a4p.http_server")
 
     async def run() -> None:
         server = A4PHTTPServer(
@@ -418,11 +425,16 @@ def test_http_trickling_upload_is_still_cut() -> None:
                     break
             try:
                 data = await asyncio.wait_for(reader.read(), timeout=5)
-            except (ConnectionResetError, ConnectionAbortedError):
-                # 服务端按读超时中止连接时，客户端这次读会以 RST 结束 ——
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # 服务端按读超时中止连接时，客户端这次读会以 RST/EPIPE 结束 ——
                 # 这正是"连接被掐断"的观测形态，等价于读到 EOF。
                 data = b""
             assert data == b"", f"期望服务端主动关闭连接，实际收到 {data[:60]!r}"
+            # 只认读超时导致的关闭：服务端必须在放弃这个连接时留下 warning。
+            assert any(
+                "stalled for more than" in record.getMessage()
+                for record in caplog.records
+            ), [record.getMessage() for record in caplog.records]
         finally:
             if writer is not None:
                 with contextlib.suppress(Exception):
