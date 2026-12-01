@@ -572,3 +572,41 @@ def test_legacy_credential_store_adapter_add_unique_is_best_effort() -> None:
     assert created_again is False
     assert again.credentialId == "cred-1"
     assert len(legacy.records) == 1
+
+
+def _invalid_record() -> UserCredentialRecord:
+    """缺 userId 的记录：save() 会拒收，add_unique() 必须同样拒收。"""
+    return UserCredentialRecord("", "cred-bad", "ed25519", {})
+
+
+def test_in_memory_credential_store_add_unique_rejects_invalid_record() -> None:
+    """add_unique() 是协议的一部分，非法记录不能以 created=True 写进内存。"""
+    store = credential_store.InMemoryCredentialStore()
+
+    with pytest.raises(ValueError, match="Invalid credential record"):
+        store.add_unique(_invalid_record(), lambda existing: False)
+
+    assert store.list_all() == []
+
+
+def test_json_file_credential_store_add_unique_rejects_invalid_record(tmp_path) -> None:
+    """add_unique() 与 save() 对齐：非法记录既不落盘也不进入内存视图。"""
+    path = tmp_path / "credentials.json"
+    store = JsonFileCredentialStore(path)
+
+    with pytest.raises(ValueError, match="Invalid credential record"):
+        store.add_unique(_invalid_record(), lambda existing: False)
+
+    assert store.list_all() == []
+    assert not path.exists()
+
+
+def test_legacy_credential_store_adapter_add_unique_rejects_invalid_record() -> None:
+    """适配器同样校验，避免把非法记录转交给底层旧存储。"""
+    legacy = _LegacyCredentialStore()
+    adapter = LegacyCredentialStoreAdapter(legacy)
+
+    with pytest.raises(ValueError, match="Invalid credential record"):
+        adapter.add_unique(_invalid_record(), lambda existing: False)
+
+    assert legacy.records == {}

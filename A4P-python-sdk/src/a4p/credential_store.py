@@ -336,6 +336,8 @@ class LegacyCredentialStoreAdapter:
         registrations of one key can still both pass the check and store two
         records. Implement ``add_unique()`` on the store to close that window.
         """
+        if not _valid_record(record):
+            raise ValueError("Invalid credential record")
         for existing in self._store.list_all():
             if matches(existing):
                 return existing, False
@@ -379,6 +381,8 @@ class InMemoryCredentialStore:
         record: UserCredentialRecord,
         matches: Callable[[UserCredentialRecord], bool],
     ) -> tuple[UserCredentialRecord, bool]:
+        if not _valid_record(record):
+            raise ValueError("Invalid credential record")
         with self._lock:
             for existing in self._records.values():
                 if matches(existing):
@@ -475,6 +479,8 @@ class JsonFileCredentialStore(InMemoryCredentialStore):
         last refresh, so the check runs against the freshly read payload inside
         the same critical section as the append.
         """
+        if not _valid_record(record):
+            raise ValueError("Invalid credential record")
         with self._lock, _exclusive_file_lock(self._lock_path()):
             payload = self._read_payload_checked()
             items = payload["credentials"]
