@@ -360,7 +360,7 @@ class A4PUserSignatureMethod(Protocol):
 
 #### `src/a4p/credential_store.py`
 
-`A4PCredentialStore` 提供 `save()`、`get()`、`list_for_user()`、`list_all()`。record 使用通用字段 `userId`、`credentialId`、`signatureMethod`、`publicKey`、`details`、`metadata`、`createdAt`；WebAuthn sign count 通过替换 record 更新。
+`A4PCredentialStore` 提供 `save()`、`update()`、`add_unique()`、`get()`、`list_for_user()`、`list_all()`。record 使用通用字段 `userId`、`credentialId`、`signatureMethod`、`publicKey`、`details`、`metadata`、`createdAt`；WebAuthn sign count 必须通过 `update(credentialId, mutator)` 在存储自身的互斥区内重读、改写并写回，调用方的陈旧快照不得覆盖磁盘上的新值。`WebAuthnSignatureMethod` 在构造时校验该能力：缺少 `update()` 的旧实现在配置阶段即抛 `CredentialStoreCapabilityError`；迁移期可用 `LegacyCredentialStoreAdapter` 包装只实现 `save()`/`get()`/`list_*()` 的旧存储（读改写不再原子，属显式降级）。Ed25519 注册按公钥幂等，查重与写入必须落在同一个原子操作里，因此同样由存储提供 `add_unique(record, matches)`：在存储自身的互斥区内用 `matches` 判定是否已有同签名方法、同公钥的记录，命中则原样返回且 `created=False`，未命中才写入。`RegisteredEd25519Method` 在构造时校验该能力，缺 `add_unique()` 的旧存储会抛 `CredentialStoreCapabilityError`，而不是在并发注册时写入两条 `credentialId` 不同的记录。
 
 | 实现 | 适用范围 | 主要限制 |
 | --- | --- | --- |

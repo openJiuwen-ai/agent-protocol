@@ -295,12 +295,22 @@ class A4PHTTPServer:
             return 400, {"error": "bad_request", "message": str(exc)}
 
     async def _dispatch_checked(self, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        # Credential endpoints touch a JSON file guarded by a cross-process
+        # lock: waiting for that lock (up to LOCK_TIMEOUT_SECONDS) must not
+        # stall every other connection on this event loop, so the blocking
+        # store calls run in a worker thread.
         if path == "/a4p/v1/user-credentials/ed25519/register":
-            return 200, self.a4p_server.register_ed25519_credential(payload)
+            return 200, await asyncio.to_thread(
+                self.a4p_server.register_ed25519_credential, payload
+            )
         if path == "/a4p/v1/user-credentials/webauthn/register/options":
-            return 200, self.a4p_server.webauthn_registration_options(payload)
+            return 200, await asyncio.to_thread(
+                self.a4p_server.webauthn_registration_options, payload
+            )
         if path == "/a4p/v1/user-credentials/webauthn/register/verify":
-            return 200, self.a4p_server.verify_webauthn_registration(payload)
+            return 200, await asyncio.to_thread(
+                self.a4p_server.verify_webauthn_registration, payload
+            )
         if path == "/a4p/v1/intent-authorizations/prepare":
             return 200, to_payload(await self.a4p_server.prepare_intent_authorization(payload))
         if path == "/a4p/v1/intent-authorizations/complete":

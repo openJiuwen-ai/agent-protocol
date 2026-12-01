@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -33,6 +34,32 @@ def test_dispatch_returns_404_for_unknown_path() -> None:
 
     assert status == 404
     assert payload == {"error": "not_found"}
+
+
+def test_credential_endpoints_do_not_block_the_event_loop() -> None:
+    """凭据端点必须在线程里跑：等 credential store 锁时不能卡住事件循环。
+
+    另一个进程持锁时，注册/验签会阻塞到 ``LOCK_TIMEOUT_SECONDS``；若直接在
+    事件循环上同步调用，健康检查和其他连接都会一起停摆。这里用一个慢的同步
+    handler 证明分发期间事件循环仍能推进（0.05s 的 sleep 先于 0.2s 的 handler 返回）。
+    """
+
+    class SlowCredentialServer:
+        def register_ed25519_credential(self, payload):  # noqa: ANN001, ANN201
+            time.sleep(0.2)
+            return {"registered": True}
+
+    server = A4PHTTPServer(SlowCredentialServer())  # type: ignore[arg-type]
+
+    async def run() -> None:
+        dispatch = asyncio.create_task(
+            server._dispatch("/a4p/v1/user-credentials/ed25519/register", {})
+        )
+        await asyncio.sleep(0.05)
+        assert not dispatch.done(), "凭据处理仍在事件循环上同步执行"
+        assert await dispatch == (200, {"registered": True})
+
+    asyncio.run(run())
 
 
 def test_a4p_http_port_rejects_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
