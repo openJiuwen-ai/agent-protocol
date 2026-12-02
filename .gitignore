@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 dist/
 scripts/build.log
+
+# Local design testing material is not versioned.
+/.agents/agent-docs/designs/testing/
