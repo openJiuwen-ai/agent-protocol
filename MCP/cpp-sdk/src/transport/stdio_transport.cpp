@@ -134,37 +134,40 @@ bool StdioConnection::Connect()
 
 void StdioConnection::Disconnect(bool runInCallback)
 {
-    if (!connected_) {
+    if (connected_.exchange(false)) {
+        // Remove event handlers
+        if (readEventId_ >= 0) {
+            eventSystem_->RemoveEvent(readEventId_);
+            readEventId_ = -1;
+        }
+
+        if (writeEventId_ >= 0) {
+            eventSystem_->RemoveEvent(writeEventId_);
+            writeEventId_ = -1;
+        }
+
+        // Stop event system
+        eventSystem_->Stop(runInCallback);
+
+        // Stop subprocess if running
+        if (subprocessPid_ > 0) {
+            StopSubprocess();
+        }
+
+        // Notify disconnected
+        if (onDisconnected_) {
+            onDisconnected_("");
+        }
+
+        MCP_LOG(MCP_LOG_LEVEL_INFO, "StdioConnection disconnected");
         return;
     }
 
-    connected_ = false;
-
-    // Remove event handlers
-    if (readEventId_ >= 0) {
-        eventSystem_->RemoveEvent(readEventId_);
-        readEventId_ = -1;
+    // Already disconnected from the event thread (Stop(true) did not join). Wait
+    // for that thread to leave before the caller destroys this connection.
+    if (!runInCallback && eventSystem_) {
+        eventSystem_->Stop(false);
     }
-
-    if (writeEventId_ >= 0) {
-        eventSystem_->RemoveEvent(writeEventId_);
-        writeEventId_ = -1;
-    }
-
-    // Stop event system
-    eventSystem_->Stop(runInCallback);
-
-    // Stop subprocess if running
-    if (subprocessPid_ > 0) {
-        StopSubprocess();
-    }
-
-    // Notify disconnected
-    if (onDisconnected_) {
-        onDisconnected_("");
-    }
-
-    MCP_LOG(MCP_LOG_LEVEL_INFO, "StdioConnection disconnected");
 }
 
 bool StdioConnection::IsConnected() const
@@ -543,6 +546,14 @@ void StdioClientTransport::Connect()
 
     // running_ stays true after the peer drops the connection, so a reconnect
     // goes through the same path as the first connect and replaces connection_.
+    // Stop and join the previous event thread first: replacing connection_
+    // while that thread is still in Disconnect() would free StdioConnection
+    // and EventSystem under it.
+    if (connection_) {
+        connection_->Disconnect(false);
+        connection_.reset();
+    }
+
     // Create connection
     connection_ = std::make_shared<StdioConnection>();
     if (!config_.command.empty()) {

@@ -135,7 +135,13 @@ std::shared_ptr<InitializeResult> SessionRecovery::TryResume(const SessionState&
     }
 
     SessionState live = candidate;
-    session_->RestoreSessionCache(live.serverCapabilities, live.tools);
+    try {
+        session_->RestoreSessionCache(live.serverCapabilities, live.tools);
+    } catch (const std::exception& e) {
+        MCP_LOG(MCP_LOG_LEVEL_WARN, std::string("Cannot restore session cache: ") + e.what());
+        session_->ClearSessionCache();
+        return nullptr;
+    }
     result.status = SessionRecoveryStatus::Resumed;
     RefreshLists(live, &candidate, result);
     Save(live);

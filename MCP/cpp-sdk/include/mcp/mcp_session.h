@@ -76,13 +76,13 @@ public:
 };
 
 /**
- * @brief SessionStore that keeps one JSON file per key: <dir>/<key>.json
+ * @brief SessionStore that keeps one JSON file per key: <dir>/<encoded-key>.json
  *
- * Characters other than letters, digits, '-', '_' and '.' in @p key are replaced with '_',
- * so an endpoint URL can be used as the key. The file is written to a temporary
- * name first and then renamed, so a reader never sees a half-written state.
- * The file is plain text, including the stored session identifier: point it at a
- * directory only the application can read.
+ * Letters, digits, '-', '_' and '.' in @p key are kept; every other character is
+ * percent-encoded so distinct keys cannot share a file. The file is written to a
+ * unique temporary name first and then renamed, so a reader never sees a
+ * half-written state. The file is plain text, including the stored session
+ * identifier: point it at a directory only the application can read.
  */
 class FileSessionStore : public SessionStore {
 public:

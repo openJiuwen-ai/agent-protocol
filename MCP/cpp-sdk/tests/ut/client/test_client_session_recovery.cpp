@@ -39,7 +39,8 @@ namespace {
 
 constexpr auto WAIT = 5s;
 constexpr char STORE_KEY[] = "http://127.0.0.1:8000/mcp";
-constexpr char STORE_FILE[] = "http___127.0.0.1_8000_mcp.json";
+constexpr char STORE_FILE[] = "http%3A%2F%2F127.0.0.1%3A8000%2Fmcp.json";
+constexpr int CONCURRENT_SAVERS = 8;
 constexpr int64_t SAMPLE_SAVED_AT_MS = 1234;
 constexpr size_t TOOLS_PAGE_SIZE = 2;
 constexpr int64_t UNSUPPORTED_SESSION_SAVED_AT_MS = 30;
@@ -505,13 +506,60 @@ TEST_F(FileSessionStoreTest, SaveReplacesThePreviousState)
     auto loaded = store.Load(STORE_KEY);
     ASSERT_EQ(loaded.size(), 1u);
     EXPECT_EQ(json(loaded[0]), json(second));
-    // The endpoint URL became the file name, and no temporary file was left behind.
+    // The encoded endpoint URL became the file name, and no temporary file was left behind.
     const std::set<std::string> files = {STORE_FILE};
     std::set<std::string> actual;
     for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
         actual.insert(entry.path().filename().string());
     }
     EXPECT_EQ(actual, files);
+}
+
+TEST_F(FileSessionStoreTest, DistinctKeysKeepDistinctFiles)
+{
+    FileSessionStore store(dir_);
+    SessionState slash = FullState();
+    slash.sessionId = "session-slash";
+    SessionState underscore = FullState();
+    underscore.sessionId = "session-underscore";
+    store.Save("srv/a", slash);
+    store.Save("srv_a", underscore);
+
+    auto loadedSlash = store.Load("srv/a");
+    auto loadedUnderscore = store.Load("srv_a");
+    ASSERT_EQ(loadedSlash.size(), 1u);
+    ASSERT_EQ(loadedUnderscore.size(), 1u);
+    EXPECT_EQ(loadedSlash[0].sessionId, "session-slash");
+    EXPECT_EQ(loadedUnderscore[0].sessionId, "session-underscore");
+
+    store.Save("https://h:1", slash);
+    store.Save("https___h_1", underscore);
+    EXPECT_EQ(store.Load("https://h:1")[0].sessionId, "session-slash");
+    EXPECT_EQ(store.Load("https___h_1")[0].sessionId, "session-underscore");
+}
+
+TEST_F(FileSessionStoreTest, ConcurrentSaveDoesNotThrow)
+{
+    const SessionState state = FullState();
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    threads.reserve(CONCURRENT_SAVERS);
+    for (int i = 0; i < CONCURRENT_SAVERS; ++i) {
+        threads.emplace_back([&]() {
+            try {
+                FileSessionStore store(dir_);
+                store.Save(STORE_KEY, state);
+            } catch (...) {
+                failures.fetch_add(1);
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+    FileSessionStore store(dir_);
+    EXPECT_EQ(store.Load(STORE_KEY).size(), 1u);
 }
 
 class SessionRecoveryTest : public ::testing::Test {
@@ -893,6 +941,32 @@ TEST_F(SessionRecoveryTest, RecoveryConfigIsRejectedAfterInitialize)
     RecoveryLog log;
     CreateClient(MakeRecovery(store_), log).Initialize().get();
     EXPECT_THROW(client_->SetSessionRecovery(MakeRecovery(store_)), std::runtime_error);
+}
+
+// A custom store can return a tool whose outputSchema is not JSON. Resume must
+// skip that schema and keep the session instead of throwing out of Initialize().
+TEST_F(SessionRecoveryTest, InvalidStoredToolSchemaDoesNotAbortResume)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    auto stored = store_->Load(STORE_KEY);
+    ASSERT_EQ(stored.size(), 1u);
+    Tool broken;
+    broken.name = "broken-schema";
+    broken.outputSchema = "not-json{";
+    stored[0].tools.push_back(std::move(broken));
+    client_.reset();
+
+    auto memory = std::make_shared<MemorySessionStore>();
+    memory->candidates = stored;
+
+    RecoveryLog secondLog;
+    auto init = CreateClient(MakeRecovery(memory), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    EXPECT_EQ(secondLog.Results()[0].status, SessionRecoveryStatus::Resumed);
+    ASSERT_NE(init, nullptr);
+    EXPECT_EQ(transport_->Count("initialize"), 0);
+    EXPECT_EQ(transport_->Count("ping"), 1);
 }
 
 } // namespace

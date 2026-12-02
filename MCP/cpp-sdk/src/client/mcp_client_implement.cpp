@@ -286,13 +286,35 @@ void McpClientImplement::OnSessionDisconnected(const std::string& reason)
         return;
     }
 
-    std::lock_guard<std::mutex> lock(recoveryMutex_);
-    // A recovery is already under way, or the client is closing: it handles the disconnect itself.
-    if (recoveryRunning_.load() || recoveryStop_.load()) {
-        return;
+    std::thread previous;
+    {
+        std::lock_guard<std::mutex> lock(recoveryMutex_);
+        // A recovery is already under way, or the client is closing: it handles the disconnect itself.
+        if (recoveryRunning_.load() || recoveryStop_.load()) {
+            return;
+        }
+        // Claim the slot before dropping the lock so a second disconnect cannot start
+        // another worker while this one joins the previous thread.
+        recoveryRunning_ = true;
+        if (recoveryThread_.joinable()) {
+            previous = std::move(recoveryThread_);
+        }
     }
-    if (recoveryThread_.joinable()) {
-        recoveryThread_.join();
+
+    // Join without recoveryMutex_: the previous worker may be inside ReportRecovery, and
+    // that callback takes the same mutex (SetSessionRecoveryCallback / CloseGracefully).
+    if (previous.joinable()) {
+        if (previous.get_id() == std::this_thread::get_id()) {
+            previous.detach();
+        } else {
+            previous.join();
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(recoveryMutex_);
+    if (recoveryStop_.load()) {
+        recoveryRunning_ = false;
+        return;
     }
     StartReconnect();
 }

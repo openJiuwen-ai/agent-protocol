@@ -441,9 +441,15 @@ void ClientSession::ReceivedRequest(const RequestId& requestId, const Request& r
 void ClientSession::CacheToolSchemas(const std::vector<Tool>& tools)
 {
     for (const auto& tool : tools) {
-        if (tool.outputSchema.has_value()) {
+        if (!tool.outputSchema.has_value()) {
+            continue;
+        }
+        try {
             auto schemaJson = nlohmann::json::parse(tool.outputSchema.value());
             toolOutputSchemas_[tool.name] = schemaJson;
+        } catch (const std::exception& e) {
+            MCP_LOG(MCP_LOG_LEVEL_WARN,
+                    "Ignoring invalid outputSchema for tool " + tool.name + ": " + e.what());
         }
     }
 }

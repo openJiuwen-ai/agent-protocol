@@ -105,7 +105,7 @@ auto init = client->Initialize().get();
 
 断线处理：传输层上报断线后（HTTP 请求连接失败或返回 404；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。回调在恢复线程上调用，`CloseGracefully()` 会停止并等待该线程。
 
-`SessionState`（`mcp_session.h`）保存握手结果（协议版本、capabilities、serverInfo、instructions）、会话标识以及四个列表；`FileSessionStore` 以 JSON 文件 `<key>.json` 存储，key 中的非字母数字字符替换为 `_`。需要对接 Redis / 数据库时实现 `SessionStore` 接口即可（`Load` 可返回多个候选）。
+`SessionState`（`mcp_session.h`）保存握手结果（协议版本、capabilities、serverInfo、instructions）、会话标识以及四个列表；`FileSessionStore` 以 JSON 文件存储，key 中除字母数字、`-`、`_`、`.` 以外的字符做百分号编码，避免不同 key 落到同一文件。需要对接 Redis / 数据库时实现 `SessionStore` 接口即可（`Load` 可返回多个候选）。
 
 注意：
 
