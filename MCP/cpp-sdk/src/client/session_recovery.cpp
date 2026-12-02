@@ -32,10 +32,7 @@ std::shared_ptr<T> Await(std::future<std::shared_ptr<T>>& future, const std::ato
                          std::chrono::milliseconds timeout, const char* what)
 {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (true) {
-        if (stopFlag.load()) {
-            throw std::runtime_error(std::string("Session recovery cancelled while waiting for ") + what);
-        }
+    while (!stopFlag.load()) {
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
             throw std::runtime_error(std::string("Timeout while waiting for ") + what);
@@ -45,6 +42,7 @@ std::shared_ptr<T> Await(std::future<std::shared_ptr<T>>& future, const std::ato
             return future.get();
         }
     }
+    throw std::runtime_error(std::string("Session recovery cancelled while waiting for ") + what);
 }
 
 // Logs a failed list request. A cancelled run is rethrown instead.
@@ -106,7 +104,7 @@ SessionRecovery::SessionRecovery(std::shared_ptr<ClientSession> session, std::sh
 {
 }
 
-std::shared_ptr<InitializeResult> SessionRecovery::Run(SessionRecoveryResult& result)
+std::vector<SessionState> SessionRecovery::LoadCandidates()
 {
     std::vector<SessionState> candidates;
     try {
@@ -116,34 +114,39 @@ std::shared_ptr<InitializeResult> SessionRecovery::Run(SessionRecoveryResult& re
     }
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const SessionState& a, const SessionState& b) { return a.savedAtMs > b.savedAtMs; });
+    return candidates;
+}
 
-    for (const auto& candidate : candidates) {
-        if (stopFlag_->load()) {
-            throw std::runtime_error("Session recovery cancelled");
-        }
-        if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
-                      candidate.protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
-            MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session uses unsupported protocol version " + candidate.protocolVersion);
-            continue;
-        }
-        if (candidate.sessionId.empty() || !transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion)) {
-            MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
-            continue;
-        }
-        if (!ProbeSession()) {
-            continue;
-        }
-
-        SessionState live = candidate;
-        session_->RestoreSessionCache(live.serverCapabilities, live.tools);
-        result.status = SessionRecoveryStatus::Resumed;
-        RefreshLists(live, &candidate, result);
-        Save(live);
-        MCP_LOG(MCP_LOG_LEVEL_INFO, "Resumed session " + live.sessionId);
-        return std::make_shared<InitializeResult>(live.protocolVersion, live.serverCapabilities, live.serverInfo,
-                                                  live.instructions);
+std::shared_ptr<InitializeResult> SessionRecovery::TryResume(const SessionState& candidate,
+                                                             SessionRecoveryResult& result)
+{
+    if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
+                  candidate.protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
+        MCP_LOG(MCP_LOG_LEVEL_INFO,
+                "Stored session uses unsupported protocol version " + candidate.protocolVersion);
+        return nullptr;
+    }
+    if (candidate.sessionId.empty() || !transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion)) {
+        MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
+        return nullptr;
+    }
+    if (!ProbeSession()) {
+        return nullptr;
     }
 
+    SessionState live = candidate;
+    session_->RestoreSessionCache(live.serverCapabilities, live.tools);
+    result.status = SessionRecoveryStatus::Resumed;
+    RefreshLists(live, &candidate, result);
+    Save(live);
+    MCP_LOG(MCP_LOG_LEVEL_INFO, "Resumed session " + live.sessionId);
+    return std::make_shared<InitializeResult>(live.protocolVersion, live.serverCapabilities, live.serverInfo,
+                                              live.instructions);
+}
+
+std::shared_ptr<InitializeResult> SessionRecovery::Reinitialize(const std::vector<SessionState>& candidates,
+                                                                SessionRecoveryResult& result)
+{
     // No stored session could be resumed: start from a fresh handshake.
     transport_->SetSessionId("", "");
     session_->ClearSessionCache();
@@ -169,6 +172,21 @@ std::shared_ptr<InitializeResult> SessionRecovery::Run(SessionRecoveryResult& re
     RefreshLists(live, previous, result);
     Save(live);
     return init;
+}
+
+std::shared_ptr<InitializeResult> SessionRecovery::Run(SessionRecoveryResult& result)
+{
+    const auto candidates = LoadCandidates();
+    for (const auto& candidate : candidates) {
+        if (stopFlag_->load()) {
+            throw std::runtime_error("Session recovery cancelled");
+        }
+        auto resumed = TryResume(candidate, result);
+        if (resumed) {
+            return resumed;
+        }
+    }
+    return Reinitialize(candidates, result);
 }
 
 bool SessionRecovery::ProbeSession()

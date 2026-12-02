@@ -40,6 +40,20 @@ namespace {
 constexpr auto WAIT = 5s;
 constexpr char STORE_KEY[] = "http://127.0.0.1:8000/mcp";
 constexpr char STORE_FILE[] = "http___127.0.0.1_8000_mcp.json";
+constexpr int64_t SAMPLE_SAVED_AT_MS = 1234;
+constexpr size_t TOOLS_PAGE_SIZE = 2;
+constexpr int64_t UNSUPPORTED_SESSION_SAVED_AT_MS = 30;
+constexpr int64_t STALE_SESSION_SAVED_AT_MS = 20;
+constexpr int64_t LIVE_SESSION_SAVED_AT_MS = 10;
+constexpr int PINGS_FOR_STALE_AND_LIVE_CANDIDATES = 2;
+constexpr uint32_t RECONNECT_ATTEMPTS_WHEN_SERVER_RETURNS = 5;
+constexpr int FAILURES_ON_FIRST_RECONNECT_ATTEMPT = 2;
+constexpr size_t CALLBACKS_AFTER_RECONNECT = 2;
+constexpr int CONNECTS_AFTER_ONE_FAILED_RECONNECT = 3;
+constexpr uint32_t RECONNECT_ATTEMPTS_BEFORE_GIVING_UP = 3;
+constexpr int FAILURES_EXCEEDING_RECONNECT_BUDGET = 100;
+constexpr uint32_t MANY_RECONNECT_ATTEMPTS = 1000;
+constexpr int FAILURES_WHILE_WAITING_TO_CLOSE = 100000;
 
 std::string TempDir()
 {
@@ -79,6 +93,8 @@ class FakeServerTransport;
 // The lists are only changed by the test thread while no client request is in flight.
 class FakeServer {
 public:
+    ~FakeServer() = default;
+
     std::string protocolVersion{LATEST_PROTOCOL_VERSION};
     std::string serverName{"fake-server"};
     std::string serverVersion{"1.0.0"};
@@ -153,6 +169,8 @@ public:
     {
         server_.Attach(*this);
     }
+
+    ~FakeServerTransport() = default;
 
     void SetCallback(std::shared_ptr<TransportCallback> callback) override
     {
@@ -262,7 +280,9 @@ void FakeServer::Attach(FakeServerTransport& transport)
         transport.sessionId = NewSessionId();
         return json{{"protocolVersion", protocolVersion},
                     {"capabilities",
-                     {{"tools", {{"listChanged", true}}}, {"resources", {{"subscribe", true}}}, {"prompts", json::object()}}},
+                     {{"tools", {{"listChanged", true}}},
+                      {"resources", {{"subscribe", true}}},
+                      {"prompts", json::object()}}},
                     {"serverInfo", {{"name", serverName}, {"version", serverVersion}}},
                     {"instructions", "fake instructions"}};
     };
@@ -291,13 +311,17 @@ void FakeServer::Attach(FakeServerTransport& transport)
         return page;
     };
     handlers_["resources/list"] = [this](const json&) { return json{{"resources", resources}}; };
-    handlers_["resources/templates/list"] = [this](const json&) { return json{{"resourceTemplates", resourceTemplates}}; };
+    handlers_["resources/templates/list"] = [this](const json&) {
+        return json{{"resourceTemplates", resourceTemplates}};
+    };
     handlers_["prompts/list"] = [this](const json&) { return json{{"prompts", prompts}}; };
 }
 
 // Store whose candidates are set by the test.
 class MemorySessionStore final : public SessionStore {
 public:
+    ~MemorySessionStore() = default;
+
     std::vector<SessionState> Load(const std::string& key) override
     {
         loads++;
@@ -322,6 +346,8 @@ public:
 // Collects what the client reports through the recovery callback.
 class RecoveryLog {
 public:
+    ~RecoveryLog() = default;
+
     McpClient::SessionRecoveryCallback Callback()
     {
         return [this](const SessionRecoveryResult& result) {
@@ -378,6 +404,8 @@ std::vector<std::string> Names(const std::vector<Tool>& tools)
 
 class FileSessionStoreTest : public ::testing::Test {
 protected:
+    ~FileSessionStoreTest() = default;
+
     void SetUp() override
     {
         dir_ = TempDir();
@@ -394,7 +422,7 @@ protected:
         SessionState state;
         state.protocolVersion = LATEST_PROTOCOL_VERSION;
         state.sessionId = "session-1";
-        state.savedAtMs = 1234;
+        state.savedAtMs = SAMPLE_SAVED_AT_MS;
         state.serverInfo.name = "server";
         state.serverInfo.title = "Server";
         state.serverInfo.version = "2.0";
@@ -488,6 +516,8 @@ TEST_F(FileSessionStoreTest, SaveReplacesThePreviousState)
 
 class SessionRecoveryTest : public ::testing::Test {
 protected:
+    ~SessionRecoveryTest() = default;
+
     void SetUp() override
     {
         dir_ = TempDir();
@@ -495,7 +525,7 @@ protected:
         server_ = std::make_unique<FakeServer>();
         server_->tools = json::array({ToolJson("keep", "kept"), ToolJson("old", "going away"),
             ToolJson("changed", "before"), ToolJson("paged", "on the second page")});
-        server_->toolsPageSize = 2;
+        server_->toolsPageSize = TOOLS_PAGE_SIZE;
         server_->resources = json::array({ResourceJson("file:///a")});
         server_->resourceTemplates = json::array({TemplateJson("file:///{id}")});
         server_->prompts = json::array({PromptJson("greet", "hello")});
@@ -711,14 +741,14 @@ TEST_F(SessionRecoveryTest, CandidatesAreSkippedOrTriedUntilOneIsAccepted)
 
     auto memory = std::make_shared<MemorySessionStore>();
     SessionState unsupported = state;
-    unsupported.savedAtMs = 30;
+    unsupported.savedAtMs = UNSUPPORTED_SESSION_SAVED_AT_MS;
     unsupported.protocolVersion = "1999-01-01";
     unsupported.sessionId = "s-future";
     SessionState stale = state;
-    stale.savedAtMs = 20;
+    stale.savedAtMs = STALE_SESSION_SAVED_AT_MS;
     stale.sessionId = "s-stale"; // never issued by the server
     SessionState live = state;
-    live.savedAtMs = 10;
+    live.savedAtMs = LIVE_SESSION_SAVED_AT_MS;
     live.sessionId = "s-1";
     memory->candidates = {unsupported, stale, live};
 
@@ -727,7 +757,7 @@ TEST_F(SessionRecoveryTest, CandidatesAreSkippedOrTriedUntilOneIsAccepted)
     ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
     EXPECT_EQ(secondLog.Results()[0].status, SessionRecoveryStatus::Resumed);
     EXPECT_EQ(transport_->AdoptedSessionIds(), (std::vector<std::string>{"s-stale", "s-1"}));
-    EXPECT_EQ(transport_->Count("ping"), 2);
+    EXPECT_EQ(transport_->Count("ping"), PINGS_FOR_STALE_AND_LIVE_CANDIDATES);
     EXPECT_EQ(transport_->Count("initialize"), 0);
     EXPECT_EQ(memory->loads, 1);
     EXPECT_EQ(memory->saves, 1);
@@ -751,17 +781,17 @@ TEST_F(SessionRecoveryTest, DisconnectReconnectsAndResumesWhenTheServerIsBack)
 {
     RecoveryLog log;
     auto recovery = MakeRecovery(store_);
-    recovery.maxReconnectAttempts = 5;
+    recovery.maxReconnectAttempts = RECONNECT_ATTEMPTS_WHEN_SERVER_RETURNS;
     auto& client = CreateClient(recovery, log);
     client.Initialize().get();
     ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
     const size_t initialMessages = transport_->SentMethods().size();
     server_->toolsPageSize = 0; // one tools/list per synchronization from here on
 
-    server_->failuresLeft = 2; // the ping and the initialize of the first attempt
+    server_->failuresLeft = FAILURES_ON_FIRST_RECONNECT_ATTEMPT; // the ping and the initialize of the first attempt
     transport_->Disconnect("connection reset");
 
-    ASSERT_EQ(log.WaitFor(2), true) << "reconnect did not complete";
+    ASSERT_EQ(log.WaitFor(CALLBACKS_AFTER_RECONNECT), true) << "reconnect did not complete";
     const auto result = log.Results()[1];
     EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
     EXPECT_TRUE(result.tools.added.empty());
@@ -771,7 +801,7 @@ TEST_F(SessionRecoveryTest, DisconnectReconnectsAndResumesWhenTheServerIsBack)
     EXPECT_EQ(reconnectMessages,
               (std::vector<std::string>{"ping", "initialize", "ping", "tools/list", "resources/list",
                                         "resources/templates/list", "prompts/list"}));
-    EXPECT_EQ(transport_->connects, 3); // Initialize plus one Connect per attempt
+    EXPECT_EQ(transport_->connects, CONNECTS_AFTER_ONE_FAILED_RECONNECT); // Initialize plus one Connect per attempt
     EXPECT_EQ(store_->Load(STORE_KEY)[0].sessionId, "s-1");
 
     // The client is still usable.
@@ -782,20 +812,20 @@ TEST_F(SessionRecoveryTest, DisconnectGivesUpAfterConfiguredAttempts)
 {
     RecoveryLog log;
     auto recovery = MakeRecovery(store_);
-    recovery.maxReconnectAttempts = 3;
+    recovery.maxReconnectAttempts = RECONNECT_ATTEMPTS_BEFORE_GIVING_UP;
     CreateClient(recovery, log).Initialize().get();
     ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
 
-    server_->failuresLeft = 100;
+    server_->failuresLeft = FAILURES_EXCEEDING_RECONNECT_BUDGET;
     transport_->Disconnect("connection reset");
 
-    ASSERT_EQ(log.WaitFor(2), true) << "reconnect loop did not report giving up";
+    ASSERT_EQ(log.WaitFor(CALLBACKS_AFTER_RECONNECT), true) << "reconnect loop did not report giving up";
     const auto result = log.Results()[1];
     EXPECT_EQ(result.status, SessionRecoveryStatus::Failed);
     EXPECT_FALSE(result.error.empty());
 
     const int pings = transport_->Count("ping");
-    EXPECT_EQ(pings, 3);
+    EXPECT_EQ(pings, static_cast<int>(RECONNECT_ATTEMPTS_BEFORE_GIVING_UP));
     std::this_thread::sleep_for(50ms);
     EXPECT_EQ(transport_->Count("ping"), pings); // no further attempts
 }
@@ -821,13 +851,13 @@ TEST_F(SessionRecoveryTest, CloseGracefullyStopsTheReconnectLoop)
 {
     RecoveryLog log;
     auto recovery = MakeRecovery(store_);
-    recovery.maxReconnectAttempts = 1000;
+    recovery.maxReconnectAttempts = MANY_RECONNECT_ATTEMPTS;
     recovery.reconnectInterval = 200ms;
     auto& client = CreateClient(recovery, log);
     client.Initialize().get();
     ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
 
-    server_->failuresLeft = 100000;
+    server_->failuresLeft = FAILURES_WHILE_WAITING_TO_CLOSE;
     transport_->Disconnect("connection reset");
     std::this_thread::sleep_for(50ms);
 

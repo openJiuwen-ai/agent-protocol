@@ -838,6 +838,25 @@ TEST_F(McpIntegrationTest, ListResourceTemplates)
     }
 }
 
+void ExpectPersistedEchoCatalog(const Mcp::SessionState& state)
+{
+    EXPECT_EQ(state.tools.size(), 1u);
+    EXPECT_EQ(state.tools[0].name, ECHO_TOOL_NAME);
+    EXPECT_EQ(state.resources.size(), 1u);
+    EXPECT_EQ(state.resourceTemplates.size(), 1u);
+    EXPECT_EQ(state.prompts.size(), 1u);
+}
+
+void ExpectResumedSessionUnchanged(const Mcp::SessionRecoveryResult& result)
+{
+    EXPECT_EQ(result.status, Mcp::SessionRecoveryStatus::Resumed);
+    EXPECT_TRUE(result.tools.added.empty());
+    EXPECT_TRUE(result.tools.removed.empty());
+    EXPECT_TRUE(result.tools.changed.empty());
+    EXPECT_TRUE(result.resources.removed.empty());
+    EXPECT_TRUE(result.prompts.removed.empty());
+}
+
 // 会话状态持久化：第一个客户端完成握手并把状态写入文件存储（服务端会话随 Mcp-Session-Id 保留）；
 // 第二个客户端用同一存储恢复会话，不再发送 initialize，只对比本地缓存与服务端状态。
 TEST_F(McpIntegrationTest, ResumePersistedSessionAfterClientRestart)
@@ -866,18 +885,14 @@ TEST_F(McpIntegrationTest, ResumePersistedSessionAfterClientRestart)
         ASSERT_EQ(stored.size(), 1u);
         persistedSessionId = stored[0].sessionId;
         ASSERT_FALSE(persistedSessionId.empty());
-        EXPECT_EQ(stored[0].tools.size(), 1u);
-        EXPECT_EQ(stored[0].tools[0].name, ECHO_TOOL_NAME);
-        EXPECT_EQ(stored[0].resources.size(), 1u);
-        EXPECT_EQ(stored[0].resourceTemplates.size(), 1u);
-        EXPECT_EQ(stored[0].prompts.size(), 1u);
+        ExpectPersistedEchoCatalog(stored[0]);
         // 不调用 CloseGracefully 直接析构：不发 DELETE，服务端会话保留，模拟客户端进程重启。
     }
 
     {
         auto client = CreateTestClient();
         ASSERT_NE(client, nullptr);
-        Mcp::SessionRecoveryResult secondRun;
+        Mcp::SessionRecoveryResult secondRun{};
         client->SetSessionRecoveryCallback([&secondRun](const Mcp::SessionRecoveryResult& r) { secondRun = r; });
         client->SetSessionRecovery(recovery);
 
@@ -885,12 +900,7 @@ TEST_F(McpIntegrationTest, ResumePersistedSessionAfterClientRestart)
         ASSERT_NE(init, nullptr);
         EXPECT_EQ(init->serverInfo.name, "TestMCPServer");
         EXPECT_EQ(init->protocolVersion, Mcp::LATEST_PROTOCOL_VERSION);
-        EXPECT_EQ(secondRun.status, Mcp::SessionRecoveryStatus::Resumed);
-        EXPECT_TRUE(secondRun.tools.added.empty());
-        EXPECT_TRUE(secondRun.tools.removed.empty());
-        EXPECT_TRUE(secondRun.tools.changed.empty());
-        EXPECT_TRUE(secondRun.resources.removed.empty());
-        EXPECT_TRUE(secondRun.prompts.removed.empty());
+        ExpectResumedSessionUnchanged(secondRun);
 
         // 恢复后的会话可正常使用，服务端能力也已从持久化状态还原。
         EXPECT_TRUE(client->GetServerCapabilities().tools.has_value());

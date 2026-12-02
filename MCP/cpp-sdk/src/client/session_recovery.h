@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "client_session.h"
 #include "mcp_session.h"
@@ -29,6 +30,7 @@ public:
     // stopFlag is polled while waiting on the server; when it is set the run throws.
     SessionRecovery(std::shared_ptr<ClientSession> session, std::shared_ptr<ClientTransport> transport,
                     SessionRecoveryConfig config, const std::atomic<bool>* stopFlag);
+    ~SessionRecovery() = default;
 
     /**
      * @brief Run the recovery.
@@ -40,6 +42,16 @@ public:
     std::shared_ptr<InitializeResult> Run(SessionRecoveryResult& result);
 
 private:
+    // Loads stored candidates, newest first. An unreadable store yields an empty list.
+    std::vector<SessionState> LoadCandidates();
+
+    // Tries to resume `candidate`. Returns the live InitializeResult, or nullptr to try the next one.
+    std::shared_ptr<InitializeResult> TryResume(const SessionState& candidate, SessionRecoveryResult& result);
+
+    // Full initialize handshake, then refresh lists against a previous state of the same server if any.
+    std::shared_ptr<InitializeResult> Reinitialize(const std::vector<SessionState>& candidates,
+                                                   SessionRecoveryResult& result);
+
     // Sends a ping on the stored session identifier. False when the server does not accept it.
     bool ProbeSession();
 
