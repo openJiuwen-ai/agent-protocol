@@ -23,8 +23,10 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心 monorepo。
 | `AgentRegistry` | 包 `a2x-registry`：FastAPI 注册中心 + A2X 层次目录 LLM 搜索；`client/` 是独立子包 `a2x-registry-client`（仅 httpx）；`ui/` 前端与 launcher。 | [a2x_registry](../../../../AgentRegistry/a2x_registry)（backend/a2x/vector/traditional/auth/register/cluster/heartbeat/instance/image/common）；[curl 测试用例](../../../../AgentRegistry/docs/testing/curl_test_cases.md)、[backend_api.md](../../../../AgentRegistry/docs/backend_api.md) |
 | `intelli_router` | 包 `intelli-router`：轻量 LLM 代理路由 SDK，核心依赖仅 httpx；extras test/metrics/bedrock 可选。 | [intelli_router](../../../../intelli_router/intelli_router)（core/router/strategy/provider/health/cache/observability/parser/utils）；[API.md](../../../../intelli_router/API.md) |
 | `openjiuwen-e2a` | 发行名 `openjiuwen-e2a`、导入名 `e2a`：jiuwenswarm 与 gateway 间共享的 E2A 信封协议数据包；**零运行时依赖（纯标准库）**，Python>=3.11,<3.14。 | [e2a](../../../../openjiuwen-e2a/e2a)（models/wire_codec/adapters/auth/constants + acp/ + sdk/）；README.md |
+| `A2A/cpp-sdk` | A2A 协议 v1.0 C++ SDK（`a2a_cpp`，liba2a.so）：客户端/服务端，HTTP+JSON-RPC；CMake>=3.15、C++17；`.clang-format` 已配置。 | [include](../../../../A2A/cpp-sdk/include)、[src](../../../../A2A/cpp-sdk/src)（client/server/transport/event 等）；[protocol-mapping](../../../../A2A/cpp-sdk/docs/api/protocol-mapping.md)；scripts/{build,run_ut}.sh |
+| `MCP/cpp-sdk` | MCP C++ SDK（`mcp`，libmcp.so）：Streamable HTTP/stdio，鉴权/Sampling/进度/Roots；`-Wall -Werror`；ST 测试由 `MCP_ENABLE_ST_TESTS` 开关。 | [include/mcp](../../../../MCP/cpp-sdk/include/mcp)、[src](../../../../MCP/cpp-sdk/src)（client/server/transport/net/auth 等）；[docs/testing.md](../../../../MCP/cpp-sdk/docs/testing.md)；scripts/{build,run_ut}.sh |
 
-仓级脚本：`scripts/build-sdk.sh` 分发到各项目 scripts/build.sh；`scripts/run-ut.sh` 目前仅覆盖 java。
+仓级脚本：`scripts/build-sdk.sh` 分发到各项目 scripts/build.sh；`scripts/run-ut.sh` 覆盖 A4P-java-sdk 与 MCP/cpp-sdk。
 
 ## 重点审视边界
 
@@ -35,6 +37,8 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心 monorepo。
 - 注册中心：AgentRegistry 的 curl 用例与落库验证见 `docs/testing/curl_test_cases.md`；
   核对鉴权、心跳、实例状态与集群边界。
 - 路由 SDK：intelli_router 核心依赖仅 httpx；optional extras 不得因顶层 import 变成强制依赖。
+- C++ SDK：A2A/MCP 依赖系统包优先 + FetchContent；MCP 全局 `-Werror`，新增代码零警告；
+  A2A 遵守 `.clang-format`。协议改动核对各自 docs/api 与协议映射文档。
 - 公共面：各项目 `__init__.py`/导出、API.md、README 示例都可能是公共使用面；
   检查签名、默认值、异常/错误码与序列化形态，不只查仓内直接 import。
 

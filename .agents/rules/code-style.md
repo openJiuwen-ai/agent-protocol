@@ -22,5 +22,11 @@
 
 ## ArkTS 项目（A4P-arkts-sdk）
 
-- `code-linter.json5` 是本仓唯一已配置的 lint（@performance/@typescript-eslint recommended + @security 加密规则），按其执行。
+- `code-linter.json5` 是已配置的 lint（@performance/@typescript-eslint recommended + @security 加密规则），按其执行。
 - 由 Java SDK 移植而来，共享 canonical JSON 与错误码；改动需核对源实现。
+
+## C++ 项目（A2A / MCP）
+
+- C++17，CMake>=3.15；保持修改处现有风格。
+- A2A 的 `.clang-format` 已配置，按其执行；MCP 无格式化配置，全局 `-Wall -Werror`，新增代码零警告。
+- 依赖沿系统包优先 + FetchContent 的既有机制，不引入新的包管理方式。

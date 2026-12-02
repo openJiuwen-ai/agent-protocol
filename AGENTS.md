@@ -15,6 +15,8 @@ tests over assumptions.
 
 openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 
+- `A2A/`：Agent2Agent 协议 v1.0 C++ SDK（客户端/服务端，HTTP+JSON-RPC）。
+- `MCP/`：Model Context Protocol C++ SDK（Streamable HTTP/stdio，含鉴权）。
 - `A4P-python-sdk/`：A4P 授权协议 Python SDK（包 `a4p`）。
 - `A4P-java-sdk/`：A4P 授权协议 Java SDK（Maven，Java 17）。
 - `A4P-arkts-sdk/`：A4P 授权协议 HarmonyOS ArkTS SDK（HAR）。
@@ -22,8 +24,6 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 - `intelli_router/`：轻量 LLM 代理路由 SDK（包 `intelli-router`）。
 - `openjiuwen-e2a/`：E2A 信封协议共享数据包（导入名 `e2a`，零运行时依赖）。
 - `scripts/`：仓级构建/测试分发脚本（build-sdk.sh、run-ut.sh）。
-
-其余组件（MCP / A2A C++ SDK）见根 `README.md`，尚未建立项目级规范。
 
 ## Instruction Priority
 
@@ -45,7 +45,7 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 各项目入口见其 `AGENTS.md`。仓级：
 
 - Build SDKs: `bash scripts/build-sdk.sh`（分发到各项目 scripts/build.sh）
-- Unit tests (java): `bash scripts/run-ut.sh`
+- Unit tests (java/MCP): `bash scripts/run-ut.sh`
 - 文档索引：`python .agents/skills/jw-design/scripts/sync_documents.py`
   （复用任一含 PyYAML 的 Python 项目 `.venv`，如 `AgentRegistry/.venv`）
 
@@ -54,8 +54,8 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 - Code style（多语言总则）: `.agents/rules/code-style.md`
 - Testing（各项目入口与证据口径）: `.agents/rules/testing.md`
 - Git workflow: `.agents/rules/git-workflow.md`
-- 项目级规范：`A4P-python-sdk/AGENTS.md`、`A4P-java-sdk/AGENTS.md`、
-  `A4P-arkts-sdk/AGENTS.md`、`AgentRegistry/AGENTS.md`、
+- 项目级规范：`A2A/AGENTS.md`、`MCP/AGENTS.md`、`A4P-python-sdk/AGENTS.md`、
+  `A4P-java-sdk/AGENTS.md`、`A4P-arkts-sdk/AGENTS.md`、`AgentRegistry/AGENTS.md`、
   `intelli_router/AGENTS.md`、`openjiuwen-e2a/AGENTS.md`
 - 检视导航：`.agents/skills/jw-review/references/technical-route.md`
 

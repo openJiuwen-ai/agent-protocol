@@ -11,7 +11,7 @@ description: 检视 agent-protocol 代码的技术定位、项目约束与 spec 
 ## 项目定位与边界
 
 本仓库是 openJiuwen 生态的 Agent 互操作协议 monorepo，每个顶层目录是独立项目：
-A4P 授权协议三语言 SDK（Python/Java/ArkTS）、AgentRegistry（A2X 注册中心）、
+A2A / MCP C++ SDK、A4P 授权协议三语言 SDK（Python/Java/ArkTS）、AgentRegistry（A2X 注册中心）、
 intelli_router（LLM 代理路由）、openjiuwen-e2a（E2A 信封协议数据包）。
 各项目独立构建、无仓内互引；下游 agent-gateway / jiuwenswarm 以 git+rev 引用其产物。
 检视时区分协议 wire 契约、SDK 公共面与服务端策略，

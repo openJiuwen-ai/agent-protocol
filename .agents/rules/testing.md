@@ -6,6 +6,8 @@
 
 | 项目 | 入口 | 说明 |
 |---|---|---|
+| A2A | `bash A2A/cpp-sdk/scripts/run_ut.sh` | GoogleTest + gmock，CTest；默认覆盖率 + ASAN |
+| MCP | `bash MCP/cpp-sdk/scripts/run_ut.sh` 或仓级 `run-ut.sh MCP/cpp-sdk` | GoogleTest；ST 集成测试由 MCP_ENABLE_ST_TESTS 开关 |
 | A4P-python-sdk | 项目 `.venv` 内 `pytest`（pyproject 内嵌配置，pythonpath=src） | tests/{unit,integration,examples} 分层，见 tests/README.md |
 | A4P-java-sdk | `bash scripts/ut.sh`（JUnit5 + Surefire + JaCoCo） | 产出 junit.xml/HTML/JaCoCo 报告 |
 | A4P-arkts-sdk | hypium（@ohos/hypium），`scripts/build.sh` 生成 on-device test hap | 需外部 HarmonyOS SDK 与 java，缺前提如实说明 |
@@ -13,7 +15,7 @@
 | intelli_router | 项目 `.venv` 内 `pytest`（asyncio auto） | tests/test_*.py 扁平按模块命名 |
 | openjiuwen-e2a | 项目 `.venv` 内 `pytest tests/` | 扁平 test_*.py；dev 依赖 pytest |
 
-仓级 `scripts/run-ut.sh` 目前仅覆盖 java；`scripts/build-sdk.sh` 分发构建。
+仓级 `scripts/run-ut.sh` 覆盖 A4P-java-sdk 与 MCP/cpp-sdk；`scripts/build-sdk.sh` 分发构建。
 
 ## AgentRegistry 测试材料
 
