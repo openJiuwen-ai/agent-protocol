@@ -13,7 +13,9 @@ Routes (mounted at app level, prefix ``/api/instances``):
                                           {service_id}=ALL → 批量删全部）
 
 ``GET /api/instances`` supports pagination (``size`` / ``page``) with
-``X-Total-Count`` etc. headers when ``size > 0``.
+``X-Total-Count`` etc. headers when ``size > 0``. ``size`` and the
+unpaginated result count are bounded by ``A2X_REGISTRY_MAX_PAGE_SIZE``
+(default 4000); exceeding it returns 400.
 """
 
 from __future__ import annotations
@@ -171,12 +173,15 @@ async def list_instances(
             "node": node, "framework": framework, "kind": kind, "user": user,
         }.items() if v is not None
     }
-    rows, total = svc.list_instances(
-        filter=flt or None,
-        include_unhealthy=include_unhealthy,
-        size=size,
-        page=page,
-    )
+    try:
+        rows, total = svc.list_instances(
+            filter=flt or None,
+            include_unhealthy=include_unhealthy,
+            size=size,
+            page=page,
+        )
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if size > 0:
         response.headers["X-Total-Count"] = str(total)
         response.headers["X-Page"] = str(page)
