@@ -221,7 +221,7 @@ std::future<std::shared_ptr<ListToolsResult>> ClientSession::ListTools(const std
                     throw std::runtime_error("Result type mismatch: cannot cast to ListToolsResult");
                 }
             }
-            CacheToolSchemas(*listToolPtr);
+            CacheToolSchemas(listToolPtr->tools);
             promise->set_value(listToolPtr);
         } catch (...) {
             promise->set_exception(std::current_exception());
@@ -242,6 +242,34 @@ void ClientSession::SendInitializedNotification()
     // Delegate to BaseSession notification sending. Related request id is
     // not associated for this simple notification.
     SendNotification(std::move(notification), std::nullopt);
+}
+
+void ClientSession::ClearSessionCache()
+{
+    serverCapabilities_.reset();
+    toolOutputSchemas_.clear();
+    initialized_ = false;
+}
+
+void ClientSession::RestoreSessionCache(const ServerCapabilities& capabilities, const std::vector<Tool>& tools)
+{
+    serverCapabilities_ = capabilities;
+    toolOutputSchemas_.clear();
+    CacheToolSchemas(tools);
+    initialized_ = true;
+}
+
+void ClientSession::SetDisconnectedCallback(std::function<void(const std::string& reason)> cb)
+{
+    disconnectedCallback_ = std::move(cb);
+}
+
+void ClientSession::OnTransportDisconnected(const std::string& reason)
+{
+    MCP_LOG(MCP_LOG_LEVEL_WARN, "Client session disconnected: " + reason);
+    if (disconnectedCallback_) {
+        disconnectedCallback_(reason);
+    }
 }
 
 // send_notification implementation
@@ -410,9 +438,9 @@ void ClientSession::ReceivedRequest(const RequestId& requestId, const Request& r
     SendMethodNotFound(requestId, method, ctx);
 }
 
-void ClientSession::CacheToolSchemas(const ListToolsResult& r)
+void ClientSession::CacheToolSchemas(const std::vector<Tool>& tools)
 {
-    for (const auto& tool : r.tools) {
+    for (const auto& tool : tools) {
         if (tool.outputSchema.has_value()) {
             auto schemaJson = nlohmann::json::parse(tool.outputSchema.value());
             toolOutputSchemas_[tool.name] = schemaJson;

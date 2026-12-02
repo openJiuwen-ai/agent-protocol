@@ -112,6 +112,19 @@ public:
     // Send notifications/initialized after successful initialize handshake
     void SendInitializedNotification();
 
+    // Drop what Initialize() and ListTools() cached: server capabilities and tool output schemas.
+    void ClearSessionCache();
+
+    // Seed the same caches from a stored session, so GetServerCapabilities() answers and
+    // CallTool() validates structured content before the first ListTools() of this run.
+    void RestoreSessionCache(const ServerCapabilities& capabilities, const std::vector<Tool>& tools);
+
+    // Register the handler that is told when the transport loses the connection.
+    void SetDisconnectedCallback(std::function<void(const std::string& reason)> cb);
+
+    // Forwarded from the transport callback.
+    void OnTransportDisconnected(const std::string& reason) override;
+
     /** Send notifications/progress to the server (MCP progress tracking). progressToken is string or int64_t. */
     void SendProgressNotification(ProgressToken progressToken, double progress,
                                   std::optional<double> total = std::nullopt,
@@ -185,11 +198,14 @@ private:
     // Client configuration used to build initialize.clientInfo
     ClientConfig clientConfig_;
 
+    // Called when the transport loses the connection to the server.
+    std::function<void(const std::string& reason)> disconnectedCallback_{nullptr};
+
     // Cache for tool output schemas
     std::unordered_map<std::string, JsonValue> toolOutputSchemas_;
 
-    // Cache schemas from ListTools result
-    void CacheToolSchemas(const ListToolsResult& r);
+    // Cache schemas from a tools/list result
+    void CacheToolSchemas(const std::vector<Tool>& tools);
 
     // Validate tool result against cached output schema
     void ValidateToolResult(const std::string& name, const CallToolResult& result);

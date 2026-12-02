@@ -9,6 +9,7 @@
 #include <memory>
 #include <thread>
 #include <fstream>
+#include <filesystem>
 #include <cstdio>
 #include <cstring>
 #include <atomic>
@@ -20,8 +21,10 @@
 #include "mcp_client.h"
 #include "mcp_error.h"
 #include "mcp_server.h"
+#include "mcp_session.h"
 #include "mcp_type.h"
 #include "mcp_log.h"
+#include "shared/common_type.h"
 
 const char* const LOG_FILE_NAME = "server_example.log";
 const char* const ECHO_TOOL_NAME = "echo";
@@ -833,6 +836,77 @@ TEST_F(McpIntegrationTest, ListResourceTemplates)
     } catch (const std::exception& e) {
         FAIL() << "ListResourcesTemplates failed with exception: " << e.what();
     }
+}
+
+// 会话状态持久化：第一个客户端完成握手并把状态写入文件存储（服务端会话随 Mcp-Session-Id 保留）；
+// 第二个客户端用同一存储恢复会话，不再发送 initialize，只对比本地缓存与服务端状态。
+TEST_F(McpIntegrationTest, ResumePersistedSessionAfterClientRestart)
+{
+    const std::string dir = ::testing::TempDir() + "mcp_session_resume_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    Mcp::SessionRecoveryConfig recovery;
+    recovery.store = std::make_shared<Mcp::FileSessionStore>(dir);
+    recovery.key = "http://127.0.0.1:8001/mcp";
+
+    Mcp::SessionRecoveryResult firstRun;
+    std::string persistedSessionId;
+    {
+        auto client = CreateTestClient();
+        ASSERT_NE(client, nullptr);
+        client->SetSessionRecoveryCallback([&firstRun](const Mcp::SessionRecoveryResult& r) { firstRun = r; });
+        client->SetSessionRecovery(recovery);
+
+        auto init = client->Initialize().get();
+        ASSERT_NE(init, nullptr);
+        EXPECT_EQ(init->serverInfo.name, "TestMCPServer");
+        EXPECT_EQ(firstRun.status, Mcp::SessionRecoveryStatus::Reinitialized);
+        EXPECT_TRUE(firstRun.tools.added.empty());
+
+        auto stored = recovery.store->Load(recovery.key);
+        ASSERT_EQ(stored.size(), 1u);
+        persistedSessionId = stored[0].sessionId;
+        ASSERT_FALSE(persistedSessionId.empty());
+        EXPECT_EQ(stored[0].tools.size(), 1u);
+        EXPECT_EQ(stored[0].tools[0].name, ECHO_TOOL_NAME);
+        EXPECT_EQ(stored[0].resources.size(), 1u);
+        EXPECT_EQ(stored[0].resourceTemplates.size(), 1u);
+        EXPECT_EQ(stored[0].prompts.size(), 1u);
+        // 不调用 CloseGracefully 直接析构：不发 DELETE，服务端会话保留，模拟客户端进程重启。
+    }
+
+    {
+        auto client = CreateTestClient();
+        ASSERT_NE(client, nullptr);
+        Mcp::SessionRecoveryResult secondRun;
+        client->SetSessionRecoveryCallback([&secondRun](const Mcp::SessionRecoveryResult& r) { secondRun = r; });
+        client->SetSessionRecovery(recovery);
+
+        auto init = client->Initialize().get();
+        ASSERT_NE(init, nullptr);
+        EXPECT_EQ(init->serverInfo.name, "TestMCPServer");
+        EXPECT_EQ(init->protocolVersion, Mcp::LATEST_PROTOCOL_VERSION);
+        EXPECT_EQ(secondRun.status, Mcp::SessionRecoveryStatus::Resumed);
+        EXPECT_TRUE(secondRun.tools.added.empty());
+        EXPECT_TRUE(secondRun.tools.removed.empty());
+        EXPECT_TRUE(secondRun.tools.changed.empty());
+        EXPECT_TRUE(secondRun.resources.removed.empty());
+        EXPECT_TRUE(secondRun.prompts.removed.empty());
+
+        // 恢复后的会话可正常使用，服务端能力也已从持久化状态还原。
+        EXPECT_TRUE(client->GetServerCapabilities().tools.has_value());
+        auto tools = client->ListTools().get();
+        ASSERT_NE(tools, nullptr);
+        ASSERT_EQ(tools->tools.size(), 1u);
+        EXPECT_EQ(tools->tools[0].name, ECHO_TOOL_NAME);
+
+        auto stored = recovery.store->Load(recovery.key);
+        ASSERT_EQ(stored.size(), 1u);
+        EXPECT_EQ(stored[0].sessionId, persistedSessionId);
+        client->CloseGracefully();
+    }
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 // 测试订阅和取消订阅资源
 TEST_F(McpIntegrationTest, SubscribeUnsubscribeResource)

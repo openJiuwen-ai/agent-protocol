@@ -10,6 +10,7 @@
 #include <string>
 
 #include "mcp_auth.h"
+#include "mcp_session.h"
 #include "mcp_type.h"
 
 namespace Mcp {
@@ -262,6 +263,33 @@ public:
      */
     virtual void SetSamplingCreateMessageCallback(SamplingCreateMessageCallback cb,
         SamplingCapability capability = SamplingCapability{}) = 0;
+
+    /**
+     * @brief Persist the session state and recover it automatically.
+     *
+     * With a store configured, Initialize() first tries to resume the session stored
+     * under @p config.key: when the server still accepts it, the initialize handshake is
+     * skipped and only the lists are re-read and compared with the stored ones; otherwise
+     * the regular handshake is done. In both cases the resulting state is written back to
+     * the store and reported through the callback registered with SetSessionRecoveryCallback().
+     * After a disconnect the client reconnects by itself, following @p config.
+     * Without a store the client behaves as before.
+     *
+     * @throw std::runtime_error If the client is already initialized.
+     */
+    virtual void SetSessionRecovery(const SessionRecoveryConfig& config) = 0;
+
+    // Invoked on the recovery thread once Initialize() has synchronized the session state,
+    // after every automatic reconnect, and when automatic reconnecting is given up.
+    // Do not destroy the client from inside the callback.
+    using SessionRecoveryCallback = std::function<void(const SessionRecoveryResult&)>;
+
+    /**
+     * @brief Register the callback that reports the outcome of session recovery.
+     *
+     * Register it before Initialize() to also receive the outcome of the first synchronization.
+     */
+    virtual void SetSessionRecoveryCallback(SessionRecoveryCallback cb) = 0;
 };
 
 class McpClientFactory {

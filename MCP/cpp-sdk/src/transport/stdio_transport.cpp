@@ -536,11 +536,13 @@ void StdioClientTransport::SetCallback(std::shared_ptr<TransportCallback> callba
 
 void StdioClientTransport::Connect()
 {
-    if (running_) {
+    if (running_ && connection_ && connection_->IsConnected()) {
         MCP_LOG(MCP_LOG_LEVEL_WARN, "StdioClientTransport already connected");
         return;
     }
 
+    // running_ stays true after the peer drops the connection, so a reconnect
+    // goes through the same path as the first connect and replaces connection_.
     // Create connection
     connection_ = std::make_shared<StdioConnection>();
     if (!config_.command.empty()) {

@@ -5,13 +5,20 @@
 #ifndef MCP_CLIENT_IMPLEMENT_INCLUDE_H_
 #define MCP_CLIENT_IMPLEMENT_INCLUDE_H_
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "client_session.h"
 #include "mcp_client.h"
 #include "mcp_type.h"
+#include "session_recovery.h"
 #include "shared/common_type.h"
 
 namespace Mcp {
@@ -69,15 +76,43 @@ public:
 
     void SetSamplingCreateMessageCallback(SamplingCreateMessageCallback cb,
         SamplingCapability capability = SamplingCapability{}) override;
+
+    void SetSessionRecovery(const SessionRecoveryConfig& config) override;
+
+    void SetSessionRecoveryCallback(SessionRecoveryCallback cb) override;
 private:
     void CheckInitialized();
+
+    // Called by the session when the transport loses the connection.
+    void OnSessionDisconnected(const std::string& reason);
+
+    // Runs the initial recovery on the worker thread and returns the future Initialize() hands out.
+    std::future<std::shared_ptr<InitializeResult>> StartInitialRecovery();
+
+    // Starts the reconnect loop on the worker thread. Callers hold recoveryMutex_.
+    void StartReconnect();
+
+    // Body of the worker thread: the initial recovery, or reconnect attempts when `reconnect`.
+    void RecoveryWorker(bool reconnect, std::shared_ptr<std::promise<std::shared_ptr<InitializeResult>>> promise);
+
+    // Runs one recovery. Throws when the server cannot be reached or the run is cancelled.
+    std::shared_ptr<InitializeResult> RunRecovery(SessionRecoveryResult& result);
+
+    // Invokes the callback with `result`; a throwing callback is logged, not propagated.
+    void ReportRecovery(const SessionRecoveryCallback& callback, const SessionRecoveryResult& result);
+
+    // Waits for `interval`, or less when the worker is asked to stop. False when asked to stop.
+    bool WaitForReconnectInterval(std::chrono::milliseconds interval);
+
+    // Asks the worker to stop and joins it.
+    void StopRecoveryWorker();
 
     std::shared_ptr<ClientSession> session_;
     std::shared_ptr<ClientTransport> transport_;
 
     // Configuration
     ClientConfig config_;
-    bool initialized_ = false;
+    std::atomic<bool> initialized_{false};
 
     // Allows SetListRootsCallback() to be called before Initialize() creates session_.
     // Once session_ is created, this callback is applied to the session and cleared.
@@ -90,6 +125,17 @@ private:
         SamplingCapability capability;
     };
     std::optional<PreInitSamplingHandler> samplingCreateMessageHandler_{std::nullopt};
+
+    SessionRecoveryConfig recovery_;
+    SessionRecoveryCallback recoveryCallback_{nullptr};
+
+    // Guards recoveryThread_, recoveryCallback_ and the worker start/stop transitions.
+    // The worker itself only takes it to wait on recoveryCv_.
+    std::mutex recoveryMutex_;
+    std::condition_variable recoveryCv_;
+    std::thread recoveryThread_;
+    std::atomic<bool> recoveryRunning_{false};
+    std::atomic<bool> recoveryStop_{false};
 };
 
 } // namespace Mcp

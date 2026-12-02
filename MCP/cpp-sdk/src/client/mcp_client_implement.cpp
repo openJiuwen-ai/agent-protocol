@@ -14,6 +14,8 @@ McpClientImplement::McpClientImplement(const ClientConfig config, std::shared_pt
 
 McpClientImplement::~McpClientImplement()
 {
+    // The worker uses transport_ and session_; stop it before they go away.
+    StopRecoveryWorker();
     if (transport_) {
         transport_->Terminate();
         transport_.reset();
@@ -57,7 +59,12 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
         samplingCreateMessageHandler_.reset();
     }
 
+    session_->SetDisconnectedCallback([this](const std::string& reason) { OnSessionDisconnected(reason); });
+
     initialized_ = true;
+    if (recovery_.store != nullptr) {
+        return StartInitialRecovery();
+    }
     return session_->Initialize();
 }
 
@@ -160,6 +167,8 @@ void McpClientImplement::CloseGracefully()
     if (!initialized_) {
         return;
     }
+    // The worker uses transport_ and session_; stop it before they are torn down.
+    StopRecoveryWorker();
     try {
         // First terminate session, then transport to avoid callbacks to destroyed session
         if (transport_) {
@@ -251,6 +260,172 @@ void McpClientImplement::SetSamplingCreateMessageCallback(SamplingCreateMessageC
         return;
     }
     samplingCreateMessageHandler_ = PreInitSamplingHandler{std::move(cb), capability};
+}
+
+void McpClientImplement::SetSessionRecovery(const SessionRecoveryConfig& config)
+{
+    if (initialized_) {
+        throw std::runtime_error("client is initialized.");
+    }
+    recovery_ = config;
+    if (recovery_.key.empty()) {
+        recovery_.key = "default";
+    }
+}
+
+void McpClientImplement::SetSessionRecoveryCallback(SessionRecoveryCallback cb)
+{
+    std::lock_guard<std::mutex> lock(recoveryMutex_);
+    recoveryCallback_ = std::move(cb);
+}
+
+void McpClientImplement::OnSessionDisconnected(const std::string& reason)
+{
+    MCP_LOG(MCP_LOG_LEVEL_INFO, "Client transport disconnected: " + reason);
+    if (!initialized_.load() || recovery_.store == nullptr || !recovery_.autoReconnect) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(recoveryMutex_);
+    // A recovery is already under way, or the client is closing: it handles the disconnect itself.
+    if (recoveryRunning_.load() || recoveryStop_.load()) {
+        return;
+    }
+    if (recoveryThread_.joinable()) {
+        recoveryThread_.join();
+    }
+    StartReconnect();
+}
+
+std::future<std::shared_ptr<InitializeResult>> McpClientImplement::StartInitialRecovery()
+{
+    auto promise = std::make_shared<std::promise<std::shared_ptr<InitializeResult>>>();
+    auto future = promise->get_future();
+    std::lock_guard<std::mutex> lock(recoveryMutex_);
+    recoveryStop_ = false;
+    recoveryRunning_ = true;
+    recoveryThread_ = std::thread([this, promise]() { RecoveryWorker(false, promise); });
+    return future;
+}
+
+void McpClientImplement::StartReconnect()
+{
+    recoveryStop_ = false;
+    recoveryRunning_ = true;
+    recoveryThread_ = std::thread([this]() { RecoveryWorker(true, nullptr); });
+}
+
+void McpClientImplement::RecoveryWorker(
+    bool reconnect, std::shared_ptr<std::promise<std::shared_ptr<InitializeResult>>> promise)
+{
+    // Copied once per run: the callback may be re-registered from the user thread meanwhile.
+    SessionRecoveryCallback callback;
+    {
+        std::lock_guard<std::mutex> lock(recoveryMutex_);
+        callback = recoveryCallback_;
+    }
+
+    if (!reconnect) {
+        std::shared_ptr<InitializeResult> init;
+        SessionRecoveryResult result;
+        try {
+            init = RunRecovery(result);
+        } catch (...) {
+            recoveryRunning_ = false;
+            promise->set_exception(std::current_exception());
+            return;
+        }
+        // Report the run finished before delivering the result: a disconnect that arrives now
+        // must start a reconnect instead of being taken for "still recovering". The caller is
+        // woken last, so the result it reads after Initialize() is already there.
+        recoveryRunning_ = false;
+        ReportRecovery(callback, result);
+        promise->set_value(init);
+        return;
+    }
+
+    SessionRecoveryResult result;
+    std::string lastError;
+    const uint32_t attempts = std::max<uint32_t>(1u, recovery_.maxReconnectAttempts);
+    for (uint32_t attempt = 1; attempt <= attempts; ++attempt) {
+        if (!WaitForReconnectInterval(recovery_.reconnectInterval)) {
+            break;
+        }
+        result = SessionRecoveryResult{};
+        try {
+            transport_->Connect();
+            RunRecovery(result);
+            recoveryRunning_ = false;
+            ReportRecovery(callback, result);
+            return;
+        } catch (const std::exception& e) {
+            lastError = e.what();
+        } catch (...) {
+            lastError = "unknown exception";
+        }
+        MCP_LOG(MCP_LOG_LEVEL_WARN, "Reconnect attempt " + std::to_string(attempt) + " of " + std::to_string(attempts) +
+            " failed: " + lastError);
+    }
+
+    recoveryRunning_ = false;
+    if (!recoveryStop_.load()) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, "Giving up reconnecting after " + std::to_string(attempts) + " attempts");
+        result = SessionRecoveryResult{};
+        result.status = SessionRecoveryStatus::Failed;
+        result.error = lastError;
+        ReportRecovery(callback, result);
+    }
+}
+
+void McpClientImplement::ReportRecovery(const SessionRecoveryCallback& callback, const SessionRecoveryResult& result)
+{
+    try {
+        if (callback) {
+            callback(result);
+        }
+    } catch (const std::exception& e) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Session recovery callback failed: ") + e.what());
+    } catch (...) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, "Session recovery callback failed: unknown exception");
+    }
+}
+
+std::shared_ptr<InitializeResult> McpClientImplement::RunRecovery(SessionRecoveryResult& result)
+{
+    SessionRecovery recovery(session_, transport_, recovery_, &recoveryStop_);
+    return recovery.Run(result);
+}
+
+bool McpClientImplement::WaitForReconnectInterval(std::chrono::milliseconds interval)
+{
+    std::unique_lock<std::mutex> lock(recoveryMutex_);
+    recoveryCv_.wait_for(lock, interval, [this]() { return recoveryStop_.load(); });
+    return !recoveryStop_.load();
+}
+
+void McpClientImplement::StopRecoveryWorker()
+{
+    {
+        std::lock_guard<std::mutex> lock(recoveryMutex_);
+        recoveryStop_ = true;
+    }
+    recoveryCv_.notify_all();
+
+    std::thread worker;
+    {
+        std::lock_guard<std::mutex> lock(recoveryMutex_);
+        worker = std::move(recoveryThread_);
+    }
+    if (worker.get_id() == std::this_thread::get_id()) {
+        // Closed from inside the recovery callback: the worker cannot join itself, and it is
+        // about to return anyway.
+        worker.detach();
+        return;
+    }
+    if (worker.joinable()) {
+        worker.join();
+    }
+    recoveryRunning_ = false;
 }
 
 } // namespace Mcp
