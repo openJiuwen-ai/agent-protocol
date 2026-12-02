@@ -19,7 +19,7 @@ E2A（Everything-to-Agent）是面向 Agent 交互的统一载荷协议：规范
 
 ## 快速开始
 
-环境要求：Python 3.11 至 3.13（`requires-python = ">=3.11,<3.14"`），无第三方运行时依赖。
+环境要求：Python 3.11 至 3.14（`requires-python = ">=3.11,<3.15"`），无第三方运行时依赖。
 
 在仓库内开发：
 
