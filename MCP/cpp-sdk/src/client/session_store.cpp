@@ -24,6 +24,8 @@ namespace {
 constexpr char SESSION_FILE_SUFFIX[] = ".json";
 constexpr char SESSION_TEMP_SUFFIX[] = ".tmp";
 constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
+constexpr int HIGH_NIBBLE_SHIFT = 4;
+constexpr unsigned char LOW_NIBBLE_MASK = 0x0F;
 
 bool IsKeyChar(char c)
 {
@@ -46,8 +48,8 @@ std::string EncodeKeyForFilename(const std::string& key)
         }
         auto uc = static_cast<unsigned char>(c);
         name.push_back('%');
-        name.push_back(HEX_DIGITS[uc >> 4]);
-        name.push_back(HEX_DIGITS[uc & 0x0F]);
+        name.push_back(HEX_DIGITS[uc >> HIGH_NIBBLE_SHIFT]);
+        name.push_back(HEX_DIGITS[uc & LOW_NIBBLE_MASK]);
     }
     return name;
 }
@@ -56,8 +58,8 @@ std::string UniqueTempPath(const std::string& path)
 {
     static std::atomic<uint64_t> seq{0};
     std::ostringstream oss;
-    oss << path << '.' << ::getpid() << '.' << std::this_thread::get_id() << '.'
-        << seq.fetch_add(1, std::memory_order_relaxed) << SESSION_TEMP_SUFFIX;
+    oss << path << '.' << ::getpid() << '.' << std::this_thread::get_id() << '.' <<
+        seq.fetch_add(1, std::memory_order_relaxed) << SESSION_TEMP_SUFFIX;
     return oss.str();
 }
 } // anonymous namespace
