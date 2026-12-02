@@ -44,6 +44,11 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from a2x_registry.common.ids import now_iso
+from a2x_registry.register.pagination import (
+    MAX_PAGE_SIZE_DEFAULT,
+    check_page_size,
+    check_total_size,
+)
 from a2x_registry.register.table_repo import TableRepo
 
 from a2x_registry.instance import constants as consts
@@ -71,15 +76,17 @@ INSTANCE_REGISTRY = "instances"
 class InstanceService:
     """Instance management business layer（模式 A 记录 + 模式 B 元戎编排）."""
 
-    __slots__ = ("_table_svc", "_yuanrong", "_inflight_locks")
+    __slots__ = ("_table_svc", "_yuanrong", "_inflight_locks", "_max_page_size")
 
     def __init__(
         self,
         table_svc: TableRepo,
         yuanrong_client: Optional[YuanrongSandboxClient] = None,
+        max_page_size: int = MAX_PAGE_SIZE_DEFAULT,
     ) -> None:
         self._table_svc = table_svc
         self._yuanrong = yuanrong_client
+        self._max_page_size = max_page_size
         # 同 service_id 在途操作互斥锁（进程内；单节点部署下正确，
         # 多机化时需换分布式锁）。锁在首个事件循环内惰性创建并复用。
         self._inflight_locks: Dict[str, asyncio.Lock] = {}
@@ -451,17 +458,35 @@ class InstanceService:
             None if include_unhealthy else consts.STATUS_RUNNING
         )
 
-        offset = max(0, (page - 1) * size) if size > 0 else 0
+        check_page_size(size, self._max_page_size, InstanceValidationError)
+        if size <= 0:
+            # 全量：计数前置早拒（按 only_status 过滤后的行数判定）。
+            total = self._table_svc.count(
+                INSTANCE_REGISTRY,
+                query_filter=filter or None,
+                only_status=only_status,
+            )
+            check_total_size(total, self._max_page_size, InstanceValidationError)
+            rows, _ = self._table_svc.query_paginated(
+                INSTANCE_REGISTRY,
+                query_filter=filter or None,
+                only_status=only_status,
+                order_by=_INSTANCE_ORDER,
+                limit=-1,
+                offset=0,
+            )
+            return [self._to_entry(r) for r in rows], total
+
+        offset = max(0, (page - 1) * size)
         rows, total = self._table_svc.query_paginated(
             INSTANCE_REGISTRY,
             query_filter=filter or None,
             only_status=only_status,
             order_by=_INSTANCE_ORDER,
-            limit=size if size > 0 else -1,
+            limit=size,
             offset=offset,
         )
-        entries = [self._to_entry(r) for r in rows]
-        return entries, total
+        return [self._to_entry(r) for r in rows], total
 
     # ------------------------------------------------------------------
     # internal helpers

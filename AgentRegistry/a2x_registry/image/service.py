@@ -39,6 +39,11 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from a2x_registry.common.ids import image_sid, now_iso
+from a2x_registry.register.pagination import (
+    MAX_PAGE_SIZE_DEFAULT,
+    check_page_size,
+    check_total_size,
+)
 from a2x_registry.register.table_repo import TableRepo
 
 from .errors import (
@@ -93,10 +98,13 @@ _MUTABLE_DATA_FIELDS = (
 class ImageService:
     """Image management business layer."""
 
-    __slots__ = ("_table_svc",)
+    __slots__ = ("_table_svc", "_max_page_size")
 
-    def __init__(self, table_svc: TableRepo) -> None:
+    def __init__(
+        self, table_svc: TableRepo, max_page_size: int = MAX_PAGE_SIZE_DEFAULT
+    ) -> None:
         self._table_svc = table_svc
+        self._max_page_size = max_page_size
 
     # ------------------------------------------------------------------
     # register_image
@@ -350,12 +358,26 @@ class ImageService:
         if uploaded_by:
             flt["uploaded_by"] = uploaded_by
 
-        offset = max(0, (page - 1) * size) if size > 0 else 0
+        check_page_size(size, self._max_page_size, ImageValidationError)
+        if size <= 0:
+            # 全量：计数前置早拒，超阈值不加载/序列化全部行。
+            total = self._table_svc.count(IMAGE_REGISTRY, query_filter=flt or None)
+            check_total_size(total, self._max_page_size, ImageValidationError)
+            rows, _ = self._table_svc.query_paginated(
+                IMAGE_REGISTRY,
+                query_filter=flt or None,
+                order_by=_IMAGE_ORDER,
+                limit=-1,
+                offset=0,
+            )
+            return [self._row_to_entry(r) for r in rows], total
+
+        offset = max(0, (page - 1) * size)
         rows, total = self._table_svc.query_paginated(
             IMAGE_REGISTRY,
             query_filter=flt or None,
             order_by=_IMAGE_ORDER,
-            limit=size if size > 0 else -1,
+            limit=size,
             offset=offset,
         )
         return [self._row_to_entry(r) for r in rows], total
