@@ -6,8 +6,8 @@ HarmonyOS (ArkTS) implementation of the A4P (Agent-to-Agent Payment) payment-int
 protocol, delivered as a HAR library (module name `a4p`). It covers the signed intent
 lifecycle (create → issue → authorize → activate), payment execution accounting against
 the frozen authorization snapshot, and the canonical JSON codec used for signing and
-persistence. Cryptography is pluggable through the `Signer` / `SignatureVerifier`
-interfaces.
+persistence. Signing and verification are pluggable through the `Signer` /
+`SignatureVerifier` interfaces.
 
 ## Build and test
 
@@ -319,11 +319,9 @@ incompatible with the resolved key type — never trust the incoming `alg`. This
 primary defense against algorithm- and key-confusion attacks (the same class as unsigned
 JWT headers, cf. RFC 8725).
 
-The SDK bundles no cryptographic implementation. For the `RSA3072` suite, supply
-`Signer`/`SignatureVerifier` built on `@kit.CryptoArchitectureKit` using
-`SHA256withRSA` (PKCS#1 v1.5) with 3072-bit keys and unpadded Base64URL; two
-independent implementations of the same suite interoperate as long as both follow the
-rules above.
+The SDK bundles no signing or verification implementation; supply `Signer`/`SignatureVerifier`
+from a crypto capability of your choice and sign with `RSA3072`; two independent
+implementations interoperate as long as both follow the rules above.
 
 Caller-supplied objects are deep-cloned into intents, and the activated
 snapshot is deep-frozen.
@@ -337,7 +335,7 @@ deliberately version-blind: `deserializeIntentL1/L2/L3` and
 `deserializeIntentExecutionContext` restore whatever versions the document carries,
 as given. The execution-class APIs (`revokeIntent`, `createExecution`,
 `completeExecution`, `cancelExecution`) receive the context rather than the levels
-but check its versions on every call，so a restored foreign-version context parses fine
+but check its versions on every call, so a restored foreign-version context parses fine
 but is refused by every operation on it (`A4P_UNSUPPORTED_VERSION`).
 Protocol compatibility is governed by the `version` field, not by the HAR version.
 
@@ -345,7 +343,7 @@ Protocol compatibility is governed by the `version` field, not by the HAR versio
 
 - The ledger is in-memory and per-context. Durability, locked persistence, replay
   prevention and key-to-identity binding belong to the intent center.
-- No cryptographic implementation is bundled; applications supply `Signer` /
+- No signing or verification implementation is bundled; applications supply `Signer` /
   `SignatureVerifier`. The XOR-based `MockSigner` in the test sources is a deterministic
   test double and must not be used for authorization.
 - `verifyIntentAuthenticity` deliberately does not verify the user signature.
@@ -381,4 +379,5 @@ On-device hypium suites under `a4p/src/ohosTest` (300+ cases):
 
 Run them in DevEco Studio against `a4p/src/ohosTest`, or install the built test HAP on
 a device. The test doubles (`MockSigner`, `MockVerifier`, `TestDataFactory`) are
-deterministic fakes for tests only, not authorization-grade cryptography.
+deterministic fakes for tests only, not signing or verification implementations
+fit for authorization.

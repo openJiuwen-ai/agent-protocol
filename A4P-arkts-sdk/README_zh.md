@@ -263,9 +263,8 @@ UTF-16 码元排序、无空白、仅限安全整数、`undefined` 与 `null` �
 `alg`——绝不要信任传入的 `alg`。这是防御算法/密钥混淆攻击的主要手段（同类问题参见
 RFC 8725 的未签名 JWT 头部）。
 
-SDK 不内置任何签名和验签实现。`RSA3072` 套件请基于 `@kit.CryptoArchitectureKit` 提供
-`Signer`/`SignatureVerifier`，使用 `SHA256withRSA`（PKCS#1 v1.5）、3072 位密钥与无填充
-Base64URL；独立实现同一套件的两端只要遵循上述规则即可互操作。
+SDK 不内置任何签名和验签实现，`Signer`/`SignatureVerifier` 由使用方自行选择密码能力
+提供，签名算法使用 `RSA3072`；独立实现的两端只要遵循上述规则即可互操作。
 
 调用方提供的对象会被深拷贝进意图，激活后的快照被深度冻结。
 
