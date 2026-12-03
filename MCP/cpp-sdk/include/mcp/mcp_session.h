@@ -80,9 +80,9 @@ public:
  *
  * Letters, digits, '-', '_' and '.' in @p key are kept; every other character is
  * percent-encoded so distinct keys cannot share a file. The file is written to a
- * unique temporary name first and then renamed, so a reader never sees a
- * half-written state. The file is plain text, including the stored session
- * identifier: point it at a directory only the application can read.
+ * unique temporary name first (created 0600, exclusive) and then renamed, so a
+ * reader never sees a half-written state. The store directory is tightened to
+ * 0700. The file is plain text, including the stored session identifier.
  */
 class FileSessionStore : public SessionStore {
 public:

@@ -562,6 +562,31 @@ TEST_F(FileSessionStoreTest, ConcurrentSaveDoesNotThrow)
     EXPECT_EQ(store.Load(STORE_KEY).size(), 1u);
 }
 
+TEST_F(FileSessionStoreTest, SaveRestrictsDirectoryAndFilePermissions)
+{
+    std::filesystem::create_directories(dir_);
+    std::filesystem::permissions(dir_,
+        std::filesystem::perms::owner_all | std::filesystem::perms::group_read | std::filesystem::perms::others_read,
+        std::filesystem::perm_options::replace);
+    {
+        std::ofstream out(std::filesystem::path(dir_) / STORE_FILE, std::ios::trunc);
+        out << "{}\n";
+    }
+    std::filesystem::permissions(std::filesystem::path(dir_) / STORE_FILE,
+        std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+            std::filesystem::perms::group_read | std::filesystem::perms::others_read,
+        std::filesystem::perm_options::replace);
+
+    FileSessionStore store(dir_);
+    store.Save(STORE_KEY, FullState());
+
+    const auto dirPerms = std::filesystem::status(dir_).permissions() & std::filesystem::perms::all;
+    EXPECT_EQ(dirPerms, std::filesystem::perms::owner_all);
+    const auto filePerms =
+        std::filesystem::status(std::filesystem::path(dir_) / STORE_FILE).permissions() & std::filesystem::perms::all;
+    EXPECT_EQ(filePerms, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+}
+
 class SessionRecoveryTest : public ::testing::Test {
 protected:
     ~SessionRecoveryTest() = default;
