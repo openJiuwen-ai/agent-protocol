@@ -12,7 +12,8 @@ Routes (mounted at app level, prefix ``/api/images``):
 ``name`` is the image primary key (the old ``{framework}`` paths are gone);
 ``framework`` remains a plain display filter. query returns flat rows (not
 grouped by name). Pagination headers (``X-Total-Count`` etc.) are set when
-``size > 0``.
+``size > 0``. ``size`` and the unpaginated result count are bounded by
+``A2X_REGISTRY_MAX_PAGE_SIZE`` (default 4000); exceeding it returns 400.
 
 etcd backend infrastructure failures (``EtcdError``: unreachable / timeout /
 CAS conflict) map to HTTP 502 on every route.
@@ -113,6 +114,8 @@ async def list_images(
             size=size,
             page=page,
         )
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except EtcdError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     if size > 0:

@@ -163,6 +163,22 @@ curl 'http://127.0.0.1:8000/api/images?framework=opencode'
 
 **效果**：扁平数组返回（一条目 = 一个 name 的一个版本），`runtime_spec` 为不透明透传。排序 `name asc, version_key desc`（同 name 新版本在前）。不传参数返回全部；`?name=` 按主键过滤，`?framework=` 按展示字段过滤。支持 `?size` / `?page` 分页。
 
+**分页上限**：`size` 与全量结果数均受 `A2X_REGISTRY_MAX_PAGE_SIZE`（默认 4000）约束，严格大于即 `400`。`size=-1`（默认，返回全部）时若匹配行数 > 上限同样 `400`，需改用分页；等于上限放行。
+
+```bash
+# 单页超过上限 → 400
+curl -i 'http://127.0.0.1:8000/api/images?size=4001'
+# 预期：400，detail 含 "size=4001 exceeds max page size 4000"
+
+# 边界放行（等于上限）
+curl -i 'http://127.0.0.1:8000/api/images?size=4000&page=1'
+# 预期：200（行数不足时返回实际行）
+
+# 默认全量但匹配行数 > 上限 → 400（提示分页）
+curl -i 'http://127.0.0.1:8000/api/images'
+# 预期：镜像版本数 > 4000 时 400，detail 含 "result set (...) exceeds max page size 4000"
+```
+
 **数据库验证**：
 ```bash
 # 对照 image 表中该 name 全部版本行 + 默认版本指针
@@ -542,6 +558,18 @@ curl 'http://127.0.0.1:8000/api/instances?node=192.168.0.12&include_unhealthy=tr
 
 **效果**：`status` 为落库字段（`data.status`：运行 / 停止 / 异常，gateway 据元戎 List 经 PATCH 写入，注册中心不派生）；`include_unhealthy=false` 默认只回 `运行`（`停止`/`异常` 均被过滤，SQL 下推 `COALESCE(json_extract(data,'$.status'),'运行')='运行'`）。
 **支持的 filter key**：`include_unhealthy` / `node` / `framework` / `kind` / `user`（白名单）。不在白名单的 key（如 `instance_id`、`foo`）**被忽略、无过滤效果，仍返回 `200` 全集**（`instance_id` 不是查询维度，需求澄清 §1.1；与 OpenAPI 契约一致，未知 query 参数按忽略语义处理）。
+
+**分页上限**：`size` 与全量结果数均受 `A2X_REGISTRY_MAX_PAGE_SIZE`（默认 4000）约束，严格大于即 `400`。`size=-1`（默认）时按当前过滤后的行数判定（`include_unhealthy=false` 只数 `运行` 行，`true` 数全部），超上限 `400`，需改用分页。
+
+```bash
+# 单页超过上限 → 400
+curl -i 'http://127.0.0.1:8000/api/instances?size=4001'
+# 预期：400，detail 含 "size=4001 exceeds max page size 4000"
+
+# 含异常全量但行数 > 上限 → 400（运维诊断也需分页）
+curl -i 'http://127.0.0.1:8000/api/instances?include_unhealthy=true'
+# 预期：实例行数 > 4000 时 400，detail 含 "result set (...) exceeds max page size 4000"
+```
 
 **数据库验证**：
 ```bash

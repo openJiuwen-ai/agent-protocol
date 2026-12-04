@@ -162,6 +162,30 @@ def _build_yuanrong_client(instance_consts) -> Optional[object]:
     )
 
 
+def _resolve_max_page_size() -> int:
+    """Read A2X_REGISTRY_MAX_PAGE_SIZE (default 4000); invalid → ValueError.
+
+    配置错误应当显式暴露（fail-fast），与 _build_yuanrong_client 一致。
+    """
+    import os
+
+    from a2x_registry.register.pagination import (
+        MAX_PAGE_SIZE_DEFAULT,
+        MAX_PAGE_SIZE_ENV,
+    )
+
+    raw = os.environ.get(MAX_PAGE_SIZE_ENV, "").strip()
+    if not raw:
+        return MAX_PAGE_SIZE_DEFAULT
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{MAX_PAGE_SIZE_ENV}={raw!r} is not an integer") from exc
+    if value < 1:
+        raise ValueError(f"{MAX_PAGE_SIZE_ENV}={value} must be >= 1")
+    return value
+
+
 def _wait_for_etcd(client, endpoint: str, wait_s: float) -> None:
     """Probe ``client`` until etcd answers, up to ``wait_s`` seconds.
 
@@ -300,14 +324,16 @@ def run_warmup() -> None:
                     YuanrongSandboxClient,
                 )
 
-                image_svc = ImageService(table_svc)
+                max_page_size = _resolve_max_page_size()
+                image_svc = ImageService(table_svc, max_page_size=max_page_size)
                 set_image_service(image_svc)
                 logger.info("  ImageService assembled (appliance mode)")
 
                 # 元戎客户端（可选）：endpoint 空 = 未配置，模式 B 请求回 501。
                 yuanrong_client = _build_yuanrong_client(instance_consts)
                 instance_svc = InstanceService(
-                    table_svc, yuanrong_client=yuanrong_client
+                    table_svc, yuanrong_client=yuanrong_client,
+                    max_page_size=max_page_size,
                 )
                 set_instance_service(instance_svc)
                 logger.info(
