@@ -14,7 +14,16 @@ generated: true
 
 | 模块 |
 |---|
+| [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [未分类](#module-unclassified) |
+
+<a id="module-A4P-python-sdk-src-a4p"></a>
+
+## A4P-python-sdk/src/a4p
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261204_1640_intent_pending_limits](bugfix/A4P-python-sdk/B_20261204_1640_intent_pending_limits.md) | B | 限制 A4P Intent 待完成授权的容量与有效期 | Yukuan Jia | 无独立 D：在既有 Python SDK 授权流程中限制待完成状态的生命周期和容量。 |
 
 <a id="module-unclassified"></a>
 

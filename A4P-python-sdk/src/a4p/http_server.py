@@ -333,6 +333,7 @@ class A4PHTTPServer:
             409: "Conflict",
             413: "Payload Too Large",
             500: "Internal Server Error",
+            503: "Service Unavailable",
         }.get(status, "OK")
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         writer.write(
