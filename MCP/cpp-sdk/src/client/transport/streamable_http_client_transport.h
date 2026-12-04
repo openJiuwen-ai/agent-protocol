@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -52,6 +53,10 @@ public:
 
     void SetCallback(std::shared_ptr<TransportCallback> callback) override;
 
+    std::string GetSessionId() const override;
+
+    bool SetSessionId(const std::string& sessionId, const std::string& protocolVersion) override;
+
 private:
     void PrepareRequestHeaders(HttpRequest& httpRequest);
     bool IsInitializationRequest(const JSONRPCMessage& message) const;
@@ -63,6 +68,7 @@ private:
     void HandleUnexpectedContentType(const HttpResponse& response);
     void MayExtractSessionIdFromResponse(const HttpResponse& response);
     void MayExtractProtocolVersionFromMessage(const JSONRPCMessage& message);
+    void NotifyDisconnected(const std::string& reason);
     void ReportError(const RequestId& requestId, JsonRpcErrorCode errorCode, const std::string& message,
                      const std::optional<nlohmann::json>& data = std::nullopt);
 
@@ -82,6 +88,10 @@ private:
 
     std::string sessionId_;
     std::string protocolVersion_;
+
+    // Guards sessionId_ and protocolVersion_: they are written by the I/O thread when the
+    // initialize response arrives, and by the recovery thread when a stored session is resumed.
+    mutable std::mutex sessionMutex_;
 
     std::unique_ptr<Http::HttpClientService> httpClientService_;
     std::shared_ptr<TransportCallback> callback_;

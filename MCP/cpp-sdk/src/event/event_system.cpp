@@ -440,16 +440,22 @@ void EventSystem::Stop(bool runInCallback)
         return;
     }
 
-    if (!running_.exchange(false)) {
-        // already stopped
+    if (running_.exchange(false)) {
+        event_base_loopbreak(event_base_);
+    }
+
+    if (runInCallback) {
         return;
     }
-
-    event_base_loopbreak(event_base_);
-
-    if (!runInCallback && impl_->eventThread.joinable()) {
-        impl_->eventThread.join();
+    if (!impl_->eventThread.joinable()) {
+        return;
     }
+    if (impl_->eventThread.get_id() == std::this_thread::get_id()) {
+        // The event thread is still inside a callback; the owner must keep this
+        // object alive until a different thread calls Stop() and joins.
+        return;
+    }
+    impl_->eventThread.join();
 }
 
 struct event_base* EventSystem::GetEventBase() const
