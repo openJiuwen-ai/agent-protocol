@@ -6,7 +6,7 @@ E2A（Everything-to-Agent）是面向 Agent 交互的统一载荷协议：规范
 
 本目录是 E2A 协议的 Python 共享数据包。发行名为 `openjiuwen-e2a`，导入名保持 `e2a`。
 
-当前版本：`0.3.0`（协议版本 `E2A_PROTOCOL_VERSION`，默认 `1.0`）
+当前版本：`0.3.1`（协议版本 `E2A_PROTOCOL_VERSION`，默认 `1.0`）
 
 ## 主要特性
 
