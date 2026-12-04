@@ -1,0 +1,4 @@
+event: message
+id: 1
+data: {"kind":"status-update"}
+

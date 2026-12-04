@@ -1,0 +1,26 @@
+# GitCode CI：解析层模糊测试冒烟门禁
+# 语法为 gitcode.com 新版 CI（非 GitLab 系）：version/stages/steps/uses/run/needs
+# 触发：默认 push 任意分支 + PR 均触发；流水线失败可作为 PR 合并准入条件
+#       （仓库设置 -> 分支保护 -> 需要CI任务通过才可合并）
+# 注意：runner 环境未实测，build-linux.sh 已做 clang 缺失自动安装的防御处理；
+#       语料不缓存（corpus/ 不入库），每次从 seeds/ 起跑，60 秒/目标
+
+version: "1.0"
+
+stages:
+  - name: fuzz-smoke
+    displayName: "解析层模糊测试冒烟"
+    steps:
+      - name: checkout
+        displayName: "拉取代码"
+        uses: gitcode/checkout@v1
+
+      - name: build
+        displayName: "构建 fuzz harness（clang + libFuzzer + ASan）"
+        run: |
+          bash fuzz/scripts/build-linux.sh
+
+      - name: smoke
+        displayName: "3 目标各 60 秒冒烟（崩溃即失败）"
+        run: |
+          bash fuzz/scripts/build-linux.sh --smoke-only 60
