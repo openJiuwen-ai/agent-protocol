@@ -178,13 +178,13 @@ Implement `Signer` and `SignatureVerifier` using application-owned key infrastru
 
 Return `SignatureInfo` with `alg`, a trusted key identifier and an unpadded Base64URL signature. Resolve verification keys and their bound algorithm through a trusted registry: the outer signature metadata is not covered by its own layer's signature. All signer callback exceptions (including `A4pException`) map to `A4P_SIGNING_FAIL`. Invalid returned signature metadata maps to `A4P_INVALID_PARAMETER`. Verifier exceptions, null verdicts, or disagreement between `valid` and `code == 0` map to `A4P_VERIFY_FAIL`. Lifecycle operations requiring a positive verdict also map a negative verdict to `A4P_VERIFY_FAIL`.
 
-| API | Cryptographic verification performed |
+| API | Signature verification performed |
 | --- | --- |
 | `issueIntent` | L1 agent signature. |
 | `signIntent` | L2 intent-center signature. |
 | `activateIntent` | L3 user signature. |
 | `verifyIntentAuthenticity` | L2 issuer signature, after chain structure and version checks; does not verify the user signature or current execution eligibility. |
-| Deserializers | Structural validation only; no cryptographic signature verification. |
+| Deserializers | Structural validation only; no signature verification. |
 
 See [Serialization and signature rules](serialization_and_signature_rules.md).
 

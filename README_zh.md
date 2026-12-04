@@ -40,7 +40,7 @@ SDK 提供不可变数据模型、规范化 JSON 序列化、执行上下文序�
 
 A4P ArkTS SDK 将支付意图协议带入 **HarmonyOS**，以 HAR 库（模块名 `a4p`）形式交付，实现的协议报文版本为 `1.0`。它覆盖带签名的意图生命周期（创建 → 签发 → 授权 → 激活）、基于冻结授权快照的支付执行记账，以及用于签名与持久化的规范化 JSON 编解码，并与 Java SDK 共用智能体创建、意图中心签发和用户授权的 L1/L2/L3 签名链。
 
-密码学通过 `Signer` / `SignatureVerifier` 接口由使用方注入——SDK 不内置任何实现，基于 `@kit.CryptoArchitectureKit` 构建的适配器可与 Java SDK 的 `RSA3072` 套件互操作。执行账本保存在内存中，应用需自行实现持久化、数据库加锁、防重放和密钥与身份绑定。仓库中的 Java SDK 即移植自本 SDK，两者共享规范化 JSON 规则、错误码表和报文字段名。集成细节请参阅 [ArkTS SDK 指南](./A4P-arkts-sdk/README_zh.md)。
+签名和验签通过 `Signer` / `SignatureVerifier` 接口由使用方注入——SDK 不内置任何签名实现，也不依赖特定密码组件；协议规定的签名算法为 `RSA3072`，遵循共享的规范化 JSON 与签名规则即可与 Java SDK 互操作。执行账本保存在内存中，应用需自行实现持久化、数据库加锁、防重放和密钥与身份绑定。仓库中的 Java SDK 即移植自本 SDK，两者共享规范化 JSON 规则、错误码表和报文字段名。集成细节请参阅 [ArkTS SDK 指南](./A4P-arkts-sdk/README_zh.md)。
 
 ### 基于 IntelliRouter 的智能 LLM 路由
 
@@ -72,7 +72,10 @@ agent-protocol/
 ├── A4P-python-sdk/       # A4P Python SDK、协议文档与示例
 ├── A4P-java-sdk/         # A4P Java 支付意图 SDK、规范化 JSON 规则与示例
 ├── A4P-arkts-sdk/        # A4P ArkTS（HarmonyOS）支付意图 HAR 库与端侧测试
-└── intelli_router/       # IntelliRouter LLM 代理 SDK、测试与示例
+├── intelli_router/       # IntelliRouter LLM 代理 SDK、测试与示例
+├── openjiuwen-e2a/       # E2A 统一信封协议共享数据包（内部组件，供 jiuwenswarm / agent-gateway 消费）
+├── scripts/              # 仓库级 CI 构建/测试入口（build-sdk.sh、run-ut.sh）
+└── docs/                 # 总文档目录（教程、操作指南、参考与架构说明）
 ```
 
 ## 快速开始
@@ -98,6 +101,7 @@ cd agent-protocol
 
 ## 文档导航
 
+- **总览：** [文档导航](./docs/README.md) —— 各组件快速开始教程、选型指南、组件清单与生态架构说明
 - **MCP：** [API 参考](./MCP/cpp-sdk/docs/api/README.md) · [依赖说明](./MCP/cpp-sdk/docs/dependencies.md) · [测试说明](./MCP/cpp-sdk/docs/testing.md)
 - **A2A：** [API 参考](./A2A/cpp-sdk/docs/api/README.md) · [依赖说明](./A2A/cpp-sdk/docs/dependencies.md) · [错误处理](./A2A/cpp-sdk/docs/errors.md)
 - **A2X：** [注册中心指南](./AgentRegistry/README.md) · [Python 客户端](./AgentRegistry/client/README.md) · [Agent Team 部署](./AgentRegistry/README_forAgentTeam.md)
