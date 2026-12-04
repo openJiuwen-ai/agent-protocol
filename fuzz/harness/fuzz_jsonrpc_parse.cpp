@@ -61,6 +61,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         } else if (method == A2A::METHOD_TASK_CANCEL) {
             auto p = params.get<A2A::TaskIdParams>();
             (void)p;
+        } else if (method == A2A::METHOD_TASK_RESUBSCRIBE) {
+            auto p = params.get<A2A::TaskIdParams>();
+            (void)p;
         } else if (method == A2A::METHOD_TASK_PUSH_NOTIFICATION_CONFIG_SET) {
             auto p = params.get<A2A::TaskPushNotificationConfig>();
             (void)p;
@@ -83,10 +86,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         // 非 std 异常同样按协议拒绝处理（服务端 catch(...) 兜底）
     }
 
-    // 附带响应侧路径：把输入当结果体反序列化，覆盖 client 侧 from_json
+    // 附带响应侧路径：把同一输入当结果体反序列化，覆盖 client 侧 from_json。
+    // 走到这里 req 必为 JSON 对象（非对象在上方分支提前返回），直接复用避免重复解析
     try {
-        auto resp = nlohmann::json::parse(body);
-        auto r = resp.get<A2A::SendMessageSuccessResponse>();
+        auto r = req.get<A2A::SendMessageSuccessResponse>();
         (void)r;
     } catch (...) {
     }

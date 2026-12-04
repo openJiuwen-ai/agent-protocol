@@ -23,4 +23,4 @@ stages:
       - name: smoke
         displayName: "3 目标各 60 秒冒烟（崩溃即失败）"
         run: |
-          bash fuzz/scripts/build-linux.sh --smoke 60
+          bash fuzz/scripts/build-linux.sh --smoke-only 60
