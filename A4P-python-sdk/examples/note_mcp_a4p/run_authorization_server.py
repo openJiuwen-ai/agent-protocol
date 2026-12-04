@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
+import secrets
 from pathlib import Path
 
 from a4p import A4PServer, JsonFileCredentialStore
@@ -22,6 +24,14 @@ async def main() -> None:
         help="Write the demo Server's public trust configuration to this JSON file.",
     )
     args = parser.parse_args()
+    registration_token = os.getenv("A4P_DEMO_REGISTRATION_TOKEN")
+
+    async def authenticate_registration(authorization: str) -> str | None:
+        if registration_token and secrets.compare_digest(
+            authorization.encode(), f"Bearer {registration_token}".encode()
+        ):
+            return "demo-user"
+        return None
 
     credential_store = JsonFileCredentialStore(".a4p/webauthn_credentials.json")
     signature_method = WebAuthnSignatureMethod(
@@ -44,6 +54,7 @@ async def main() -> None:
         a4p_server,
         host=args.host,
         port=args.port,
+        authenticate_registration=authenticate_registration,
     )
     await a4p_http.start()
 
