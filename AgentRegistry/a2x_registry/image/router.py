@@ -188,6 +188,8 @@ async def deregister_image(name: str, version: str):
         return svc.deregister(name, version)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except ImageInUseError as exc:
         # 按 OpenAPI ImageInUseError schema 组装结构化错误体：
         # {code: image_in_use, detail, instances: [service_id, ...]}

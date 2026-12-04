@@ -342,6 +342,35 @@ def test_delete_not_found(client):
     assert r.status_code == 404
 
 
+# ── 内置（system）行不可被 API 改写 → 400 ─────────────────────────
+
+def _register_system_row(image_svc):
+    image_svc.register_image(
+        name="jiuwenswarm",
+        version="default",
+        runtime_spec={"builtin": True},
+        uploaded_by="system",
+        framework="jiuwenswarm",
+        description="Built-in jiuwenswarm agent runtime",
+    )
+
+
+def test_delete_system_row_400(client, image_svc):
+    _register_system_row(image_svc)
+    r = client.delete("/api/images/jiuwenswarm/default")
+    assert r.status_code == 400
+    assert "system-owned" in r.json()["detail"]
+
+
+def test_patch_system_row_400(client, image_svc):
+    _register_system_row(image_svc)
+    r = client.patch(
+        "/api/images/jiuwenswarm/default", json={"description": "hijack"}
+    )
+    assert r.status_code == 400
+    assert "system-owned" in r.json()["detail"]
+
+
 # ── 未装配镜像模块 -> 404 ─────────────────────────────────────────
 
 def test_routes_404_when_not_assembled():

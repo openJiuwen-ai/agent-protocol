@@ -264,6 +264,7 @@ sqlite3 "$A2X_REGISTRY_DB" \
 
 **接口**：`PATCH /api/images/{name}/{version}`
 **场景**：镜像登记后只改部分可变字段（如 `description`），无需整条重注册覆盖。
+**保护**：`uploaded_by="system"` 的内置行不可改写，返回 `400`（内置载体由启动预置维护）。
 
 ```bash
 # 改纯文本字段 + 接入方式数组（未给字段保留旧值）
@@ -339,7 +340,7 @@ curl -X DELETE http://127.0.0.1:8000/api/images/opencode/v0.2.0
 ```
 
 **效果**：先校验无在用实例（**主键关联优先**：实例行带 `image_name` 时按 `image_name + version` 匹配；无 `image_name` 的存量行退回 `framework + framework_version` 匹配，方向保守）-> 删镜像仓文件 -> 删条目（删的是默认版本则把最新版补为默认）。
-**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`。
+**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`；`uploaded_by="system"` 的内置行 -> `400`（内置载体不可删除）。
 
 **数据库验证**：
 ```bash
