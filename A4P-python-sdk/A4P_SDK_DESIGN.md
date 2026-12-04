@@ -180,11 +180,12 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 - `start()` / `stop()` 管理监听；
 - `_dispatch_checked()` 把路径转发到 `A4PServer`；
 - 非 POST 返回 405，未知路径返回 404；
-- 服务端按单个 `Content-Length` 读取请求体，超过 1 MiB 时返回 413。服务端在读取请求体前拒绝重复的 `Content-Length` 和任何 `Transfer-Encoding`，返回 400 并关闭连接。
+- 服务端按单个 `Content-Length` 读取请求体，超过 1 MiB 时返回 413。服务端在读取请求体前拒绝重复的 `Content-Length`、重复的 `Authorization` 和任何 `Transfer-Encoding`，返回 400 并关闭连接。
+- 三个凭据注册入口在访问存储或 WebAuthn challenge 前，调用部署层提供的异步 `authenticate_registration(authorization)`。回调收到 `Authorization` 的完整值，验证后返回业务 `userId`，无有效身份时返回 `None`。未配置或未通过认证返回 401，身份与请求不一致返回 403。
 - endpoint 抛出的普通 `ValueError` 返回 400；稳定协议冲突返回 409；未处理异常返回 500；
 - 默认监听 `A4P_SERVER_HOST=127.0.0.1`、`A4P_SERVER_PORT=8961`。
 
-它适用于本地集成和演示，不包含生产级 TLS、认证、限流或完整 HTTP 协议治理。
+它适用于本地集成和演示。生产级 TLS、身份提供方、限流和完整 HTTP 协议治理由部署层提供。
 
 ### 4.3 意图授权
 
@@ -387,7 +388,7 @@ class A4PUserSignatureMethod(Protocol):
 
 Prepare 请求还支持可选的 `validitySeconds`、`agentPublicKey` 和 `metadata`。声明的 dataclass 不包含 `server`；虽然当前 service 对原始字典中的 `server` 有兼容读取逻辑，集成和测试不应把它当成稳定公开字段，Server 身份应由 `A4PServer.server_id` 决定。
 
-Ed25519 注册不要求 PoP：同用户同公钥幂等，跨用户复用同一公钥返回 HTTP 409、`CREDENTIAL_KEY_CONFLICT`。调用与实例 method 不匹配的注册接口返回 HTTP 409、`SIGNATURE_METHOD_NOT_ENABLED`。注册接口的认证、CSRF 和防滥用由部署层负责。
+Ed25519 注册不要求 PoP：同用户同公钥幂等，跨用户复用同一公钥返回 HTTP 409、`CREDENTIAL_KEY_CONFLICT`。调用与实例 method 不匹配的注册接口返回 HTTP 409、`SIGNATURE_METHOD_NOT_ENABLED`。HTTP 客户端用 `A4PClient(registration_authorization=...)` 为凭据注册请求提供 `Authorization`。在进程内直接调用 `A4PServer` 的集成方负责先完成身份校验。
 
 ### 5.2 关键请求/响应示例
 

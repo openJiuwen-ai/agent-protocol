@@ -1,0 +1,23 @@
+---
+id: B_20261204_1540_credential_registration_auth
+title: A4P HTTP 凭据注册绑定已认证用户
+type: B
+author: Yukuan Jia
+author_email: jiayukuan@huawei.com
+modules:
+  - A4P-python-sdk/src/a4p
+files:
+  - A4P-python-sdk/src/a4p/http_server.py
+  - A4P-python-sdk/src/a4p/client.py
+  - A4P-python-sdk/tests/integration/test_http.py
+designs: []
+design_note: 落实 A4P 协议 §5.5 的部署层鉴权边界，以 HTTP 层的身份绑定修复既有注册入口。
+---
+
+# A4P HTTP 凭据注册绑定已认证用户
+
+[GitCode #125](https://gitcode.com/openJiuwen/agent-protocol/issues/125) 指出内置 HTTP 服务会在缺少调用方身份的情况下，根据请求体的 `userId` 绑定公钥。凭据存储为同一用户支持多把公钥，因此已有凭据也无法保护该用户的注册入口。
+
+三个 HTTP 注册入口均在执行注册逻辑前调用部署层的异步认证回调，并将请求的 `userId` 与回调返回的身份核对。缺少认证返回 401，跨用户请求返回 403。WebAuthn options 和 verify 分别检查身份，拒绝 verify 请求时保留合法用户的 challenge。进程内调用由集成方负责完成身份校验。具体接入见 [Python SDK README](../../../../A4P-python-sdk/README.md)。
+
+Python 3.13.9 的 SDK 测试从本地 HTTP 入口覆盖缺少认证、无效认证、跨用户注册、同用户注册以及 WebAuthn 两阶段拦截，并通过凭据存储核对结果。Ed25519 示例使用临时注册 token 完成注册和 operation 授权。部署侧身份提供方和真实浏览器 passkey 注册未参与验证。

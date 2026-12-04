@@ -131,14 +131,13 @@ Intent Token 的执行次数通过 SQLite 原子持久化到：
 
 Web UI 使用 `http://localhost:8970`，因为浏览器会将 localhost 视为可用于 WebAuthn 开发的安全上下文。生产部署必须使用 HTTPS，并配置匹配的 RP ID 和 origin。授权期间由 Agent 转发 mandate、signing options 和 assertion；注册期间由独立 enrollment 脚本转发 registration options 和公开 credential。私钥操作始终留在浏览器认证器中。注册 options 返回的 `registrationRequestId` 会随 credential 一起回传，确保同一用户的并发注册 challenge 彼此隔离。
 
-首次运行时，在独立终端显式执行 enrollment：
+首次注册前生成随机的演示 token。在启动 A4P Server 和执行 enrollment 的终端分别设置相同的 `A4P_DEMO_REGISTRATION_TOKEN`，然后在注册终端执行：
 
 ```bash
 uv run python examples/note_mcp_a4p/register_browser_key.py
 ```
 
-该命令仅演示转发结构。生产环境必须使用强登录态保护凭据注册接口，
-并处理 CSRF、防滥用和审计；脚本中配置的 `userId` 本身不构成身份证明。
+演示 token 仅授予 `demo-user` 的注册权限。生产环境应通过注册认证回调接入身份系统，绑定已认证用户，并处理 CSRF、防滥用和审计。
 
 ## 使用单次操作授权运行
 

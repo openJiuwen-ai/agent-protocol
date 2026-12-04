@@ -82,6 +82,7 @@ Ed25519 私钥，依次完成凭据注册、operation mandate 准备、用户签
 进程执行完毕后会停止临时 HTTP Server。示例使用内存凭据存储且只生成临时私钥；
 生产私钥应由调用方自己的密钥系统管理，SDK 不负责持久化或解锁。
 
+集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调或认证失败时，三个凭据注册入口均返回 401。业务 `userId` 与请求不一致时返回 403。调用端用 `A4PClient(registration_authorization=...)` 提供注册请求的完整请求头值，例如 `Bearer <token>`。已有服务可通过该回调接入现有身份系统。
 
 ### 笔记 MCP 服务器示例（基于 WebAuthn 的签名）
 
@@ -98,6 +99,9 @@ uv sync --extra demo
 ```
 
 运行示例需要三个终端。
+
+首次注册前生成随机的演示 token。在终端 1 和执行注册的终端 3 分别设置相同的
+`A4P_DEMO_REGISTRATION_TOKEN`。该 token 仅授予本地演示用户 `demo-user` 的注册权限。
 
 终端 1，启动 A4P Server：
 

@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from a4p import A4PClient, InMemoryCredentialStore
-from a4p.user_signature.ed25519 import ed25519_public_jwk
+from a4p.user_signature.ed25519 import RegisteredEd25519Method, ed25519_public_jwk
 from a4p.user_signature.webauthn import WebAuthnSignatureMethod
 from a4p.http_server import A4PHTTPServer, a4p_http_port
 from tests.http_support import read_http_response
@@ -24,6 +24,14 @@ async def _raw_http_request(port: int, request: bytes) -> bytes:
     writer.close()
     await writer.wait_closed()
     return response
+
+
+async def _authenticate_test_registration(authorization: str) -> str | None:
+    return {
+        "Bearer registration-1": "user-1",
+        "Bearer registration-2": "user-2",
+        "Bearer registration-3": "user-3",
+    }.get(authorization)
 
 
 def test_dispatch_returns_404_for_unknown_path() -> None:
@@ -49,11 +57,18 @@ def test_credential_endpoints_do_not_block_the_event_loop() -> None:
             time.sleep(0.2)
             return {"registered": True}
 
-    server = A4PHTTPServer(SlowCredentialServer())  # type: ignore[arg-type]
+    server = A4PHTTPServer(
+        SlowCredentialServer(),  # type: ignore[arg-type]
+        authenticate_registration=_authenticate_test_registration,
+    )
 
     async def run() -> None:
         dispatch = asyncio.create_task(
-            server._dispatch("/a4p/v1/user-credentials/ed25519/register", {})
+            server._dispatch(
+                "/a4p/v1/user-credentials/ed25519/register",
+                {"userId": "user-1"},
+                authorization="Bearer registration-1",
+            )
         )
         await asyncio.sleep(0.05)
         assert not dispatch.done(), "凭据处理仍在事件循环上同步执行"
@@ -170,12 +185,14 @@ def test_a4p_client_uses_real_http_server_for_public_authorization_apis(
             A4PServer(server_id="local://http-client-test"),
             host="127.0.0.1",
             port=0,
+            authenticate_registration=_authenticate_test_registration,
         )
         assert http_server.port == 0
         await http_server.start()
         client = A4PClient(
             base_url=f"http://127.0.0.1:{http_server.port}/",
             timeout=2,
+            registration_authorization="Bearer registration-2",
         )
         try:
             operation_prepared = await client.prepare_operation_authorization(
@@ -247,8 +264,12 @@ def test_a4p_client_uses_real_http_server_for_public_authorization_apis(
                 "cred_"
             )
 
+            other_client = A4PClient(
+                base_url=client.base_url, timeout=2,
+                registration_authorization="Bearer registration-3",
+            )
             with pytest.raises(RuntimeError, match="A4P HTTP 400.*bad_request"):
-                await client.register_ed25519_credential(
+                await other_client.register_ed25519_credential(
                     {
                         "userId": "user-3",
                         "publicKey": {
@@ -262,7 +283,7 @@ def test_a4p_client_uses_real_http_server_for_public_authorization_apis(
                 RuntimeError,
                 match="A4P HTTP 409.*CREDENTIAL_KEY_CONFLICT",
             ):
-                await client.register_ed25519_credential(
+                await other_client.register_ed25519_credential(
                     {
                         "userId": "user-3",
                         "publicKey": registered_public_key,
@@ -272,7 +293,7 @@ def test_a4p_client_uses_real_http_server_for_public_authorization_apis(
                 RuntimeError,
                 match="A4P HTTP 409.*SIGNATURE_METHOD_NOT_ENABLED",
             ):
-                await client.webauthn_registration_options({"userId": "user-1"})
+                await client.webauthn_registration_options({"userId": "user-2"})
 
             await http_server.start()
         finally:
@@ -320,6 +341,59 @@ def test_real_http_server_returns_protocol_error_statuses() -> None:
     asyncio.run(run())
 
 
+def test_http_ed25519_registration_requires_authenticated_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    store = InMemoryCredentialStore()
+    server = A4PServer(user_signature_method=RegisteredEd25519Method(store))
+    request = {
+        "userId": "user-1",
+        "publicKey": ed25519_public_jwk(Ed25519PrivateKey.generate()),
+    }
+
+    async def run() -> None:
+        http_server = A4PHTTPServer(server, host="127.0.0.1", port=0)
+        await http_server.start()
+        try:
+            client = A4PClient(base_url=f"http://127.0.0.1:{http_server.port}", timeout=2)
+            with pytest.raises(RuntimeError, match="A4P HTTP 401.*registration_authentication_required") as error:
+                await client.register_ed25519_credential(request)
+            assert error.value.__cause__.headers["WWW-Authenticate"] == "Bearer"
+        finally:
+            await http_server.stop()
+        assert store.list_for_user("user-1") == []
+
+        http_server = A4PHTTPServer(
+            server, host="127.0.0.1", port=0,
+            authenticate_registration=_authenticate_test_registration,
+        )
+        await http_server.start()
+        try:
+            base_url = f"http://127.0.0.1:{http_server.port}"
+            invalid = A4PClient(base_url=base_url, registration_authorization="Bearer invalid")
+            with pytest.raises(RuntimeError, match="A4P HTTP 401.*registration_authentication_required"):
+                await invalid.register_ed25519_credential(request)
+            other = A4PClient(base_url=base_url, registration_authorization="Bearer registration-2")
+            with pytest.raises(RuntimeError, match="A4P HTTP 403.*registration_user_mismatch"):
+                await other.register_ed25519_credential(request)
+            assert store.list_for_user("user-1") == []
+
+            client = A4PClient(base_url=base_url, registration_authorization="Bearer registration-1")
+            registration = await client.register_ed25519_credential(request)
+            assert registration["created"] is True
+            assert len(store.list_for_user("user-1")) == 1
+            with pytest.raises(RuntimeError, match="A4P HTTP 403.*registration_user_mismatch"):
+                await other.register_ed25519_credential(
+                    {**request, "publicKey": ed25519_public_jwk(Ed25519PrivateKey.generate())}
+                )
+            assert len(store.list_for_user("user-1")) == 1
+        finally:
+            await http_server.stop()
+
+    asyncio.run(run())
+
+
 def test_http_500_keeps_unexpected_exception_details_in_server_logs(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -330,7 +404,10 @@ def test_http_500_keeps_unexpected_exception_details_in_server_logs(
         raise RuntimeError(internal_error)
 
     monkeypatch.setattr(server, "register_ed25519_credential", fail_registration)
-    http_server = A4PHTTPServer(server, host="127.0.0.1", port=0)
+    http_server = A4PHTTPServer(
+        server, host="127.0.0.1", port=0,
+        authenticate_registration=_authenticate_test_registration,
+    )
 
     async def run() -> bytes:
         await http_server.start()
@@ -338,7 +415,8 @@ def test_http_500_keeps_unexpected_exception_details_in_server_logs(
             return await _raw_http_request(
                 http_server.port,
                 b"POST /a4p/v1/user-credentials/ed25519/register HTTP/1.1\r\n"
-                b"Host: localhost\r\nContent-Length: 2\r\n\r\n{}",
+                b"Host: localhost\r\nAuthorization: Bearer registration-1\r\n"
+                b'Content-Length: 19\r\n\r\n{"userId":"user-1"}',
             )
         finally:
             await http_server.stop()
@@ -369,18 +447,38 @@ def test_http_rejects_malformed_webauthn_registration(
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     store = InMemoryCredentialStore()
     server = A4PServer(user_signature_method=WebAuthnSignatureMethod(store))
-    http_server = A4PHTTPServer(server, host="127.0.0.1", port=0)
+    http_server = A4PHTTPServer(
+        server, host="127.0.0.1", port=0,
+        authenticate_registration=_authenticate_test_registration,
+    )
 
     async def run() -> None:
         await http_server.start()
         try:
-            client = A4PClient(base_url=f"http://127.0.0.1:{http_server.port}/", timeout=2)
+            base_url = f"http://127.0.0.1:{http_server.port}"
+            client = A4PClient(
+                base_url=base_url, timeout=2,
+                registration_authorization="Bearer registration-1",
+            )
+            anonymous = A4PClient(base_url=base_url, timeout=2)
+            other = A4PClient(
+                base_url=base_url, timeout=2,
+                registration_authorization="Bearer registration-2",
+            )
+            with pytest.raises(RuntimeError, match="A4P HTTP 401.*registration_authentication_required"):
+                await anonymous.webauthn_registration_options({"userId": "user-1"})
+            with pytest.raises(RuntimeError, match="A4P HTTP 403.*registration_user_mismatch"):
+                await other.webauthn_registration_options({"userId": "user-1"})
             options = await client.webauthn_registration_options({"userId": "user-1"})
             payload = {
                 "userId": "user-1",
                 "registrationRequestId": options["registrationRequestId"],
                 "credential": credential,
             }
+            with pytest.raises(RuntimeError, match="A4P HTTP 401.*registration_authentication_required"):
+                await anonymous.verify_webauthn_registration(payload)
+            with pytest.raises(RuntimeError, match="A4P HTTP 403.*registration_user_mismatch"):
+                await other.verify_webauthn_registration(payload)
             with pytest.raises(
                 RuntimeError, match="A4P HTTP 400.*bad_request.*Invalid WebAuthn registration credential"
             ):
