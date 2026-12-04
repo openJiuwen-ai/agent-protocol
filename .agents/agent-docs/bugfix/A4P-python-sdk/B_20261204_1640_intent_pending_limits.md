@@ -1,0 +1,25 @@
+---
+id: B_20261204_1640_intent_pending_limits
+title: 限制 A4P Intent 待完成授权的容量与有效期
+type: B
+author: Yukuan Jia
+author_email: jiayukuan@huawei.com
+modules:
+  - A4P-python-sdk/src/a4p
+files:
+  - A4P-python-sdk/src/a4p/intent/service.py
+  - A4P-python-sdk/src/a4p/errors.py
+  - A4P-python-sdk/src/a4p/http_server.py
+  - A4P-python-sdk/tests/integration/test_intent_authorization.py
+  - A4P-python-sdk/tests/integration/test_http.py
+designs: []
+design_note: 在既有 Python SDK 授权流程中限制待完成状态的生命周期和容量。
+---
+
+# 限制 A4P Intent 待完成授权的容量与有效期
+
+[GitCode #126](https://gitcode.com/openJiuwen/agent-protocol/issues/126) 中，成功准备的 Intent 授权在完成前一直保留整个原始请求和 mandate，缺少过期回收和容量限制。
+
+每个 Python SDK 服务实例最多保留 128 条待完成的 Intent 授权。条目在 mandate 到期或经过 10 分钟时失效，取较早者。10 分钟上限使用单调时钟计算。满额时，HTTP prepare 返回 503 和 `INTENT_PENDING_LIMIT_REACHED`。容量检查、过期清理和完成占位共用一把锁，正在验签的请求继续占用名额直到完成。有效期内的验签失败可以重试。
+
+以 `upstream/develop` 的 `9e9a8ea` 为基线，在 Python 3.13.9 环境运行 SDK 全量测试，406 项通过。回归覆盖两种过期条件、容量释放、并发 prepare、有效重试、验签期间过期以及真实 HTTP 503 响应。范围为 Python SDK 的进程内服务及 HTTP 入口。

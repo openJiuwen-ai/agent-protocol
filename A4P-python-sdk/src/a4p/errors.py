@@ -38,9 +38,19 @@ class UserCredentialNotRegisteredError(A4PProtocolError):
         )
 
 
+class IntentPendingCapacityError(A4PProtocolError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Too many pending intent authorizations",
+            code="INTENT_PENDING_LIMIT_REACHED",
+            http_status=503,
+        )
+
+
 __all__ = [
     "A4PProtocolError",
     "CredentialKeyConflictError",
+    "IntentPendingCapacityError",
     "SignatureMethodNotEnabledError",
     "UserCredentialNotRegisteredError",
 ]

@@ -150,6 +150,8 @@ Prepare 响应与 Operation 一样一次返回 `mandate + signingOptions`。Inte
 
 Complete 请求仅为 `{"signedMandate": {...}}`。
 
+Python SDK 每个服务实例最多保留 128 条待完成的 Intent 授权。待完成状态在 mandate 到期或开始准备满 10 分钟时失效，取较早者。达到容量上限时，HTTP prepare 返回 `503` 和 `INTENT_PENDING_LIMIT_REACHED`。已失效的待完成授权需要重新 prepare。
+
 成功 complete 后签发的 token 通过 `mandateId` 引用来源授权，并复制 subject、user、intent、有效期和执行策略。Tool Server 提交 token 及当前 `action + params`；A4P Server 验证 token 签名、有效期、身份绑定和范围。若存在 `maxExecutions`，所有无状态检查成功后必须原子消费一次额度；存储不可用时 fail closed。
 
 ## 5. 签名与 Challenge 规范

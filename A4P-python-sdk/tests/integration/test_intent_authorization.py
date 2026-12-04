@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
 import pytest
 
 from a4p import approve_user_mandate
+from a4p.errors import IntentPendingCapacityError
 from a4p.intent import mandate as intent_mandate
 from a4p.intent import service as intent_service
 from a4p.intent import token as intent_token
@@ -22,6 +24,133 @@ async def _prepare_and_complete_intent(server: A4PServer, request: dict):  # noq
     assert prepared.mandate is not None
     signed = sign_user_mandate(prepared.mandate)
     return await server.complete_intent_authorization({"signedMandate": signed})
+
+
+@pytest.mark.parametrize("short_mandate", [True, False])
+def test_expired_intent_pending_releases_capacity(monkeypatch, short_mandate) -> None:
+    now = float(int(time.time()))
+    elapsed = 0.0
+    monkeypatch.setattr(intent_service.time, "time", lambda: now)
+    monkeypatch.setattr(intent_service, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
+
+    async def run() -> None:
+        nonlocal now, elapsed
+        lifetime = intent_service.MAX_PENDING_INTENT_AGE_SECONDS
+        request = {
+            "agentId": "agent-1",
+            "userId": "user-1",
+            "intent": {"actions": [{"name": "read_note", "params": {}}]},
+            "validitySeconds": 1 if short_mandate else lifetime + 60,
+        }
+        server = A4PServer(require_user_signature=False)
+        prepared = await server.prepare_intent_authorization(request)
+        assert prepared.mandate is not None
+        with pytest.raises(IntentPendingCapacityError):
+            await server.prepare_intent_authorization(request)
+        assert len(server._intent._pending) == 1
+
+        if short_mandate:
+            now += 1
+            expired = await server.complete_intent_authorization(
+                {"signedMandate": approve_user_mandate(prepared.mandate)}
+            )
+            assert expired.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
+            assert not server._intent._pending
+        else:
+            elapsed += lifetime
+
+        replacement = await server.prepare_intent_authorization(request)
+        assert replacement.mandate is not None
+        assert set(server._intent._pending) == {replacement.mandate["mandateId"]}
+        replay = await server.complete_intent_authorization(
+            {"signedMandate": approve_user_mandate(prepared.mandate)}
+        )
+        assert not replay.approved
+        assert replay.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
+
+    asyncio.run(run())
+
+
+def test_concurrent_prepare_preserves_capacity_and_valid_retry(monkeypatch) -> None:
+    monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
+    request = {
+        "agentId": "agent-1",
+        "userId": "user-1",
+        "intent": {"actions": [{"name": "read_note", "params": {}}]},
+    }
+
+    async def run() -> None:
+        server = A4PServer()
+        results = await asyncio.gather(
+            server.prepare_intent_authorization(request),
+            server.prepare_intent_authorization(request),
+            return_exceptions=True,
+        )
+        assert sum(isinstance(result, IntentPendingCapacityError) for result in results) == 1
+        prepared = next(result for result in results if not isinstance(result, BaseException))
+        assert prepared.mandate is not None
+
+        rejected = await server.complete_intent_authorization(
+            {"signedMandate": approve_user_mandate(prepared.mandate)}
+        )
+        assert not rejected.approved
+        assert rejected.verificationResult.code == "MANDATE_SIGNATURE_INVALID"
+        assert len(server._intent._pending) == 1
+
+        completed = await server.complete_intent_authorization(
+            {"signedMandate": sign_user_mandate(prepared.mandate)}
+        )
+        assert completed.approved
+        assert not server._intent._pending
+        assert (await server.prepare_intent_authorization(request)).mandate is not None
+
+    asyncio.run(run())
+
+
+def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -> None:
+    now = float(int(time.time()))
+    started = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(intent_service.time, "time", lambda: now)
+    monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
+
+    def blocking_verify(*args, **kwargs):
+        started.set()
+        assert release.wait(timeout=5)
+        return True, ""
+
+    monkeypatch.setattr(intent_service, "verify_intent_mandate", blocking_verify)
+
+    async def run() -> None:
+        nonlocal now
+        server = A4PServer(require_user_signature=False)
+        request = {
+            "agentId": "agent-1",
+            "userId": "user-1",
+            "intent": {"actions": [{"name": "read_note", "params": {}}]},
+            "validitySeconds": 1,
+        }
+        prepared = await server.prepare_intent_authorization(request)
+        assert prepared.mandate is not None
+        completion = asyncio.create_task(server.complete_intent_authorization(
+            {"signedMandate": approve_user_mandate(prepared.mandate)}
+        ))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            now += 1
+            with pytest.raises(IntentPendingCapacityError):
+                await server.prepare_intent_authorization(request)
+        finally:
+            release.set()
+
+        rejected = await completion
+        assert not rejected.approved
+        assert rejected.intentToken is None
+        assert rejected.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
+        assert (await server.prepare_intent_authorization(request)).mandate is not None
+
+    asyncio.run(run())
 
 
 def test_prepare_complete_intent_preserves_agent_key_binding() -> None:
