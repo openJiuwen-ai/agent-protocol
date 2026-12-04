@@ -40,7 +40,7 @@ The SDK provides immutable models, canonical JSON serialization, execution-conte
 
 The A4P ArkTS SDK brings the payment-intent protocol to **HarmonyOS**, delivered as a HAR library (module name `a4p`) implementing wire-format version `1.0`. It covers the signed intent lifecycle (create → issue → authorize → activate), payment execution accounting against the frozen authorization snapshot, and the canonical JSON codec used for signing and persistence, with the same L1/L2/L3 signature chain for agent creation, intent-center issuance, and user authorization as the Java SDK.
 
-Cryptography is pluggable through `Signer` / `SignatureVerifier` interfaces — nothing is bundled, and adapters built on `@kit.CryptoArchitectureKit` interoperate with the Java SDK's `RSA3072` suite. The execution ledger is in memory; applications must provide durable storage, database locking, replay prevention, and key-to-identity binding. The Java SDK was ported from this SDK and shares its canonical JSON rules, error-code table, and wire field names. See the [ArkTS SDK guide](./A4P-arkts-sdk/README.md) for integration details.
+Signing and verification are pluggable through the `Signer` / `SignatureVerifier` interfaces — no signature implementation is bundled and no particular crypto component is required; the protocol's signature algorithm is `RSA3072`, and implementations following the shared canonical JSON and signature rules interoperate with the Java SDK. The execution ledger is in memory; applications must provide durable storage, database locking, replay prevention, and key-to-identity binding. The Java SDK was ported from this SDK and shares its canonical JSON rules, error-code table, and wire field names. See the [ArkTS SDK guide](./A4P-arkts-sdk/README.md) for integration details.
 
 ### Intelligent LLM routing with IntelliRouter
 
@@ -72,7 +72,10 @@ agent-protocol/
 ├── A4P-python-sdk/       # A4P Python SDK, protocol documentation, and examples
 ├── A4P-java-sdk/         # A4P Java payment-intent SDK, canonical JSON rules, and examples
 ├── A4P-arkts-sdk/        # A4P ArkTS (HarmonyOS) payment-intent HAR library and on-device tests
-└── intelli_router/       # IntelliRouter LLM proxy SDK, tests, and examples
+├── intelli_router/       # IntelliRouter LLM proxy SDK, tests, and examples
+├── openjiuwen-e2a/       # E2A unified-envelope shared data package (internal; consumed by jiuwenswarm / agent-gateway)
+├── scripts/              # Repository-level CI build/test entry points (build-sdk.sh, run-ut.sh)
+└── docs/                 # Top-level documentation (how-to guides, reference, architecture; quick starts live in each component's docs/)
 ```
 
 ## Getting Started
@@ -98,6 +101,7 @@ The components are built and installed separately. See each guide for complete d
 
 ## Documentation
 
+- **Overview:** [Documentation](./docs/README_EN.md) — component selection, the build/test guide, the component matrix, the ecosystem architecture, and links to each component's quick start
 - **MCP:** [API reference](./MCP/cpp-sdk/docs/api/README.md) · [Dependencies](./MCP/cpp-sdk/docs/dependencies.md) · [Testing](./MCP/cpp-sdk/docs/testing.md)
 - **A2A:** [API reference](./A2A/cpp-sdk/docs/api/README.md) · [Dependencies](./A2A/cpp-sdk/docs/dependencies.md) · [Error handling](./A2A/cpp-sdk/docs/errors.md)
 - **A2X:** [Registry guide](./AgentRegistry/README.md) · [Python client](./AgentRegistry/client/README.md) · [Agent Team deployment](./AgentRegistry/README_forAgentTeam.md)

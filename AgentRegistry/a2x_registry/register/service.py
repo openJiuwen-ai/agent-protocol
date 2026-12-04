@@ -72,6 +72,85 @@ except ValueError:
         "ignoring invalid A2X_REGISTRY_AGENT_CARD_WORKERS (using %s)", _DEFAULT_AGENT_CARD_WORKERS
     )
     _AGENT_CARD_WORKERS = _DEFAULT_AGENT_CARD_WORKERS
+# ---------------------------------------------------------------------------
+# Dataset name validation
+#
+# Dataset names become directory names directly under ``database_dir``. Any
+# name that can escape that root (``.``, ``..``, path separators, NUL, drive
+# letters) must be rejected *before* it reaches the filesystem — otherwise a
+# caller-supplied ``..`` turns (for example) ``delete_dataset`` into
+# ``shutil.rmtree(<database_dir>/..)`` and wipes the whole registry home
+# directory. Names are deliberately validated with a deny-list rather than a
+# strict allow-list so existing datasets (including non-ASCII names) keep
+# working.
+#
+# Two tiers on purpose:
+#   * ``reject_unsafe_path_segment`` — platform independent minimum, applied
+#     wherever a path is built. Guarantees a single plain segment.
+#   * ``validate_dataset_name`` — strict policy, applied to *caller supplied*
+#     names only (create / delete / upload). Platform specific rules are
+#     Windows-only because those names alias other directories only there; on
+#     POSIX they are legal and may already exist on disk, and rejecting them
+#     would make historical datasets impossible to delete.
+# Containment of the *resolved* path is enforced in
+# ``RegistryService.dataset_dir`` (a single safe segment can still be a
+# symlink pointing outside the root).
+# ---------------------------------------------------------------------------
+_MAX_DATASET_NAME_LEN = 200
+_WINDOWS_RESERVED_NAMES = {
+    "con", "prn", "aux", "nul",
+    *{f"com{i}" for i in range(1, 10)},
+    *{f"lpt{i}" for i in range(1, 10)},
+}
+# Characters that turn a name into a multi-segment path (or a device path) on
+# every platform.
+_UNSAFE_SEGMENT_CHARS = ("/", "\\", "\x00")
+
+
+def reject_unsafe_path_segment(name: str) -> str:
+    """Return ``name`` if it is exactly one plain path segment, else raise ValueError."""
+    if not isinstance(name, str) or not name:
+        raise ValueError("dataset name must be a non-empty string")
+    if name in (".", ".."):
+        raise ValueError(f"invalid dataset name: {name!r}")
+    for ch in _UNSAFE_SEGMENT_CHARS:
+        if ch in name:
+            raise ValueError(f"invalid dataset name: path separator or NUL in {name!r}")
+    return name
+
+
+def validate_dataset_name(name: str, *, enforce_max_length: bool = True) -> str:
+    """Return ``name`` if it is a safe dataset directory name, else raise ValueError.
+
+    Strict, caller-facing policy. Rules whose only effect is aliasing an
+    existing directory (reserved device names, drive letters, trailing
+    dots/spaces, leading/trailing whitespace) are enforced on Windows only.
+
+    ``enforce_max_length=False`` is for *deleting* an existing dataset: the
+    length cap is an input policy for creation, and a dataset created by an
+    older build (POSIX allows names far longer than
+    ``_MAX_DATASET_NAME_LEN``) must stay deletable. Path safety and
+    containment are still enforced by ``dataset_dir``.
+    """
+    reject_unsafe_path_segment(name)
+    if enforce_max_length and len(name) > _MAX_DATASET_NAME_LEN:
+        raise ValueError(f"invalid dataset name: too long ({len(name)} > {_MAX_DATASET_NAME_LEN})")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise ValueError(f"invalid dataset name: control character in {name!r}")
+    if os.name == "nt":
+        if name.strip() != name:
+            raise ValueError(f"invalid dataset name: leading/trailing whitespace: {name!r}")
+        if ":" in name:
+            raise ValueError(f"invalid dataset name: ':' is not allowed in {name!r}")
+        if name != name.rstrip(" ."):
+            raise ValueError(
+                f"invalid dataset name: trailing dot/space aliases another directory: {name!r}"
+            )
+        if name.split(".")[0].lower() in _WINDOWS_RESERVED_NAMES:
+            raise ValueError(f"invalid dataset name: {name!r} is a reserved device name")
+    return name
+
+
 BUILD_CONFIG_FILE = "build_config.json"
 TAXONOMY_FILE    = "taxonomy.json"
 
@@ -105,6 +184,8 @@ class RegistryService:
         allowed_a2a_versions: Optional[Set[str]] = None,
     ):
         self._database_dir = database_dir
+        # Cached resolved root used by dataset_dir() containment checks.
+        self._resolved_database_dir: Optional[Path] = None
         # Legacy knob kept for callers that still pass an a2a allow-list. When
         # set, it overrides the per-dataset register_config.json for a2a.
         self._allowed_a2a_versions = allowed_a2a_versions
@@ -123,6 +204,10 @@ class RegistryService:
         # See docs/heartbeat_design.md.
         self._lease_config_cache: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
+        # dataset -> mutex serialising skill *upload* against *deregister*
+        # (see _skill_lifecycle_lock). Kept out of _lock on purpose: these
+        # operations span disk I/O and must not block unrelated registry work.
+        self._skill_locks: Dict[str, threading.Lock] = {}
         # Reservation leases — protected by _lock, lazy-swept on access.
         # No background daemon, no disk persistence. Restart clears them.
         self._leases: Dict[Tuple[str, str], _Lease] = {}
@@ -240,7 +325,7 @@ class RegistryService:
         Embedding model and formats can be changed later via the dedicated
         ``POST /vector-config`` and ``POST /register-config`` endpoints.
         """
-        config_file = self._database_dir / dataset / "vector_config.json"
+        config_file = self.dataset_dir(dataset) / "vector_config.json"
         if config_file.exists():
             return
         # Idempotent file writes via the same helper create_dataset uses.
@@ -313,6 +398,123 @@ class RegistryService:
         )
         return self._do_register(dataset, entry, req.persistent)
 
+    def _skill_lifecycle_lock(self, dataset: str) -> threading.Lock:
+        """Mutex shared by skill upload and skill deregister for one dataset.
+
+        Both operations touch two layers in sequence — the skill folder on
+        disk, then the in-memory entry — and neither order is atomic on its
+        own. Without a shared mutex:
+
+        * ``register_skill`` writes the folder first; a 403 discovered
+          afterwards would already have destroyed the previous owner's files
+          (that is why the ownership check moves ahead of the write), and
+        * ``deregister_skill`` deletes the folder first; a re-upload that lands
+          in the gap before the entry pop has its brand-new entry removed by
+          the deregister.
+
+        One lock per dataset closes both windows; unrelated datasets don't
+        serialise against each other. The two locks are held together, so the
+        ordering is a real invariant: acquire the lifecycle lock *first* and
+        ``_lock`` second, and never take a lifecycle lock while holding
+        ``_lock`` (that would invert the order and can deadlock). Disk work is
+        done with ``_lock`` released, inside the lifecycle critical section.
+        """
+        with self._lock:
+            lock = self._skill_locks.get(dataset)
+            if lock is None:
+                lock = self._skill_locks[dataset] = threading.Lock()
+            return lock
+
+    def _reclaim_skill_ids_locked(self, dataset: str, service_id: str) -> bool:
+        """Re-key skill entries left on a stale id so ``service_id`` is free.
+
+        ``service_id`` is ``hash(name)`` and ``update_service`` renames a folder
+        without re-keying its entry, so the skill formerly called ``name`` keeps
+        sitting on this very id. Storing a new entry as-is would overwrite that
+        other skill's registry record — its folder survives as an orphan and
+        the skill disappears from every listing. Moving each stale entry to the
+        id derived from the name it carries now (exactly what a restart
+        rebuilds from the folders) frees this key without dropping a skill.
+
+        Returns True when ``service_id`` is free afterwards. Must be called
+        with ``_lock`` held.
+        """
+        ds = self._entries.get(dataset, {})
+        if service_id not in ds:
+            return True
+        stale = [
+            (sid, entry) for sid, entry in ds.items()
+            if entry.source == "skill_folder"
+            and entry.skill_data is not None
+            and sid != generate_service_id("skill", entry.skill_data.name)
+        ]
+        # Detach first: while a rename chain is being resolved, an entry whose
+        # canonical id is still held by another stale entry must not look like
+        # a conflict.
+        for sid, _entry in stale:
+            del ds[sid]
+        for sid, entry in stale:
+            canonical = generate_service_id("skill", entry.skill_data.name)
+            if canonical in ds:
+                # The same name twice (legacy duplicates). Keeping the stale
+                # key beats dropping a record; a restart collapses them.
+                logger.warning(
+                    "Duplicate skill name '%s' in dataset '%s': keeping stale id %s",
+                    entry.skill_data.name, dataset, sid,
+                )
+                ds[sid] = entry
+                continue
+            # Keep the key and the entry's own ``service_id`` in sync: output
+            # records, mutation events and every API response read the field.
+            ds[canonical] = entry.model_copy(update={"service_id": canonical})
+            logger.info(
+                "Re-keyed skill '%s' in dataset '%s': %s -> %s",
+                entry.skill_data.name, dataset, sid, canonical,
+            )
+        return service_id not in ds
+
+    def _find_skill_entry_locked(
+        self, dataset: str, service_id: str, name: str,
+    ) -> Optional[RegistryEntry]:
+        """Find the skill entry an upload named ``name`` would replace.
+
+        Must be called with ``_lock`` held. The folder is identified by the
+        skill's own name, never by ``service_id``:
+
+        * Entries keep the id generated from the name they were *first*
+          uploaded under — ``update_service`` renames a skill folder without
+          re-keying its entry — so a lookup by
+          ``generate_service_id("skill", name)`` misses an existing skill
+          after a rename and silently skips its ownership check.
+        * The reverse also holds, and is worse: ``alpha`` renamed to ``beta``
+          still owns ``hash("alpha")``, so a later, unrelated upload named
+          ``alpha`` hits that entry. Checking *its* owner either denies the
+          real owner of the target folder, or lets the renamed skill's owner
+          through and then overwrites that entry — i.e. one skill deleted from
+          the registry by an upload of another name.
+        * On Windows the folder is case-insensitive, so a case-only variant
+          addresses the same directory and must resolve to the same entry.
+        """
+        ds = self._entries.get(dataset, {})
+        exact = None
+        folded = None
+        for candidate in ds.values():
+            if candidate.type != "skill" or candidate.skill_data is None:
+                continue
+            existing_name = candidate.skill_data.name
+            if existing_name == name:
+                # Legacy duplicates can claim one name; the canonical entry
+                # (id derived from this name) wins so re-uploads keep the id.
+                if candidate.service_id == service_id:
+                    return candidate
+                if exact is None:
+                    exact = candidate
+                continue
+            if (os.name == "nt" and folded is None
+                    and existing_name.lower() == name.lower()):
+                folded = candidate
+        return exact if exact is not None else folded
+
     def register_skill(
         self,
         dataset: str,
@@ -331,36 +533,62 @@ class RegistryService:
         self._require_type_allowed(dataset, "skill")
 
         store = self._get_store(dataset)
-        skill_data = store.save_skill_zip(zip_bytes)
+        # The name has to be known before anything is written. save_skill_zip
+        # now stages the new tree, but an ownership check that ran after it
+        # would still have replaced the real owner's files before the 403.
+        # peek_skill_name parses + validates the same way, read-only.
+        name = store.peek_skill_name(zip_bytes)
+        service_id = generate_service_id("skill", name)
 
-        # Post-extraction re-validation — trivially passes v0.0 (save_skill_zip
-        # already enforced name+description) but will flag issues once a
-        # skill v1.0+ adds stricter checks.
-        self._require_valid(dataset, "skill", skill_data)
+        with self._skill_lifecycle_lock(dataset):
+            with self._lock:
+                existing = self._find_skill_entry_locked(dataset, service_id, name)
+                # On replace, perform the same owner check as update_service so
+                # provider X can't re-upload over provider Y's skill folder.
+                # The lookup tolerates a renamed entry and a Windows case-only
+                # variant: both address the folder this upload is about to
+                # replace, so skipping their owner check would hand them to
+                # any caller.
+                if existing is not None:
+                    if caller is not None:
+                        self._assert_owner(existing, caller)
+                    # Reuse the entry's id: update_service renames a skill
+                    # without re-keying it, so adding the id derived from the
+                    # new name would leave two entries for one folder.
+                    service_id = existing.service_id
+                elif not self._reclaim_skill_ids_locked(dataset, service_id):
+                    # This id is held by a skill whose name is neither this
+                    # upload's nor a renamable variant of it: never overwrite
+                    # another skill's record, refuse instead.
+                    raise ValueError(
+                        f"Service id '{service_id}' is already used by another skill"
+                    )
 
-        service_id = generate_service_id("skill", skill_data.name)
-        entry = RegistryEntry(
-            service_id=service_id,
-            type="skill",
-            source="skill_folder",
-            owner_id=(caller.principal_id if caller is not None else None),
-            skill_data=skill_data,
-        )
+            skill_data = store.save_skill_zip(zip_bytes)
 
-        with self._lock:
-            ds = self._entries.setdefault(dataset, {})
-            # On replace, perform the same owner check as update_service so
-            # provider X can't re-upload over provider Y's skill folder.
-            existing = ds.get(service_id)
-            if existing is not None and caller is not None:
-                self._assert_owner(existing, caller)
-            status = "updated" if service_id in ds else "registered"
-            ds[service_id] = entry
+            # Post-extraction re-validation — trivially passes v0.0
+            # (save_skill_zip already enforced name+description) but will flag
+            # issues once a skill v1.0+ adds stricter checks.
+            self._require_valid(dataset, "skill", skill_data)
 
-        self._regenerate_output(dataset)
-        self._mark_taxonomy_stale(dataset)
-        self._emit_mutation(dataset, service_id,
-                            "update" if status == "updated" else "register", entry)
+            entry = RegistryEntry(
+                service_id=service_id,
+                type="skill",
+                source="skill_folder",
+                owner_id=(caller.principal_id if caller is not None else None),
+                skill_data=skill_data,
+            )
+
+            with self._lock:
+                ds = self._entries.setdefault(dataset, {})
+                status = "updated" if service_id in ds else "registered"
+                ds[service_id] = entry
+
+            self._regenerate_output(dataset)
+            self._mark_taxonomy_stale(dataset)
+            self._emit_mutation(dataset, service_id,
+                                "update" if status == "updated" else "register",
+                                entry)
         return SkillResponse(name=skill_data.name, dataset=dataset,
                              status=status, service_id=service_id)
 
@@ -370,22 +598,37 @@ class RegistryService:
         name: str,
         caller: Optional[AuthContext] = None,
     ) -> SkillResponse:
-        """Remove a skill folder and its registry entry."""
+        """Remove a skill folder and its registry entry.
+
+        Upload and deregister share ``_skill_lifecycle_lock``: the two steps
+        below are only consistent when no re-upload of the same skill can
+        interleave, otherwise the deregister would pop the fresh entry created
+        between ``remove_skill`` and the pop.
+        """
         service_id = generate_service_id("skill", name)
 
-        with self._lock:
-            ds = self._entries.get(dataset, {})
-            if service_id not in ds:
-                return SkillResponse(name=name, dataset=dataset, status="not_found")
-            if caller is not None:
-                self._assert_owner(ds[service_id], caller)
-            del ds[service_id]
+        with self._skill_lifecycle_lock(dataset):
+            with self._lock:
+                ds = self._entries.get(dataset, {})
+                if service_id not in ds:
+                    return SkillResponse(name=name, dataset=dataset, status="not_found")
+                if caller is not None:
+                    self._assert_owner(ds[service_id], caller)
 
-        store = self._get_store(dataset)
-        store.remove_skill(name)
-        self._regenerate_output(dataset)
-        self._mark_taxonomy_stale(dataset)
-        self._emit_mutation(dataset, service_id, "deregister", None)
+            # Delete on disk *before* dropping the in-memory entry: name
+            # validation (or an IO error) must not leave the registry claiming
+            # the skill is gone while the folder and service.json still list
+            # it. A ValueError here surfaces as 400 and leaves every layer
+            # untouched.
+            store = self._get_store(dataset)
+            store.remove_skill(name)
+
+            with self._lock:
+                self._entries.get(dataset, {}).pop(service_id, None)
+
+            self._regenerate_output(dataset)
+            self._mark_taxonomy_stale(dataset)
+            self._emit_mutation(dataset, service_id, "deregister", None)
         return SkillResponse(name=name, dataset=dataset, status="deleted",
                              service_id=service_id)
 
@@ -747,19 +990,51 @@ class RegistryService:
 
         return RegistryStatus(total_services=total, by_source=by_source, datasets=all_datasets)
 
-    def list_datasets(self) -> List[str]:
-        """List all datasets that have registry data."""
-        with self._lock:
-            return list(self._entries.keys())
-
     def dataset_dir(self, dataset: str) -> Path:
         """Return the on-disk directory for a dataset.
 
         Lets callers (build pipeline, search service, frontend export
         helpers) ask "where does this dataset live?" without rebuilding
         the path from PROJECT_ROOT themselves.
+
+        The *resolved* directory must be a direct child of
+        ``database_dir``. A single safe segment is not enough on its own: an
+        existing ``<database_dir>/<name>`` symlink can point anywhere, and
+        every read/delete path built from it would then act outside the
+        root.
+
+        Raises ValueError for names that are not one plain segment, or whose
+        resolved path leaves ``database_dir``.
         """
-        return self._database_dir / dataset
+        reject_unsafe_path_segment(dataset)
+        path = self._database_dir / dataset
+        if path.resolve().parent != self._database_root():
+            raise ValueError(
+                f"invalid dataset name: {dataset!r} resolves outside the "
+                "registry database directory"
+            )
+        return path
+
+    def existing_dataset_dir(self, dataset: str) -> Path:
+        """Validated dataset dir, asserting that the dataset exists.
+
+        Two failure modes on purpose, so the router layer can map them:
+        ``ValueError`` → 400 (invalid or escaping name) and
+        ``RegistryNotFoundError`` → 404 (valid name, no such dataset). Used by
+        read endpoints that previously probed ``database_dir / dataset``
+        themselves — that probe ran before any name validation, so a hostile
+        name made them do I/O outside the registry root.
+        """
+        ds_dir = self.dataset_dir(dataset)
+        if not ds_dir.is_dir():
+            raise RegistryNotFoundError(f"Dataset '{dataset}' not found")
+        return ds_dir
+
+    def _database_root(self) -> Path:
+        """Resolved ``database_dir`` (cached; a symlinked root is fine)."""
+        if self._resolved_database_dir is None:
+            self._resolved_database_dir = self._database_dir.resolve()
+        return self._resolved_database_dir
 
     def service_json_path(self, dataset: str) -> Path:
         """Return the path to ``service.json`` for a dataset (the unified
@@ -787,24 +1062,37 @@ class RegistryService:
         return self._database_dir / "chroma"
 
     def dataset_exists(self, name: str) -> bool:
-        """True if ``<database_dir>/<name>`` is a directory.
+        """True if ``<database_dir>/<name>`` is a directory inside the root.
 
         Lighter-weight than ``list_datasets_with_counts``: doesn't require
         a ``service.json``, so empty datasets (just created, no entries)
         are detected. Used by the auth router to validate namespace lists
         when admin creates a non-admin principal.
+
+        Hostile names never reach the filesystem: a name that is not a single
+        plain segment, or that resolves outside ``database_dir``, yields
+        ``False`` rather than a traversed existence check.
         """
         if not self._database_dir.exists():
             return False
-        return (self._database_dir / name).is_dir()
+        try:
+            ds_dir = self.dataset_dir(name)
+        except ValueError:
+            return False
+        return ds_dir.is_dir()
 
     def list_datasets(self) -> List[str]:
-        """Return all dataset directory names. Order: alphabetical."""
-        if not self._database_dir.exists():
-            return []
-        return sorted(
-            d.name for d in self._database_dir.iterdir() if d.is_dir()
-        )
+        """Return all dataset directory names. Order: alphabetical.
+
+        Delegates to :meth:`_discover_datasets` so that directories sharing
+        ``_database_dir`` without dataset markers are not reported as
+        datasets. The shared ChromaDB store (:meth:`chroma_dir`) lives at
+        ``<database_dir>/chroma`` — a plain sub-directory scan reports it as
+        a dataset, which leaks a phantom namespace into the CLI listing,
+        cluster namespace negotiation and ``dataset in list_datasets()``
+        style guards.
+        """
+        return self._discover_datasets()
 
     def list_datasets_with_counts(self) -> List[Dict[str, Any]]:
         """List all datasets on disk with their service + query counts.
@@ -821,9 +1109,7 @@ class RegistryService:
         if not self._database_dir.exists():
             return []
         out: List[Dict[str, Any]] = []
-        for d in sorted(self._database_dir.iterdir()):
-            if not d.is_dir():
-                continue
+        for d in self._safe_dataset_dirs():
             service_file = d / "service.json"
             if not service_file.exists():
                 continue
@@ -1097,7 +1383,7 @@ class RegistryService:
 
     def _get_store(self, dataset: str) -> RegistryStore:
         if dataset not in self._stores:
-            self._stores[dataset] = RegistryStore(self._database_dir / dataset)
+            self._stores[dataset] = RegistryStore(self.dataset_dir(dataset))
         return self._stores[dataset]
 
     def _regenerate_output(self, dataset: str) -> bool:
@@ -1193,8 +1479,9 @@ class RegistryService:
 
     def _compute_taxonomy_state(self, dataset: str) -> TaxonomyState:
         """Compare current service hash against build_config.json's stored hash."""
-        build_config_path = self._database_dir / dataset / "taxonomy" / BUILD_CONFIG_FILE
-        taxonomy_path     = self._database_dir / dataset / "taxonomy" / TAXONOMY_FILE
+        taxonomy_dir      = self.dataset_dir(dataset) / "taxonomy"
+        build_config_path = taxonomy_dir / BUILD_CONFIG_FILE
+        taxonomy_path     = taxonomy_dir / TAXONOMY_FILE
 
         if not build_config_path.exists() or not taxonomy_path.exists():
             return TaxonomyState.NONEXISTENT
@@ -1247,7 +1534,8 @@ class RegistryService:
         ``formats`` normalizes to an empty dict (which would reject every
         registration).
         """
-        ds_dir = self._database_dir / name
+        validate_dataset_name(name)
+        ds_dir = self.dataset_dir(name)
         if ds_dir.exists():
             raise ValueError(f"Dataset '{name}' already exists")
         if embedding_model is None:
@@ -1301,7 +1589,8 @@ class RegistryService:
           loader interprets as ``required: false`` — preserving the
           backward-compat invariant for every legacy dataset on disk.
         """
-        ds_dir = self._database_dir / name
+        validate_dataset_name(name)
+        ds_dir = self.dataset_dir(name)
         ds_dir.mkdir(parents=True, exist_ok=True)
         (ds_dir / "query").mkdir(exist_ok=True)
         if not (ds_dir / "vector_config.json").exists():
@@ -1316,9 +1605,15 @@ class RegistryService:
         """Delete a dataset directory and all internal caches.
 
         Raises ValueError if the dataset directory does not exist.
+
+        The name is validated with ``enforce_max_length=False``: the length cap
+        is a creation-input policy, and a legacy dataset whose name exceeds it
+        is still listed/readable — it must therefore also be deletable.
+        ``dataset_dir`` keeps the path-safety and containment checks.
         """
         import shutil
-        ds_dir = self._database_dir / name
+        validate_dataset_name(name, enforce_max_length=False)
+        ds_dir = self.dataset_dir(name)
         if not ds_dir.exists():
             raise ValueError(f"Dataset '{name}' does not exist")
         with self._lock:
@@ -1352,7 +1647,11 @@ class RegistryService:
             return cached
         # Don't bother reading disk if the dataset isn't even there — treat
         # as anonymous; the caller will get a 404 elsewhere.
-        if not (self._database_dir / dataset).exists():
+        # ``dataset_dir`` (not a raw join) so a caller-supplied name cannot
+        # probe directories outside the registry root: an unsafe name raises
+        # ValueError, which the router maps to 400 — the read path must not
+        # perform unvalidated I/O outside ``database_dir``.
+        if not self.dataset_dir(dataset).exists():
             return False
         cfg = self._get_store(dataset).load_auth_config()
         required = bool(cfg.get("required", False))
@@ -1366,7 +1665,7 @@ class RegistryService:
         invalidates the in-memory cache so the next request reads the new
         value. Returns the persisted config dict.
         """
-        if not (self._database_dir / dataset).exists():
+        if not self.dataset_dir(dataset).exists():
             raise ValueError(f"Dataset '{dataset}' does not exist")
         self._get_store(dataset).write_auth_config(required=required)
         self._auth_required_cache[dataset] = bool(required)
@@ -1391,7 +1690,9 @@ class RegistryService:
         if cached is not None:
             return cached
         # Don't read disk for nonexistent datasets — caller hits 404 elsewhere.
-        if not (self._database_dir / dataset).exists():
+        # ``dataset_dir`` validates the name first, so an unsafe name can never
+        # turn this probe into I/O outside ``database_dir``.
+        if not self.dataset_dir(dataset).exists():
             from .store import LEASE_CONFIG_DEFAULT
             return dict(LEASE_CONFIG_DEFAULT)
         cfg = self._get_store(dataset).load_lease_config()
@@ -1409,7 +1710,7 @@ class RegistryService:
         persisted config. Bound validation errors propagate as ``ValueError``
         → 400 via the existing ``_run`` mapper.
         """
-        if not (self._database_dir / dataset).exists():
+        if not self.dataset_dir(dataset).exists():
             raise ValueError(f"Dataset '{dataset}' does not exist")
         self._get_store(dataset).write_lease_config(
             enabled=enabled, min_ttl=min_ttl, max_ttl=max_ttl,
@@ -1596,18 +1897,48 @@ class RegistryService:
     # Internal — dataset discovery / global config
     # -----------------------------------------------------------------------
 
-    def _discover_datasets(self) -> List[str]:
+    def _safe_dataset_dirs(self) -> List[Path]:
+        """Dataset directories directly under ``database_dir``, unsafe ones skipped.
+
+        Discovery/read paths must not abort on a legacy directory name
+        (leading/trailing spaces, ``:``, a Windows device name) or on a
+        symlink pointing outside the root: log a warning and move on, so the
+        remaining datasets still load instead of the service failing to
+        start.
+        """
         if not self._database_dir.exists():
             return []
-        return sorted(
-            d.name for d in self._database_dir.iterdir()
-            if d.is_dir() and (
+        out: List[Path] = []
+        for d in sorted(self._database_dir.iterdir()):
+            if not d.is_dir():
+                continue
+            try:
+                self.dataset_dir(d.name)
+            except ValueError as exc:
+                logger.warning("Skipping dataset directory %r: %s", d.name, exc)
+                continue
+            out.append(d)
+        return out
+
+    def _discover_datasets(self) -> List[str]:
+        """Dataset names under ``database_dir``, in alphabetical order.
+
+        Only directories carrying a dataset marker count as datasets, so the
+        shared ChromaDB store (``chroma_dir()``) and stray directories are not
+        reported. Directories that are not a plain segment or that resolve
+        outside ``database_dir`` are skipped (and logged) by
+        :meth:`_safe_dataset_dirs`, so one odd entry on disk cannot make
+        listing fail for every other dataset.
+        """
+        return [
+            d.name for d in self._safe_dataset_dirs()
+            if (
                 (d / USER_CONFIG_FILE).exists()
                 or (d / API_CONFIG_FILE).exists()
                 or (d / "register_config.json").exists()
                 or (d / "skills").is_dir()
             )
-        )
+        ]
 
 
 # ---------------------------------------------------------------------------

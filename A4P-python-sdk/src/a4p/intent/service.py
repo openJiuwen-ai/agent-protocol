@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
+import threading
 import time
 from typing import Any
 
@@ -46,6 +48,12 @@ class IntentAuthorizationService:
         self.user_signature_method = user_signature_method
         self.token_usage_store = token_usage_store
         self._pending: dict[str, dict[str, Any]] = {}
+        # Verification now runs in a worker thread, so two concurrent complete
+        # requests for the same mandate could both pass verification and both
+        # mint a token. Reserve the mandate for the duration of one completion
+        # to keep the "one authorization, one token" guarantee.
+        self._completions_in_flight: set[str] = set()
+        self._completions_lock = threading.Lock()
 
     async def prepare(
         self,
@@ -91,7 +99,8 @@ class IntentAuthorizationService:
             )
             mandate_id = mandate_identifier(mandate)
             signing_options = (
-                self.user_signature_method.signing_options(
+                await asyncio.to_thread(
+                    self.user_signature_method.signing_options,
                     user_id=user_id,
                     mandate=mandate,
                 )
@@ -140,6 +149,60 @@ class IntentAuthorizationService:
                 rejectReason=f"No pending intent authorization: {mandate_id}",
                 verificationResult=VerificationResult.fail("No pending intent authorization", "AUTHORIZATION_NOT_PENDING"),
             )
+        if not self._claim_completion(mandate_id):
+            # The previous request for this mandate is still verifying: issuing
+            # a second token would break the one-authorization-one-token rule.
+            return IntentAuthorizationResponse(
+                approved=False,
+                rejectReason=f"Intent authorization is already being completed: {mandate_id}",
+                verificationResult=VerificationResult.fail(
+                    "Intent authorization completion already in progress",
+                    "AUTHORIZATION_NOT_PENDING",
+                ),
+            )
+        # 验签会写回 WebAuthn signCount，而线程一旦跑起来就停不下来。把"验签 +
+        # 提交结果"整体放进同一个工作线程，并只在它真正结束后释放完成占位：
+        # 否则调用方取消后占位立刻释放，重试会用同一断言再验一次，这时计数已经
+        # 被后台写过，克隆检测会把合法重试拒掉，授权却仍停在待完成状态。
+        completion = asyncio.ensure_future(
+            asyncio.to_thread(
+                self._complete_claimed, mandate_id, signed_mandate, pending
+            )
+        )
+        completion.add_done_callback(
+            lambda finished: self._completion_finished(mandate_id, finished)
+        )
+        return await asyncio.shield(completion)
+
+    def _completion_finished(
+        self,
+        mandate_id: str,
+        completion: asyncio.Future[Any],
+    ) -> None:
+        self._release_completion(mandate_id)
+        if not completion.cancelled():
+            # 等待方可能已经取消，取走异常以免留下 "never retrieved" 警告。
+            completion.exception()
+
+    def _claim_completion(self, mandate_id: str) -> bool:
+        with self._completions_lock:
+            if mandate_id in self._completions_in_flight:
+                return False
+            self._completions_in_flight.add(mandate_id)
+            return True
+
+    def _release_completion(self, mandate_id: str) -> None:
+        with self._completions_lock:
+            self._completions_in_flight.discard(mandate_id)
+
+    def _complete_claimed(
+        self,
+        mandate_id: str,
+        signed_mandate: dict[str, Any],
+        pending: dict[str, Any],
+    ) -> IntentAuthorizationResponse:
+        # 本方法整体在工作线程里执行：验签之后的 commit（摘 pending、签发 token）
+        # 必须紧跟着完成，不能在事件循环上另起一段，否则取消会让两者分裂。
         payload = pending["request"]
         mandate = pending["mandate"]
         if not mandate_matches_pending(
@@ -154,6 +217,9 @@ class IntentAuthorizationService:
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, "MANDATE_PENDING_MISMATCH"),
             )
+        # Signature verification reaches the credential store, where a
+        # cross-process file lock can wait for seconds; this runs off the
+        # event loop precisely so that wait cannot stall other connections.
         valid, reason = verify_intent_mandate(
             signed_mandate,
             expected_server=str(payload.get("server") or self.server_id),
@@ -246,6 +312,10 @@ class IntentAuthorizationService:
             expire_at_epoch=expire_at_epoch,
         )
         if not consumed:
+            if executions_used <= 0:
+                # The store only reports zero usage for an expired token; keep the
+                # reason accurate instead of blaming the execution quota.
+                return False, "Token expired"
             return False, "Token execution usage exceeded"
         return True, {
             "usage": {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -29,7 +30,7 @@ from a4p.user_signature.ed25519 import (
     RegisteredEd25519Method,
     ed25519_public_jwk,
 )
-from a4p.credential_store import UserCredentialRecord
+from a4p.credential_store import JsonFileCredentialStore, UserCredentialRecord
 from a4p.mandate_security import derive_user_authorization_challenge
 from a4p.operation.mandate import (
     create_operation_mandate,
@@ -889,3 +890,57 @@ def test_no_signature_mode_rejects_nonempty_user_signature() -> None:
         assert result.rejectReason == "User signature must be empty"
 
     asyncio.run(run())
+
+
+class _BarrierListStore(JsonFileCredentialStore):
+    """把 list_all() 卡在查重与写入之间，稳定复现"并发注册同一公钥"的竞态。
+
+    旧实现先 list_all() 查重、再 save() 写入，两个线程都能在 barrier 之外读完
+    同一份快照，于是各写一条凭据；新的 add_unique() 在存储锁内完成查重与写入，
+    根本不会调用 list_all()。
+    """
+
+    def __init__(self, path) -> None:  # noqa: ANN001
+        super().__init__(path)
+        self.barrier = threading.Barrier(2, timeout=5)
+
+    def list_all(self) -> list[UserCredentialRecord]:
+        records = super().list_all()
+        try:
+            self.barrier.wait()
+        except threading.BrokenBarrierError:  # pragma: no cover - 仅在旧实现下走到
+            pass
+        return records
+
+
+def test_concurrent_ed25519_registration_creates_exactly_one_credential(tmp_path) -> None:
+    """同一用户同一公钥并发注册两次，只能写入一条凭据、只有一次 created=True。
+
+    注册已经移到 HTTP 事件循环之外的工作线程里执行，查重和写入之间如果没有
+    原子边界，两个请求会都返回 created=True，并在凭据文件里留下两个不同的
+    credentialId，幂等性被破坏。
+    """
+    store = _BarrierListStore(tmp_path / "credentials.json")
+    method = RegisteredEd25519Method(store)
+    public_key = ed25519_public_jwk(Ed25519PrivateKey.generate())
+    start = threading.Barrier(2)
+    results: list[dict] = []
+    errors: list[BaseException] = []
+
+    def register() -> None:
+        try:
+            start.wait()
+            results.append(method.register({"userId": "user-1", "publicKey": public_key}))
+        except BaseException as exc:  # noqa: BLE001 - 由断言暴露线程内异常
+            errors.append(exc)
+
+    threads = [threading.Thread(target=register) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert errors == []
+    assert sorted(result["created"] for result in results) == [False, True]
+    assert results[0]["credential"]["credentialId"] == results[1]["credential"]["credentialId"]
+    assert len(store.list_for_user("user-1")) == 1
