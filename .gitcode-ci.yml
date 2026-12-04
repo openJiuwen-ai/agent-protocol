@@ -15,12 +15,7 @@ stages:
         displayName: "拉取代码"
         uses: gitcode/checkout@v1
 
-      - name: build
-        displayName: "构建 fuzz harness（clang + libFuzzer + ASan）"
-        run: |
-          bash fuzz/scripts/build-linux.sh
-
-      - name: smoke
-        displayName: "3 目标各 60 秒冒烟（崩溃即失败）"
+      - name: build-and-smoke
+        displayName: "构建 + 全目标各 60 秒冒烟（崩溃即失败）"
         run: |
           bash fuzz/scripts/build-linux.sh --smoke 60

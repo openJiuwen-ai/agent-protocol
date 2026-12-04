@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ */
+
+/*
  * fuzz_jsonrpc_parse.cpp — A2A cpp-sdk JSON-RPC 请求反序列化 harness
  *
  * 目标：服务端入站请求的真实解析路径（http_server_transport → jsonrpc_handler）：
@@ -20,35 +24,12 @@
 #include "common_types.h"
 #include "jsonrpc.h"
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+namespace {
+
+// 镜像 JsonRpcHandler 分发表：params 反序列化（req.at 抛出视为协议拒绝）
+void FuzzParamsDispatch(const nlohmann::json& req)
 {
-    if (size == 0) {
-        return 0;
-    }
-    std::string body(reinterpret_cast<const char*>(data), size);
-
-    nlohmann::json req;
     try {
-        req = nlohmann::json::parse(body);
-    } catch (...) {
-        return 0; // 非法 JSON：服务端按解析失败回错，属正常路径
-    }
-
-    // 镜像 IsStreamingMethod：method 字段反序列化
-    if (req.is_object() && req.contains("method")) {
-        try {
-            std::string method = req["method"];
-            (void)method;
-        } catch (...) {
-            // method 非字符串：服务端 IsStreamingMethod 同样会 catch
-        }
-    }
-
-    // 镜像 JsonRpcHandler 分发表：params 反序列化（req.at 抛出视为协议拒绝）
-    try {
-        if (!req.is_object()) {
-            return 0;
-        }
         const std::string method = req.value("method", "");
         const auto& params = req.at(A2A::JSON_FIELD_PARAMS);
 
@@ -59,6 +40,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
             auto p = params.get<A2A::TaskQueryParams>();
             (void)p;
         } else if (method == A2A::METHOD_TASK_CANCEL) {
+            auto p = params.get<A2A::TaskIdParams>();
+            (void)p;
+        } else if (method == A2A::METHOD_TASK_RESUBSCRIBE) {
             auto p = params.get<A2A::TaskIdParams>();
             (void)p;
         } else if (method == A2A::METHOD_TASK_PUSH_NOTIFICATION_CONFIG_SET) {
@@ -82,13 +66,48 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     } catch (...) {
         // 非 std 异常同样按协议拒绝处理（服务端 catch(...) 兜底）
     }
+}
 
-    // 附带响应侧路径：把输入当结果体反序列化，覆盖 client 侧 from_json
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+{
+    if (size == 0) {
+        return 0;
+    }
+    std::string body(data, data + size);
+
+    nlohmann::json req;
     try {
-        auto resp = nlohmann::json::parse(body);
-        auto r = resp.get<A2A::SendMessageSuccessResponse>();
+        req = nlohmann::json::parse(body);
+    } catch (...) {
+        return 0; // 非法 JSON：服务端按解析失败回错，属正常路径
+    }
+
+    // 镜像 IsStreamingMethod：method 字段反序列化
+    if (req.is_object() && req.contains("method")) {
+        try {
+            std::string method = req["method"];
+            (void)method;
+        } catch (...) {
+            // method 非字符串：服务端 IsStreamingMethod 同样会 catch
+        }
+    }
+
+    if (!req.is_object()) {
+        return 0;
+    }
+
+    FuzzParamsDispatch(req);
+
+    // 附带响应侧路径：把同一输入当结果体反序列化，覆盖 client 侧 from_json。
+    // req 必为 JSON 对象（上方分支提前返回），直接复用避免重复解析
+    try {
+        auto r = req.get<A2A::SendMessageSuccessResponse>();
         (void)r;
     } catch (...) {
+        // 响应侧反序列化失败属正常协议拒绝：fuzz 输入为任意字节，非法输入
+        // 被 from_json 抛出是预期路径，无需额外处理
     }
     return 0;
 }

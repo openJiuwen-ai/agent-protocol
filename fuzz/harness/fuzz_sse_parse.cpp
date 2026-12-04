@@ -1,4 +1,8 @@
 /*
+ * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ */
+
+/*
  * fuzz_sse_parse.cpp — A2A cpp-sdk SSE 行解析 harness
  *
  * 目标函数：A2A::Http::ParseSseLine（src/shared/http_common.cpp）
@@ -39,7 +43,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     if (size == 0) {
         return 0;
     }
-    std::string buffer(reinterpret_cast<const char*>(data), size);
+    std::string buffer(data, data + size);
 
     A2A::Http::ServerSentEvent sseEvent;
     std::size_t cursor = 0;

@@ -22,42 +22,66 @@ param(
 $ErrorActionPreference = "Stop"
 
 $fuzzRoot = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
-$sdkRoot = Join-Path $fuzzRoot "..\A2A\cpp-sdk"
 $buildDir = Join-Path $fuzzRoot "build"
 
-# ---- third_party：确保 nlohmann/json.hpp 就位 ----
-$nlohmannDir = Join-Path $fuzzRoot "third_party\nlohmann"
-$nlohmannHeader = Join-Path $nlohmannDir "json.hpp"
-if (-not (Test-Path $nlohmannHeader)) {
-    New-Item -ItemType Directory -Force -Path $nlohmannDir | Out-Null
-    $url = "https://raw.githubusercontent.com/nlohmann/json/v3.11.2/single_include/nlohmann/json.hpp"
-    Write-Host "[deps] downloading nlohmann/json.hpp (v3.11.2) ..."
-    curl.exe -sL --max-time 120 -o $nlohmannHeader $url
-    if ((Get-Item $nlohmannHeader).Length -lt 100000) {
-        throw "json.hpp download failed (size $((Get-Item $nlohmannHeader).Length) bytes)"
-    }
+# ---- third_party：nlohmann/json.hpp 由 git 跟踪（v3.11.2），不再自动下载 ----
+# 缺失说明工作区被破坏，明确报错引导恢复；避免静默下载引入版本漂移或残留损坏文件，
+# 与 build-linux.sh 的存在性校验口径一致
+$nlohmannHeader = Join-Path $fuzzRoot "third_party\nlohmann\json.hpp"
+if (-not (Test-Path $nlohmannHeader -PathType Leaf)) {
+    throw "$nlohmannHeader not found; it is tracked by git, restore with: " +
+          "git checkout -- fuzz/third_party/nlohmann/json.hpp"
 }
 
-# ---- 目标定义：target -> { sources, includes } ----
-$targets = [ordered]@{
-    "fuzz_http_parse" = @{
-        sources = @(
-            (Join-Path $fuzzRoot "harness\fuzz_http_parse.cpp"),
-            (Join-Path $sdkRoot "src\shared\http_common.cpp")
-        )
-        includes = @((Join-Path $sdkRoot "include"), (Join-Path $sdkRoot "src\shared"))
+# ---- 目标清单：单一来源 fuzz/targets.txt（name|源文件|include 目录）----
+# 路径为仓库根相对路径；新增 harness 在该文件注册一行 + 补种子即接入构建与冒烟。
+# 任何构建动作前完成清单合法性校验：3 个 '|' 分隔字段、name 非空且唯一、
+# 源文件与 include 目录必须存在；出错输出 targets.txt:<行号>: <原因> 并终止
+$repoRoot = (Resolve-Path (Join-Path $fuzzRoot "..")).Path
+$targets = [ordered]@{}
+$manifestLines = Get-Content (Join-Path $fuzzRoot "targets.txt")
+for ($i = 0; $i -lt $manifestLines.Count; $i++) {
+    $line = $manifestLines[$i].Trim()
+    if ($line -eq "" -or $line.StartsWith("#")) { continue }
+    $lineno = $i + 1
+    $fields = $line.Split("|")
+    if ($fields.Count -ne 3) {
+        throw "targets.txt:${lineno}: expected 3 fields (name|sources|includes), found $($fields.Count)"
     }
-    "fuzz_sse_parse" = @{
-        sources = @(
-            (Join-Path $fuzzRoot "harness\fuzz_sse_parse.cpp"),
-            (Join-Path $sdkRoot "src\shared\http_common.cpp")
-        )
-        includes = @((Join-Path $sdkRoot "include"), (Join-Path $sdkRoot "src\shared"))
+    $name = $fields[0].Trim()
+    if ($name -eq "") {
+        throw "targets.txt:${lineno}: target name is empty"
     }
-    "fuzz_jsonrpc_parse" = @{
-        sources = @((Join-Path $fuzzRoot "harness\fuzz_jsonrpc_parse.cpp"))
-        includes = @((Join-Path $sdkRoot "include"), (Join-Path $sdkRoot "src\shared"), (Join-Path $fuzzRoot "third_party"))
+    if ($targets.Contains($name)) {
+        throw "targets.txt:${lineno}: duplicate target name '$name'"
     }
+    $srcsCsv = $fields[1].Trim()
+    if ($srcsCsv -eq "") {
+        throw "targets.txt:${lineno}: sources field is empty (target '$name')"
+    }
+    $incsCsv = $fields[2].Trim()
+    if ($incsCsv -eq "") {
+        throw "targets.txt:${lineno}: includes field is empty (target '$name')"
+    }
+    foreach ($s in $srcsCsv.Split(",")) {
+        $s = $s.Trim()
+        if (-not (Test-Path (Join-Path $repoRoot $s) -PathType Leaf)) {
+            throw "targets.txt:${lineno}: source not found: $s (target '$name')"
+        }
+    }
+    foreach ($inc in $incsCsv.Split(",")) {
+        $inc = $inc.Trim()
+        if (-not (Test-Path (Join-Path $repoRoot $inc) -PathType Container)) {
+            throw "targets.txt:${lineno}: include dir not found: $inc (target '$name')"
+        }
+    }
+    $targets[$name] = @{
+        sources  = @($srcsCsv.Split(",") | ForEach-Object { Join-Path $repoRoot $_.Trim() })
+        includes = @($incsCsv.Split(",") | ForEach-Object { Join-Path $repoRoot $_.Trim() })
+    }
+}
+if ($targets.Count -eq 0) {
+    throw "targets.txt: no targets found (empty or comment-only manifest)"
 }
 
 if ($Target -ne "all") {
@@ -72,13 +96,15 @@ New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 # ---- 工具链命令封装 ----
 if ($Toolchain -eq "clang") {
     # clang 路径解析顺序：-ClangPath 参数 > 环境变量 > Program Files > 用户目录便携版
+    # 便携版目录名版本号通配（LLVM-*），与 run_fuzz.ps1 口径一致
+    $portableClang = Get-Item (Join-Path $env:USERPROFILE "llvm-portable\LLVM-*\bin\clang++.exe") `
+        -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
     $clangCandidates = @($ClangPath, $env:CLANG_PP,
-        "C:\Program Files\LLVM\bin\clang++.exe",
-        (Join-Path $env:USERPROFILE "llvm-portable\LLVM-23.1.7-Windows-X64\bin\clang++.exe")) | Where-Object { $_ }
+        "C:\Program Files\LLVM\bin\clang++.exe", $portableClang) | Where-Object { $_ }
     $clang = $clangCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $clang) {
-        throw "clang++ not found. Install LLVM (winget install LLVM.LLVM) or place portable " +
-              "clang at %USERPROFILE%\llvm-portable\, or pass -ClangPath."
+        throw "clang++ not found. Install LLVM (winget install LLVM.LLVM), place any-version " +
+              "portable clang at %USERPROFILE%\llvm-portable\LLVM-*\bin\clang++.exe, or pass -ClangPath."
     }
     Write-Host "[toolchain] $clang"
     $invoke = {

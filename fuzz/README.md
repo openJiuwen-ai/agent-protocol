@@ -6,7 +6,7 @@
 
 | Harness | 解析路径 | 源码 |
 |---|---|---|
-| `fuzz_http_parse` | HTTP 报文头/体解析（Content-Length 校验、Transfer-Encoding 拒绝） | `src/shared/http_common.cpp` · `ParseHeadersAndBody` |
+| `fuzz_http_parse` | MCP client HTTP 响应头/体解析（Content-Length 校验、Transfer-Encoding 拒绝；生产调用链 `http_client.cpp` `ParseHttpResponse` → `ParseHeadersAndBody`） | `MCP/cpp-sdk/src/shared/http_common.cpp` · `ParseHeadersAndBody` |
 | `fuzz_sse_parse` | SSE 流式事件行解析（event/id/data 累积） | `src/shared/http_common.cpp` · `ParseSseLine` |
 | `fuzz_jsonrpc_parse` | JSON-RPC 请求体解析、按 method 分发的 params 反序列化、响应体反序列化 | `src/transport/http_server_transport.cpp` · `src/server/jsonrpc_handler.cpp` · `src/shared/jsonrpc.h` |
 
@@ -27,8 +27,9 @@
 ```
 fuzz/
 ├── harness/          # libFuzzer harness（LLVMFuzzerTestOneInput）
-├── seeds/            # 手写种子（入库）
+├── seeds/            # 手写种子（入库，.gitattributes 禁换行归一化保证字节一致）
 ├── scripts/          # build.ps1 / build-linux.sh / run_fuzz.ps1
+├── targets.txt       # harness 注册表（name|源文件|include 目录，目标清单单一来源）
 ├── third_party/      # nlohmann/json.hpp（v3.11.2，与 SDK third_party 同版本）
 ├── build/            # 构建产物（git 忽略）
 ├── corpus/           # 运行时累积语料（git 忽略）
@@ -66,5 +67,5 @@ CI 门禁：仓库根 `.gitcode-ci.yml`（GitCode 新版 CI 语法，非 GitLab 
 ## 约定
 
 - harness 不引入网络/线程/IO，只构造内存输入喂给纯解析函数，保证可复现。
-- 新增解析型代码：在 `build.ps1` 与 `build-linux.sh` 的目标表各注册同名 harness，补一个种子文件，即接入本地与 CI 冒烟。
+- 新增解析型代码：在 `fuzz/targets.txt` 注册一行（目标名、源文件、include 目录），并在 `seeds/<目标名>/` 放置种子文件，即接入本地与 CI 冒烟——`build.ps1`、`build-linux.sh`、`run_fuzz.ps1` 与 CI 均从该文件读取目标清单，无需改动任何脚本。
 - 崩溃样本归档前用 `-minimize_crash=1` 最小化，随 issue 一起提交。
