@@ -235,6 +235,14 @@ def _run_taxonomy_build(dataset: str, resume: str, extra_params: dict = None,
         builder.build(resume=resume)
         # If cancel_build() already updated the job, don't overwrite with "done"
         if job.get("status") == "running":
+            # The build just wrote taxonomy.json / class.json / build_config.json;
+            # refresh the cached state so a previously cached NONEXISTENT or
+            # UNAVAILABLE entry does not block the next search.
+            try:
+                _get_service().refresh_taxonomy_state(dataset)
+            except Exception:
+                logger.warning("Failed to refresh taxonomy state for %s",
+                               dataset, exc_info=True)
             job.update({"status": "done", "message": "Taxonomy build complete", "finished_at": time.time()})
             _push_to_subs(dataset, {"type": "status", "status": "done", "message": "Taxonomy build complete"})
     except InterruptedError:

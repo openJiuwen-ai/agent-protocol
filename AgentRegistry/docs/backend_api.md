@@ -769,6 +769,21 @@ data: {"type": "status", "status": "cancelled", "message": "构建已取消"}
 }
 ```
 
+`method=a2x_*` 还要求该数据集已构建分类树。未构建或构建后服务列表又发生变化时返回 **409**（请求本身合法，只是数据集尚未进入可搜索状态）：
+
+```json
+{
+  "reason": "taxonomy_not_built",
+  "dataset": "ds1",
+  "detail": "Dataset 'ds1' 尚未构建分类树，请先调用 POST /api/datasets/ds1/build 构建后再搜索"
+}
+```
+
+| `reason` | 含义 | 处理 |
+|----------|------|------|
+| `taxonomy_not_built` | 从未构建，或构建产物不完整 | 调用 `POST /api/datasets/{dataset}/build` |
+| `taxonomy_outdated` | 服务列表在上次构建后已变更 | 重新调用 `POST /api/datasets/{dataset}/build` |
+
 ---
 
 ### WebSocket `/api/search/ws`

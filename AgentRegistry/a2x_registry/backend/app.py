@@ -13,7 +13,11 @@ from fastapi.staticfiles import StaticFiles
 
 from a2x_registry.backend.routers import search, dataset, build, provider
 from a2x_registry.backend.startup import warmup_state, run_warmup
-from a2x_registry.common.errors import FeatureNotInstalledError, LLMNotConfiguredError
+from a2x_registry.common.errors import (
+    FeatureNotInstalledError,
+    LLMNotConfiguredError,
+    TaxonomyUnavailableError,
+)
 from a2x_registry.auth.router import router as auth_router
 from a2x_registry.heartbeat.router import router as heartbeat_router
 from a2x_registry.cluster.router import router as cluster_router
@@ -93,6 +97,25 @@ async def _llm_not_configured_handler(_request: Request, exc: LLMNotConfiguredEr
         status_code=503,
         content={
             "reason": "llm_not_configured",
+            "detail": str(exc),
+        },
+    )
+
+
+@app.exception_handler(TaxonomyUnavailableError)
+async def _taxonomy_unavailable_handler(_request: Request, exc: TaxonomyUnavailableError):
+    """Render a missing/outdated taxonomy as 409 with a build action.
+
+    The request is well-formed; the dataset is just not in a searchable
+    state yet (no taxonomy built, or services changed after the last
+    build). ``reason`` is machine-readable, ``detail`` tells the caller
+    which build endpoint to call.
+    """
+    return JSONResponse(
+        status_code=409,
+        content={
+            "reason": f"taxonomy_{exc.reason}",
+            "dataset": exc.dataset,
             "detail": str(exc),
         },
     )
