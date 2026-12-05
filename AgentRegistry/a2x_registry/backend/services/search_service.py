@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, Generator, List, Optional
 
 from a2x_registry.common import feature_flags
+from a2x_registry.common.errors import TaxonomyUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -33,24 +34,44 @@ def set_registry(registry) -> None:
 
 
 def _check_taxonomy(dataset: str) -> None:
-    """Raise ValueError if the dataset's taxonomy is unavailable or nonexistent.
+    """Raise TaxonomyUnavailableError if the taxonomy cannot serve this search.
 
     Only checked for registry-managed datasets (those _registry knows about).
-    Unmanaged datasets (e.g. ToolRet_clean pre-built) are always allowed through.
+    Unmanaged datasets (e.g. ToolRet_clean pre-built) are always allowed
+    through as long as the files A2XSearch will open are present — a missing
+    tree must surface as "build first", not as an unhandled
+    ``FileNotFoundError`` (HTTP 500) from ``A2XSearch.__init__``.
     """
     if _registry is None:
         return
     from a2x_registry.register.models import TaxonomyState
     state = _registry.check_taxonomy_state(dataset)
     if state is None:
-        return  # not registry-managed — no restriction
+        # Not tracked by this registry instance. A2XSearch still opens these
+        # files unconditionally, so check them here instead of letting the
+        # open() failure escape as a 500.
+        if not (_registry.taxonomy_path(dataset).is_file()
+                and _registry.class_path(dataset).is_file()):
+            raise TaxonomyUnavailableError(
+                dataset,
+                "not_built",
+                f"Dataset '{dataset}' 尚未构建分类树，"
+                f"请先调用 POST /api/datasets/{dataset}/build 构建后再搜索",
+            )
+        return
     if state == TaxonomyState.UNAVAILABLE:
-        raise ValueError(
-            f"Dataset '{dataset}' 的分类树已过时（services 已变更），请先重新 build 再搜索"
+        raise TaxonomyUnavailableError(
+            dataset,
+            "outdated",
+            f"Dataset '{dataset}' 的分类树已过时（services 已变更），"
+            f"请重新调用 POST /api/datasets/{dataset}/build 后再搜索",
         )
     if state == TaxonomyState.NONEXISTENT:
-        raise ValueError(
-            f"Dataset '{dataset}' 尚未构建分类树，请先运行 build"
+        raise TaxonomyUnavailableError(
+            dataset,
+            "not_built",
+            f"Dataset '{dataset}' 尚未构建分类树，"
+            f"请先调用 POST /api/datasets/{dataset}/build 构建后再搜索",
         )
 
 
