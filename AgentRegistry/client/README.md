@@ -60,10 +60,10 @@ First-run bootstrap admin key (save now, will not be shown again):
 #### (2) [注册中心主机] 启动 server
 
 ```bash
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<本机 IP> a2x-registry --port 8000
 ```
 
-`--host 0.0.0.0` 监听所有网卡，方便其他机器的 provider / user 客户端连进来；防火墙 / 安全组要放行 8000。注册中心地址 = `http://<本机 IP 或域名>:8000`，下面记作 `$REGISTRY_URL`。本机调试只用 127.0.0.1 时去掉 `--host` 即可。
+监听地址由环境变量 `A2X_REGISTRY_BIND` 指定（CLI 没有 `--host` 参数），填本机对外网卡 IP 即可让其他机器的 provider / user 客户端连进来；`0.0.0.0` 会被启动校验拒绝。防火墙 / 安全组要放行 8000。注册中心地址 = `http://<本机 IP 或域名>:8000`，下面记作 `$REGISTRY_URL`。本机调试只用 127.0.0.1 时去掉该环境变量即可。
 
 > server 进程随便起停都不影响已生成的 token —— token 在 `auth_data/` 文件里，不在内存。所以 (1) 和 (2) 可以颠倒顺序（先启 server 再 `auth init` 也行），但**先 `auth init` 拿 token 再起 server**是最常见的部署顺序。
 

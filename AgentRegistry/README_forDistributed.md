@@ -30,24 +30,26 @@
 ```bash
 a2x-registry cluster init --node-id A      # --node-id 可选；省略则自动生成 reg-<uuid>
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<A_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<A_IP> a2x-registry --port 8000
 ```
 
 **节点 B**（`<B_IP>`）：
 ```bash
 a2x-registry cluster init --node-id B
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<B_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<B_IP> a2x-registry --port 8000
 ```
 
 **节点 C**（`<C_IP>`）：
 ```bash
 a2x-registry cluster init --node-id C
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<C_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<C_IP> a2x-registry --port 8000
 ```
 
 > `--node-id` **可选**：省略时自动生成稳定的 `reg-<uuid>`（如 `a2x-registry cluster init`）；本文写 `A`/`B`/`C` 只为示例里好辨认。`A2X_REGISTRY_CLUSTER_ADVERTISE` 必须在**启动 server 前**设好，server 会在启动时读取它，且要填**对端访问得到**的地址（不能是 `127.0.0.1`，同机调试除外）。
+>
+> `a2x-registry` 没有 `--host` 参数，监听地址由 `A2X_REGISTRY_BIND` 指定，填本机对外网卡 IP（`0.0.0.0` 会被启动校验拒绝）；同机多实例调试时各实例绑 `127.0.0.1`、用不同端口即可。
 
 到此三台都已就绪，但还**没有建立连接**。
 
@@ -111,7 +113,7 @@ curl -s http://<B_IP>:8000/api/datasets/default/services
   # 例：把失活窗口从默认 30s 收紧到 ~10s（更快剔除离线节点）
   export A2X_REGISTRY_CLUSTER_HOLD_TIMEOUT=10        # 直链静默多久断会话(秒)，默认 30
   export A2X_REGISTRY_CLUSTER_KEEPALIVE_INTERVAL=5   # 保活周期(秒)，默认 10
-  a2x-registry --host 0.0.0.0 --port 8000
+  A2X_REGISTRY_BIND=<本机对外 IP> a2x-registry --port 8000
   ```
   > Windows PowerShell：`$env:A2X_REGISTRY_CLUSTER_HOLD_TIMEOUT="10"` 等。
 
