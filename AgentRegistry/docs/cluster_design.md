@@ -392,11 +392,11 @@ Restart the registry server for the cluster module to load.
 ```bash
 # A 主机
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<A 的IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<A 的IP> a2x-registry --port 8000
 
 # B 主机
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<B 的IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<B 的IP> a2x-registry --port 8000
 ```
 
 `A2X_REGISTRY_CLUSTER_ADVERTISE` = 对端回连本实例所用的 base URL；建链后两端互相记下对方地址用于同步。server 启动时会加载 cluster 模块并拉起后台守护线程（反熵 / keepalive）。本机多实例调试时给每个实例不同的 `A2X_REGISTRY_HOME`、`A2X_REGISTRY_CLUSTER_STATE`、端口与 advertise 即可。
