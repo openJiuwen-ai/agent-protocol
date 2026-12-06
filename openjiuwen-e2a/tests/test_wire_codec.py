@@ -2,6 +2,8 @@
 
 """AgentServer 与 Gateway 之间的线上编解码：E2A 响应帧与旧结构互转。"""
 
+import json
+
 from e2a import (
     AgentResponse,
     AgentResponseChunk,
@@ -75,3 +77,44 @@ def test_is_e2a_response_wire_dict_rejects_none_or_blank_response_kind():
 
     assert is_e2a_response_wire_dict({**base, "response_kind": None}) is False
     assert is_e2a_response_wire_dict({**base, "response_kind": "  "}) is False
+
+
+def test_encode_chunk_replaces_non_finite_floats_with_null():
+    chunk = AgentResponseChunk(
+        request_id="req-non-finite",
+        channel_id="web",
+        payload={
+            "nan": float("nan"),
+            "inf": float("inf"),
+            "negative_inf": float("-inf"),
+            "finite": 1.5,
+            "nested": [float("nan"), {"inf": float("inf")}],
+        },
+        is_complete=False,
+    )
+
+    wire = encode_agent_chunk_for_wire(chunk, response_id="r4", sequence=2)
+
+    assert wire["body"]["delta"] == {
+        "nan": None,
+        "inf": None,
+        "negative_inf": None,
+        "finite": 1.5,
+        "nested": [None, {"inf": None}],
+    }
+    # allow_nan=False 等价于 Java/JS/Go 严格解析器：线格式中不允许 NaN/Infinity。
+    json.dumps(wire, allow_nan=False)
+
+
+def test_encode_unary_replaces_non_finite_floats_with_null():
+    response = AgentResponse(
+        request_id="req-non-finite-unary",
+        channel_id="web",
+        ok=True,
+        payload={"score": float("inf")},
+    )
+
+    wire = encode_agent_response_for_wire(response, response_id="r5")
+
+    assert wire["body"]["result"] == {"score": None}
+    json.dumps(wire, allow_nan=False)

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import Enum
@@ -36,6 +37,10 @@ logger = logging.getLogger(__name__)
 
 
 def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        # NaN/Infinity 不是 RFC 8259 合法 JSON 字面量，跨语言解析器会直接报错；
+        # 线上统一降级为 null，避免把非法字面量发给 Java/JS/Go 网关。
+        return None
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, (datetime, date)):
