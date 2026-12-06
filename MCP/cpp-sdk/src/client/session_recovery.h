@@ -56,9 +56,10 @@ private:
     bool ProbeSession();
 
     // Re-reads every list the server advertises into `state`. Lists that are not advertised
-    // or cannot be read keep what `state` holds. When tools are read, the session cache of
-    // output schemas is replaced with that list. The changes relative to `previous`, if any,
-    // are written to `result`.
+    // or cannot be read keep what `state` holds. The session cache of output schemas is
+    // always realigned to the tools list kept in `state`, including when a paged tools/list
+    // fails after earlier pages already wrote the cache. The changes relative to `previous`,
+    // if any, are written to `result`.
     void RefreshLists(SessionState& state, const SessionState* previous, SessionRecoveryResult& result);
 
     // Lists re-read from the server. Only a list whose flag is set replaces the one already
@@ -78,7 +79,8 @@ private:
     void DiffRefreshedLists(const SessionState& previous, const RefreshedLists& fresh,
                             SessionRecoveryResult& result);
 
-    // Writes each list that was read into `state`. Tools also replace the session schema cache.
+    // Writes each list that was read into `state`. The session schema cache is realigned
+    // to the tools list kept in `state`, whether the read succeeded or failed mid-page.
     void ApplyRefreshedLists(SessionState& state, RefreshedLists& fresh);
 
     // Stores `state` under the configured key; a failing store is logged, not propagated.

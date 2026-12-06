@@ -131,7 +131,14 @@ public:
     // Zero or a method that was never armed leaves that method alone.
     void FailNextCalls(const std::string& method, int times)
     {
+        FailAfterCalls(method, 0, times);
+    }
+
+    // Like FailNextCalls, but the first `skip` calls of `method` still succeed.
+    void FailAfterCalls(const std::string& method, int skip, int times)
+    {
         std::lock_guard<std::mutex> lock(mutex_);
+        methodSkips_[method] = skip;
         methodFailures_[method] = times;
     }
 
@@ -171,10 +178,16 @@ private:
         return false;
     }
 
-    // Consumes one armed failure of `method`. False when that method is not armed.
+    // Consumes one armed failure of `method`. False when that method is not armed,
+    // or when it still has successful calls to skip first.
     bool TakeMethodFailure(const std::string& method)
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        auto skipIt = methodSkips_.find(method);
+        if (skipIt != methodSkips_.end() && skipIt->second > 0) {
+            skipIt->second -= 1;
+            return false;
+        }
         auto it = methodFailures_.find(method);
         if (it == methodFailures_.end() || it->second <= 0) {
             return false;
@@ -201,8 +214,9 @@ private:
     std::function<json(const json&)> MakeToolsCallHandler();
 
     std::map<std::string, std::function<json(const json&)>> handlers_;
-    std::mutex mutex_; // guards handlers_, liveSessions_ and methodFailures_
+    std::mutex mutex_; // guards handlers_, liveSessions_, methodFailures_ and methodSkips_
     std::map<std::string, int> methodFailures_;
+    std::map<std::string, int> methodSkips_;
     std::set<std::string> liveSessions_;
     int sessionCounter_{0};
     std::string currentSessionId_;
@@ -1272,6 +1286,48 @@ TEST_F(SessionRecoveryTest, SuccessfulRereadReplacesStoreAndSchemaCache)
     ExpectSchemaViolation(client, *server_, "keep", json{{"ok", true}});
     ExpectSchemaAccepted(client, *server_, "keep", json{{"status", "ready"}});
     ExpectSchemaAccepted(client, *server_, "old", json{{"status", "ready"}});
+}
+
+// tools/list is paged: the first page succeeds (and ListTools already caches those
+// schemas), then a later page fails. The store and the diff must keep the old
+// catalog, and the cache must be realigned to it rather than keep the partial page.
+TEST_F(SessionRecoveryTest, PartialPagedToolsListKeepsStoredListsAndSchemaCache)
+{
+    const json oldSchema = json::parse(OK_OUTPUT_SCHEMA);
+    const json newSchema = json::parse(STATUS_OUTPUT_SCHEMA);
+    server_->tools = json::array({ToolJson("keep", "kept", oldSchema), ToolJson("old", "going away", oldSchema)});
+    server_->toolsPageSize = 1;
+
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+    ASSERT_EQ(Names(before.tools), (std::vector<std::string>{"keep", "old"}));
+
+    server_->tools = json::array({ToolJson("added", "new", newSchema), ToolJson("keep", "after", newSchema)});
+    server_->FailAfterCalls("tools/list", ONE_FAILED_LIST_READ, ONE_FAILED_LIST_READ);
+
+    RecoveryLog secondLog;
+    auto& client = CreateClient(MakeRecovery(store_), secondLog);
+    auto init = client.Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    ExpectNoDiff(result.tools);
+    EXPECT_EQ(transport_->Count("ping"), 1);
+    EXPECT_EQ(transport_->Count("initialize"), 0);
+    EXPECT_EQ(transport_->Count("tools/list"), 2);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    ExpectToolsKept(before, stored);
+    EXPECT_EQ(stored.sessionId, before.sessionId);
+
+    ASSERT_NE(init, nullptr);
+    ExpectSchemaViolation(client, *server_, "keep", json{{"ok", "no"}});
+    ExpectSchemaAccepted(client, *server_, "keep", json{{"ok", true}});
+    // Page 1 introduced "added" with a different schema. It must not stay cached.
+    ExpectSchemaAccepted(client, *server_, "added", json{{"ok", true}});
 }
 
 } // namespace

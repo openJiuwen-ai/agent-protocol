@@ -266,9 +266,10 @@ void SessionRecovery::ApplyRefreshedLists(SessionState& state, RefreshedLists& f
 {
     if (fresh.toolsRead) {
         state.tools = std::move(fresh.lists.tools);
-        // Resume seeded the cache from the stored tools. Replace it with the list just read.
-        session_->RestoreSessionCache(state.serverCapabilities, state.tools);
     }
+    // ListTools caches schemas after every successful page. Realign on both
+    // a full read and a mid-list failure so the cache matches the list we kept.
+    session_->RestoreSessionCache(state.serverCapabilities, state.tools);
     if (fresh.resourcesRead) {
         state.resources = std::move(fresh.lists.resources);
     }
