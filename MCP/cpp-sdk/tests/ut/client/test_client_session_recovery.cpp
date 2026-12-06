@@ -332,11 +332,11 @@ void FakeServer::Attach(FakeServerTransport& transport)
 
 std::function<json(const json&)> FakeServer::MakeInitializeHandler(FakeServerTransport& transport)
 {
-    return [this, &transport](const json&) {
+    return [this, transportPtr = &transport](const json&) {
         if (Fail()) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "server down"};
         }
-        transport.sessionId = NewSessionId();
+        transportPtr->sessionId = NewSessionId();
         return json{{"protocolVersion", protocolVersion},
                     {"capabilities",
                      {{"tools", {{"listChanged", true}}},
@@ -349,8 +349,8 @@ std::function<json(const json&)> FakeServer::MakeInitializeHandler(FakeServerTra
 
 std::function<json(const json&)> FakeServer::MakePingHandler(FakeServerTransport& transport)
 {
-    return [this, &transport](const json&) {
-        if (Fail() || !IsLive(transport.GetSessionId())) {
+    return [this, transportPtr = &transport](const json&) {
+        if (Fail() || !IsLive(transportPtr->GetSessionId())) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INVALID_REQUEST), "Session terminated"};
         }
         return json::object();
