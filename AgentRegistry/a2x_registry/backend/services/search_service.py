@@ -48,10 +48,12 @@ def _check_taxonomy(dataset: str) -> None:
     state = _registry.check_taxonomy_state(dataset)
     if state is None:
         # Not tracked by this registry instance. A2XSearch still opens these
-        # files unconditionally, so check them here instead of letting the
-        # open() failure escape as a 500.
+        # files unconditionally (taxonomy.json, class.json and service.json),
+        # so check all three here instead of letting the open() failure escape
+        # as a 500.
         if not (_registry.taxonomy_path(dataset).is_file()
-                and _registry.class_path(dataset).is_file()):
+                and _registry.class_path(dataset).is_file()
+                and _registry.service_json_path(dataset).is_file()):
             raise TaxonomyUnavailableError(
                 dataset,
                 "not_built",
@@ -208,6 +210,20 @@ class SearchService:
         with self._lock:
             self._a2x_instances.clear()
             self._llm_client = None
+
+    def invalidate_dataset(self, dataset: str) -> None:
+        """Drop cached A2X instances for one dataset (e.g. after a rebuild).
+
+        A2X instances are keyed ``f"{dataset}_{mode}"`` and load the taxonomy
+        tree at construction time, so a successful build must invalidate them
+        or the next search silently serves the old tree. Only keys for this
+        dataset are dropped; other datasets (and the shared LLM client) stay.
+        """
+        prefix = f"{dataset}_"
+        with self._lock:
+            for key in list(self._a2x_instances):
+                if key.startswith(prefix):
+                    self._a2x_instances.pop(key, None)
 
     def purge_dataset(self, dataset: str) -> None:
         """Drop all search-side state for a dataset (cached instances + Chroma).

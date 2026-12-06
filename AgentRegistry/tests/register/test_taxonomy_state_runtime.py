@@ -59,3 +59,20 @@ def test_refresh_marks_dataset_available_after_build(tmp_path):
 
     assert svc.refresh_taxonomy_state("ds1") == TaxonomyState.AVAILABLE
     assert svc.check_taxonomy_state("ds1") == TaxonomyState.AVAILABLE
+
+
+def test_missing_class_file_is_nonexistent(tmp_path):
+    """taxonomy.json + build_config.json without class.json is a half-written
+    build: A2XSearch would fail opening class.json, so the state must be
+    NONEXISTENT rather than AVAILABLE."""
+    svc = _service(tmp_path)
+
+    taxonomy_dir = svc.dataset_dir("ds1") / "taxonomy"
+    taxonomy_dir.mkdir()
+    (taxonomy_dir / "taxonomy.json").write_text(
+        json.dumps({"root": "root", "categories": {}}), encoding="utf-8")
+    current_hash = _compute_build_hash(svc.list_services("ds1"))
+    (taxonomy_dir / "build_config.json").write_text(
+        json.dumps({"service_hash": current_hash}), encoding="utf-8")
+
+    assert svc.check_taxonomy_state("ds1") == TaxonomyState.NONEXISTENT

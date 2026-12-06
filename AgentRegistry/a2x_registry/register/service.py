@@ -153,6 +153,7 @@ def validate_dataset_name(name: str, *, enforce_max_length: bool = True) -> str:
 
 BUILD_CONFIG_FILE = "build_config.json"
 TAXONOMY_FILE    = "taxonomy.json"
+CLASS_FILE       = "class.json"
 
 DEFAULT_RESERVATION_TTL = 30  # seconds
 
@@ -1509,8 +1510,13 @@ class RegistryService:
         taxonomy_dir      = self.dataset_dir(dataset) / "taxonomy"
         build_config_path = taxonomy_dir / BUILD_CONFIG_FILE
         taxonomy_path     = taxonomy_dir / TAXONOMY_FILE
+        class_path        = taxonomy_dir / CLASS_FILE
 
-        if not build_config_path.exists() or not taxonomy_path.exists():
+        # A2XSearch opens all three files; a half-written build must read as
+        # NONEXISTENT, not AVAILABLE, or the search path raises FileNotFoundError.
+        if not (build_config_path.exists()
+                and taxonomy_path.exists()
+                and class_path.exists()):
             return TaxonomyState.NONEXISTENT
 
         stored_hash = _read_build_hash(build_config_path)

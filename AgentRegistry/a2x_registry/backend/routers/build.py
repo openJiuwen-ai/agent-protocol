@@ -18,6 +18,7 @@ from a2x_registry.auth.deps import authorize, require_admin_or_anon
 from a2x_registry.common.auth_context import AuthContext
 from a2x_registry.register.models import BuildRequest
 from a2x_registry.register.service import RegistryService
+from a2x_registry.backend.services.search_service import search_service
 
 logger = logging.getLogger(__name__)
 
@@ -237,11 +238,17 @@ def _run_taxonomy_build(dataset: str, resume: str, extra_params: dict = None,
         if job.get("status") == "running":
             # The build just wrote taxonomy.json / class.json / build_config.json;
             # refresh the cached state so a previously cached NONEXISTENT or
-            # UNAVAILABLE entry does not block the next search.
+            # UNAVAILABLE entry does not block the next search, and drop the
+            # A2X instances that still hold the pre-build tree in memory.
             try:
                 _get_service().refresh_taxonomy_state(dataset)
             except Exception:
                 logger.warning("Failed to refresh taxonomy state for %s",
+                               dataset, exc_info=True)
+            try:
+                search_service.invalidate_dataset(dataset)
+            except Exception:
+                logger.warning("Failed to invalidate search cache for %s",
                                dataset, exc_info=True)
             job.update({"status": "done", "message": "Taxonomy build complete", "finished_at": time.time()})
             _push_to_subs(dataset, {"type": "status", "status": "done", "message": "Taxonomy build complete"})

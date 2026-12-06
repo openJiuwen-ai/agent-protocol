@@ -115,6 +115,48 @@ def test_search_a2x_registered_without_taxonomy_returns_409(lite_app, dataset, m
     assert f"/api/datasets/{dataset}/build" in body["detail"]
 
 
+def test_search_a2x_unmanaged_dataset_missing_service_returns_409(lite_app):
+    """An unmanaged dataset with a taxonomy but no service.json is just as
+    unbuilt as one with no taxonomy: A2XSearch opens service.json too, so the
+    precondition check must catch it instead of raising a 500."""
+    name = "prebuilt_without_service"
+    taxonomy_dir = _dataset_dir(name) / "taxonomy"
+    taxonomy_dir.mkdir(parents=True)
+    (taxonomy_dir / "taxonomy.json").write_text(
+        json.dumps({"root": "root", "categories": {}}), encoding="utf-8"
+    )
+    (taxonomy_dir / "class.json").write_text(
+        json.dumps({"categories": {}}), encoding="utf-8"
+    )
+
+    r = lite_app.post(
+        "/api/search",
+        json={"query": "天气", "method": "a2x_get_all", "dataset": name},
+    )
+    assert r.status_code == 409, r.text
+    body = r.json()
+    assert body["reason"] == "taxonomy_not_built"
+    assert body["dataset"] == name
+
+
+def test_search_service_invalidate_dataset_drops_only_its_instances():
+    """A rebuild must drop the dataset's cached A2X instances (keyed by
+    ``{dataset}_{mode}``) without touching other datasets."""
+    from a2x_registry.backend.services.search_service import SearchService
+
+    svc = SearchService()
+    svc._a2x_instances.update({
+        "ds1_a2x_get_all": object(),
+        "ds1_a2x_get_one": object(),
+        "ds10_a2x_get_all": object(),
+        "ds2_a2x_get_all": object(),
+    })
+
+    svc.invalidate_dataset("ds1")
+
+    assert set(svc._a2x_instances) == {"ds10_a2x_get_all", "ds2_a2x_get_all"}
+
+
 def test_search_a2x_outdated_taxonomy_returns_409(lite_app, dataset):
     """A tree built before the service list changed is rejected with a
     distinct ``taxonomy_outdated`` reason and a rebuild hint."""
