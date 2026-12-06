@@ -56,6 +56,7 @@ constexpr int FAILURES_EXCEEDING_RECONNECT_BUDGET = 100;
 constexpr uint32_t MANY_RECONNECT_ATTEMPTS = 1000;
 constexpr int FAILURES_WHILE_WAITING_TO_CLOSE = 100000;
 constexpr int ONE_FAILED_LIST_READ = 1;
+constexpr int TOOLS_LIST_CALLS_WHEN_SECOND_PAGE_FAILS = 2;
 constexpr char OK_OUTPUT_SCHEMA[] =
     R"({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]})";
 constexpr char STATUS_OUTPUT_SCHEMA[] =
@@ -1317,7 +1318,7 @@ TEST_F(SessionRecoveryTest, PartialPagedToolsListKeepsStoredListsAndSchemaCache)
     ExpectNoDiff(result.tools);
     EXPECT_EQ(transport_->Count("ping"), 1);
     EXPECT_EQ(transport_->Count("initialize"), 0);
-    EXPECT_EQ(transport_->Count("tools/list"), 2);
+    EXPECT_EQ(transport_->Count("tools/list"), TOOLS_LIST_CALLS_WHEN_SECOND_PAGE_FAILS);
 
     const SessionState stored = store_->Load(STORE_KEY)[0];
     ExpectToolsKept(before, stored);
