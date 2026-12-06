@@ -84,6 +84,8 @@ curl -X POST http://localhost:8000/api/datasets/team_pool/lease-config \
      -d '{"enabled": true, "min_ttl": 10, "max_ttl": 120, "grace_period": 30}'
 ```
 
+> 若后端用 `A2X_REGISTRY_BIND` 绑定了具体网卡，本机访问也要用该 IP（如 `http://192.168.1.10:8000`），文中 `127.0.0.1` / `localhost` 示例仅适用于默认监听。
+
 之后 teammate 注册时声明 TTL 并启用 auto-renew，SDK 会自动维护后台续约线程：
 
 ```python
