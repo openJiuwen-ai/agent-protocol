@@ -1194,6 +1194,11 @@ class RegistryService:
         elif holder_id is None:
             holder_id = f"holder_{uuid.uuid4().hex}"
 
+        if n == 0:
+            # n=0 means "claim nothing"; the claim loop below appends before
+            # checking the limit, so it would otherwise lease one service.
+            return holder_id, time.time() + ttl_seconds, []
+
         now_mono = time.monotonic()
         now_wall = time.time()
         expires_at_mono = now_mono + ttl_seconds
