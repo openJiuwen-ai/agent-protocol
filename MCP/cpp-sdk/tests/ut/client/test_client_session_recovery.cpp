@@ -55,6 +55,11 @@ constexpr uint32_t RECONNECT_ATTEMPTS_BEFORE_GIVING_UP = 3;
 constexpr int FAILURES_EXCEEDING_RECONNECT_BUDGET = 100;
 constexpr uint32_t MANY_RECONNECT_ATTEMPTS = 1000;
 constexpr int FAILURES_WHILE_WAITING_TO_CLOSE = 100000;
+constexpr int ONE_FAILED_LIST_READ = 1;
+constexpr char OK_OUTPUT_SCHEMA[] =
+    R"({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]})";
+constexpr char STATUS_OUTPUT_SCHEMA[] =
+    R"({"type":"object","properties":{"status":{"type":"string"}},"required":["status"]})";
 
 std::string TempDir()
 {
@@ -71,6 +76,13 @@ struct HandlerError {
 json ToolJson(const std::string& name, const std::string& description)
 {
     return {{"name", name}, {"description", description}, {"inputSchema", json{{"type", "object"}}}};
+}
+
+json ToolJson(const std::string& name, const std::string& description, const json& outputSchema)
+{
+    json tool = ToolJson(name, description);
+    tool["outputSchema"] = outputSchema;
+    return tool;
 }
 
 json ResourceJson(const std::string& uri)
@@ -108,8 +120,20 @@ public:
     // While positive, ping and initialize fail; counts down with each attempt.
     std::atomic<int> failuresLeft{0};
 
+    // structuredContent returned by tools/call. Tests replace it per call.
+    json toolStructuredContent{{"ok", true}};
+
     // When set, nothing is answered at all.
     std::atomic<bool> silent{false};
+
+    // Arms `method` to fail its next `times` calls with a JSON-RPC error, then succeed.
+    // Independent of failuresLeft, so a list can fail while ping and initialize still work.
+    // Zero or a method that was never armed leaves that method alone.
+    void FailNextCalls(const std::string& method, int times)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        methodFailures_[method] = times;
+    }
 
     // Installs the handlers on `transport`; the transport learns a new session id the way
     // the HTTP transport reads it from the response header.
@@ -147,6 +171,18 @@ private:
         return false;
     }
 
+    // Consumes one armed failure of `method`. False when that method is not armed.
+    bool TakeMethodFailure(const std::string& method)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = methodFailures_.find(method);
+        if (it == methodFailures_.end() || it->second <= 0) {
+            return false;
+        }
+        it->second -= 1;
+        return true;
+    }
+
     std::string NewSessionId()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -156,7 +192,8 @@ private:
     }
 
     std::map<std::string, std::function<json(const json&)>> handlers_;
-    std::mutex mutex_; // guards handlers_ and liveSessions_
+    std::mutex mutex_; // guards handlers_, liveSessions_ and methodFailures_
+    std::map<std::string, int> methodFailures_;
     std::set<std::string> liveSessions_;
     int sessionCounter_{0};
     std::string currentSessionId_;
@@ -294,6 +331,9 @@ void FakeServer::Attach(FakeServerTransport& transport)
         return json::object();
     };
     handlers_["tools/list"] = [this](const json& request) {
+        if (TakeMethodFailure("tools/list")) {
+            throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "tools/list failed"};
+        }
         if (toolsPageSize == 0) {
             return json{{"tools", tools}};
         }
@@ -311,11 +351,31 @@ void FakeServer::Attach(FakeServerTransport& transport)
         }
         return page;
     };
-    handlers_["resources/list"] = [this](const json&) { return json{{"resources", resources}}; };
+    handlers_["resources/list"] = [this](const json&) {
+        if (TakeMethodFailure("resources/list")) {
+            throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "resources/list failed"};
+        }
+        return json{{"resources", resources}};
+    };
     handlers_["resources/templates/list"] = [this](const json&) {
+        if (TakeMethodFailure("resources/templates/list")) {
+            throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR),
+                               "resources/templates/list failed"};
+        }
         return json{{"resourceTemplates", resourceTemplates}};
     };
-    handlers_["prompts/list"] = [this](const json&) { return json{{"prompts", prompts}}; };
+    handlers_["prompts/list"] = [this](const json&) {
+        if (TakeMethodFailure("prompts/list")) {
+            throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "prompts/list failed"};
+        }
+        return json{{"prompts", prompts}};
+    };
+    handlers_["tools/call"] = [this](const json&) {
+        json content = json::array({{{"type", "text"}, {"text", "ok"}}});
+        return json{{"content", std::move(content)},
+                    {"structuredContent", toolStructuredContent},
+                    {"isError", false}};
+    };
 }
 
 // Store whose candidates are set by the test.
@@ -992,6 +1052,181 @@ TEST_F(SessionRecoveryTest, InvalidStoredToolSchemaDoesNotAbortResume)
     ASSERT_NE(init, nullptr);
     EXPECT_EQ(transport_->Count("initialize"), 0);
     EXPECT_EQ(transport_->Count("ping"), 1);
+}
+
+void ExpectNoDiff(const SessionListDiff& diff)
+{
+    EXPECT_TRUE(diff.added.empty());
+    EXPECT_TRUE(diff.removed.empty());
+    EXPECT_TRUE(diff.changed.empty());
+}
+
+void ExpectToolsKept(const SessionState& before, const SessionState& stored)
+{
+    EXPECT_EQ(Names(stored.tools), Names(before.tools));
+    ASSERT_EQ(stored.tools.size(), before.tools.size());
+    ASSERT_FALSE(stored.tools.empty());
+    for (size_t i = 0; i < stored.tools.size(); ++i) {
+        EXPECT_EQ(stored.tools[i].description, before.tools[i].description);
+        ASSERT_EQ(stored.tools[i].outputSchema.has_value(), before.tools[i].outputSchema.has_value());
+        if (before.tools[i].outputSchema.has_value()) {
+            EXPECT_EQ(json::parse(*stored.tools[i].outputSchema), json::parse(*before.tools[i].outputSchema));
+        }
+    }
+}
+
+// CallTool must reject structuredContent that does not match the cached output schema.
+void ExpectSchemaViolation(McpClientImplement& client, FakeServer& server, const std::string& tool,
+                           const json& structured)
+{
+    server.toolStructuredContent = structured;
+    std::string message;
+    try {
+        (void)client.CallTool(tool, std::nullopt).get();
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    EXPECT_NE(message.find("Invalid structured content"), std::string::npos) << message;
+}
+
+// CallTool must accept structuredContent. A missing schema cache takes this path too.
+void ExpectSchemaAccepted(McpClientImplement& client, FakeServer& server, const std::string& tool,
+                          const json& structured)
+{
+    server.toolStructuredContent = structured;
+    std::shared_ptr<CallToolResult> result;
+    std::string message;
+    try {
+        result = client.CallTool(tool, std::nullopt).get();
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    EXPECT_TRUE(message.empty()) << message;
+    ASSERT_NE(result, nullptr);
+    EXPECT_FALSE(result->isError);
+}
+
+// The server still advertises tools and resources, but those list reads fail after a
+// successful ping. The failed lists stay in the store, their diffs stay empty, and the
+// output schema seeded at resume still rejects structuredContent that does not match.
+TEST_F(SessionRecoveryTest, FailedListReadsKeepStoredListsAndSchemaCache)
+{
+    const json schema = json::parse(OK_OUTPUT_SCHEMA);
+    server_->tools = json::array({ToolJson("keep", "kept", schema), ToolJson("old", "going away", schema)});
+    server_->toolsPageSize = 0;
+
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+    ASSERT_FALSE(before.tools.empty());
+    ASSERT_TRUE(before.tools[0].outputSchema.has_value());
+    ASSERT_FALSE(before.resources.empty());
+
+    server_->FailNextCalls("tools/list", ONE_FAILED_LIST_READ);
+    server_->FailNextCalls("resources/list", ONE_FAILED_LIST_READ);
+
+    RecoveryLog secondLog;
+    auto& client = CreateClient(MakeRecovery(store_), secondLog);
+    auto init = client.Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    ExpectNoDiff(result.tools);
+    ExpectNoDiff(result.resources);
+    EXPECT_EQ(transport_->Count("ping"), 1);
+    EXPECT_EQ(transport_->Count("initialize"), 0);
+    EXPECT_EQ(transport_->Count("tools/list"), 1);
+    EXPECT_EQ(transport_->Count("resources/list"), 1);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    ExpectToolsKept(before, stored);
+    ASSERT_EQ(stored.resources.size(), before.resources.size());
+    EXPECT_EQ(stored.resources[0].uri, before.resources[0].uri);
+    EXPECT_EQ(stored.sessionId, before.sessionId);
+    EXPECT_GE(stored.savedAtMs, before.savedAtMs);
+
+    ASSERT_NE(init, nullptr);
+    ExpectSchemaViolation(client, *server_, "keep", json{{"ok", "no"}});
+    ExpectSchemaAccepted(client, *server_, "keep", json{{"ok", true}});
+}
+
+// tools/list fails while resources/list succeeds and the resource catalog changed.
+// Tools stay stored and out of the diff; resources are updated in both.
+TEST_F(SessionRecoveryTest, FailedToolsReadKeepsToolsWhileResourcesUpdate)
+{
+    const json schema = json::parse(OK_OUTPUT_SCHEMA);
+    server_->tools = json::array({ToolJson("keep", "kept", schema)});
+    server_->toolsPageSize = 0;
+    server_->resources = json::array({ResourceJson("file:///a")});
+
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+
+    server_->resources = json::array({ResourceJson("file:///b")});
+    server_->FailNextCalls("tools/list", ONE_FAILED_LIST_READ);
+
+    RecoveryLog secondLog;
+    auto& client = CreateClient(MakeRecovery(store_), secondLog);
+    client.Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    ExpectNoDiff(result.tools);
+    EXPECT_EQ(result.resources.added, (std::vector<std::string>{"file:///b"}));
+    EXPECT_EQ(result.resources.removed, (std::vector<std::string>{"file:///a"}));
+    EXPECT_TRUE(result.resources.changed.empty());
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    ExpectToolsKept(before, stored);
+    ASSERT_EQ(stored.resources.size(), 1u);
+    EXPECT_EQ(stored.resources[0].uri, "file:///b");
+    EXPECT_EQ(stored.prompts.size(), before.prompts.size());
+    EXPECT_EQ(stored.resourceTemplates.size(), before.resourceTemplates.size());
+
+    ExpectSchemaViolation(client, *server_, "keep", json{{"ok", "no"}});
+    ExpectSchemaAccepted(client, *server_, "keep", json{{"ok", true}});
+}
+
+// A tools/list that succeeds replaces the stored catalog and the schema cache. A removed
+// tool is no longer validated, and a tool whose outputSchema changed uses the new schema.
+TEST_F(SessionRecoveryTest, SuccessfulRereadReplacesStoreAndSchemaCache)
+{
+    const json oldSchema = json::parse(OK_OUTPUT_SCHEMA);
+    server_->tools = json::array({ToolJson("keep", "before", oldSchema), ToolJson("old", "going away", oldSchema)});
+    server_->toolsPageSize = 0;
+
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+
+    const json newSchema = json::parse(STATUS_OUTPUT_SCHEMA);
+    server_->tools = json::array({ToolJson("keep", "after", newSchema), ToolJson("added", "new", newSchema)});
+
+    RecoveryLog secondLog;
+    auto& client = CreateClient(MakeRecovery(store_), secondLog);
+    client.Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    EXPECT_EQ(result.tools.added, (std::vector<std::string>{"added"}));
+    EXPECT_EQ(result.tools.removed, (std::vector<std::string>{"old"}));
+    EXPECT_EQ(result.tools.changed, (std::vector<std::string>{"keep"}));
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    EXPECT_EQ(Names(stored.tools), (std::vector<std::string>{"keep", "added"}));
+    ASSERT_TRUE(stored.tools[0].outputSchema.has_value());
+    EXPECT_EQ(json::parse(*stored.tools[0].outputSchema), newSchema);
+    EXPECT_EQ(stored.tools[0].description, "after");
+
+    ExpectSchemaViolation(client, *server_, "keep", json{{"ok", true}});
+    ExpectSchemaAccepted(client, *server_, "keep", json{{"status", "ready"}});
+    ExpectSchemaAccepted(client, *server_, "old", json{{"status", "ready"}});
 }
 
 } // namespace

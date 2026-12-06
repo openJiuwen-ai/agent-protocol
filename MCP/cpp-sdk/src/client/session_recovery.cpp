@@ -216,8 +216,8 @@ void SessionRecovery::RefreshLists(SessionState& state, const SessionState* prev
     const auto timeout = config_.requestTimeout;
     const auto& stopFlag = *stopFlag_;
 
-    // Holds the re-read lists; a list that is not advertised or could not be read stays empty
-    // and replaces what `state` had.
+    // Holds the re-read lists. Only a list that was read replaces the one in `state`;
+    // a list that is not advertised or could not be read keeps what `state` already holds.
     SessionState fresh;
     bool toolsRead = false;
     bool resourcesRead = false;
@@ -257,10 +257,20 @@ void SessionRecovery::RefreshLists(SessionState& state, const SessionState* prev
         DiffSessionState(*previous, compared, result);
     }
 
-    state.tools = std::move(fresh.tools);
-    state.resources = std::move(fresh.resources);
-    state.resourceTemplates = std::move(fresh.resourceTemplates);
-    state.prompts = std::move(fresh.prompts);
+    if (toolsRead) {
+        state.tools = std::move(fresh.tools);
+        // Resume seeded the cache from the stored tools. Replace it with the list just read.
+        session_->RestoreSessionCache(state.serverCapabilities, state.tools);
+    }
+    if (resourcesRead) {
+        state.resources = std::move(fresh.resources);
+    }
+    if (templatesRead) {
+        state.resourceTemplates = std::move(fresh.resourceTemplates);
+    }
+    if (promptsRead) {
+        state.prompts = std::move(fresh.prompts);
+    }
 }
 
 void SessionRecovery::Save(SessionState& state)

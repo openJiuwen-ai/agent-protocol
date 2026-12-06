@@ -56,7 +56,8 @@ private:
     bool ProbeSession();
 
     // Re-reads every list the server advertises into `state`. Lists that are not advertised
-    // or cannot be read keep what `state` holds. The changes relative to `previous`, if any,
+    // or cannot be read keep what `state` holds. When tools are read, the session cache of
+    // output schemas is replaced with that list. The changes relative to `previous`, if any,
     // are written to `result`.
     void RefreshLists(SessionState& state, const SessionState* previous, SessionRecoveryResult& result);
 
