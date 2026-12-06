@@ -191,6 +191,15 @@ private:
         return currentSessionId_;
     }
 
+    // One handler per request method. Attach assigns them while holding mutex_.
+    std::function<json(const json&)> MakeInitializeHandler(FakeServerTransport& transport);
+    std::function<json(const json&)> MakePingHandler(FakeServerTransport& transport);
+    std::function<json(const json&)> MakeToolsListHandler();
+    std::function<json(const json&)> MakeResourcesListHandler();
+    std::function<json(const json&)> MakeResourceTemplatesListHandler();
+    std::function<json(const json&)> MakePromptsListHandler();
+    std::function<json(const json&)> MakeToolsCallHandler();
+
     std::map<std::string, std::function<json(const json&)>> handlers_;
     std::mutex mutex_; // guards handlers_, liveSessions_ and methodFailures_
     std::map<std::string, int> methodFailures_;
@@ -310,8 +319,20 @@ private:
 
 void FakeServer::Attach(FakeServerTransport& transport)
 {
+    // Every handler is assigned under this one lock. The lambdas run later.
     std::lock_guard<std::mutex> lock(mutex_);
-    handlers_["initialize"] = [this, &transport](const json&) {
+    handlers_["initialize"] = MakeInitializeHandler(transport);
+    handlers_["ping"] = MakePingHandler(transport);
+    handlers_["tools/list"] = MakeToolsListHandler();
+    handlers_["resources/list"] = MakeResourcesListHandler();
+    handlers_["resources/templates/list"] = MakeResourceTemplatesListHandler();
+    handlers_["prompts/list"] = MakePromptsListHandler();
+    handlers_["tools/call"] = MakeToolsCallHandler();
+}
+
+std::function<json(const json&)> FakeServer::MakeInitializeHandler(FakeServerTransport& transport)
+{
+    return [this, &transport](const json&) {
         if (Fail()) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "server down"};
         }
@@ -324,13 +345,21 @@ void FakeServer::Attach(FakeServerTransport& transport)
                     {"serverInfo", {{"name", serverName}, {"version", serverVersion}}},
                     {"instructions", "fake instructions"}};
     };
-    handlers_["ping"] = [this, &transport](const json&) {
+}
+
+std::function<json(const json&)> FakeServer::MakePingHandler(FakeServerTransport& transport)
+{
+    return [this, &transport](const json&) {
         if (Fail() || !IsLive(transport.GetSessionId())) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INVALID_REQUEST), "Session terminated"};
         }
         return json::object();
     };
-    handlers_["tools/list"] = [this](const json& request) {
+}
+
+std::function<json(const json&)> FakeServer::MakeToolsListHandler()
+{
+    return [this](const json& request) {
         if (TakeMethodFailure("tools/list")) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "tools/list failed"};
         }
@@ -351,26 +380,42 @@ void FakeServer::Attach(FakeServerTransport& transport)
         }
         return page;
     };
-    handlers_["resources/list"] = [this](const json&) {
+}
+
+std::function<json(const json&)> FakeServer::MakeResourcesListHandler()
+{
+    return [this](const json&) {
         if (TakeMethodFailure("resources/list")) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "resources/list failed"};
         }
         return json{{"resources", resources}};
     };
-    handlers_["resources/templates/list"] = [this](const json&) {
+}
+
+std::function<json(const json&)> FakeServer::MakeResourceTemplatesListHandler()
+{
+    return [this](const json&) {
         if (TakeMethodFailure("resources/templates/list")) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR),
                                "resources/templates/list failed"};
         }
         return json{{"resourceTemplates", resourceTemplates}};
     };
-    handlers_["prompts/list"] = [this](const json&) {
+}
+
+std::function<json(const json&)> FakeServer::MakePromptsListHandler()
+{
+    return [this](const json&) {
         if (TakeMethodFailure("prompts/list")) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "prompts/list failed"};
         }
         return json{{"prompts", prompts}};
     };
-    handlers_["tools/call"] = [this](const json&) {
+}
+
+std::function<json(const json&)> FakeServer::MakeToolsCallHandler()
+{
+    return [this](const json&) {
         json content = json::array({{{"type", "text"}, {"text", "ok"}}});
         return json{{"content", std::move(content)},
                     {"structuredContent", toolStructuredContent},

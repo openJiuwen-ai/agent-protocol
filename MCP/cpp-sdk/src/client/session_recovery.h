@@ -61,6 +61,26 @@ private:
     // are written to `result`.
     void RefreshLists(SessionState& state, const SessionState* previous, SessionRecoveryResult& result);
 
+    // Lists re-read from the server. Only a list whose flag is set replaces the one already
+    // held; a list that is not advertised or could not be read keeps the old value.
+    struct RefreshedLists {
+        SessionState lists;
+        bool toolsRead{false};
+        bool resourcesRead{false};
+        bool templatesRead{false};
+        bool promptsRead{false};
+    };
+
+    // Reads every list `caps` advertises. A failed read leaves its flag false.
+    RefreshedLists ReadAdvertisedLists(const ServerCapabilities& caps);
+
+    // How `fresh` differs from `previous`. A list that was not re-read compares with itself.
+    void DiffRefreshedLists(const SessionState& previous, const RefreshedLists& fresh,
+                            SessionRecoveryResult& result);
+
+    // Writes each list that was read into `state`. Tools also replace the session schema cache.
+    void ApplyRefreshedLists(SessionState& state, RefreshedLists& fresh);
+
     // Stores `state` under the configured key; a failing store is logged, not propagated.
     void Save(SessionState& state);
 

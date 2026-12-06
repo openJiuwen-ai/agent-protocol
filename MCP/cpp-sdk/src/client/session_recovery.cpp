@@ -212,64 +212,71 @@ bool SessionRecovery::ProbeSession()
 
 void SessionRecovery::RefreshLists(SessionState& state, const SessionState* previous, SessionRecoveryResult& result)
 {
-    const ServerCapabilities& caps = state.serverCapabilities;
+    RefreshedLists fresh = ReadAdvertisedLists(state.serverCapabilities);
+    if (previous != nullptr) {
+        DiffRefreshedLists(*previous, fresh, result);
+    }
+    ApplyRefreshedLists(state, fresh);
+}
+
+SessionRecovery::RefreshedLists SessionRecovery::ReadAdvertisedLists(const ServerCapabilities& caps)
+{
     const auto timeout = config_.requestTimeout;
     const auto& stopFlag = *stopFlag_;
-
-    // Holds the re-read lists. Only a list that was read replaces the one in `state`;
-    // a list that is not advertised or could not be read keeps what `state` already holds.
-    SessionState fresh;
-    bool toolsRead = false;
-    bool resourcesRead = false;
-    bool templatesRead = false;
-    bool promptsRead = false;
+    RefreshedLists fresh;
     if (caps.tools.has_value()) {
-        toolsRead = ReadPagedList(*session_, fresh.tools, &ListToolsResult::tools, &ClientSession::ListTools, stopFlag,
-                                  timeout, "tools/list");
+        fresh.toolsRead = ReadPagedList(*session_, fresh.lists.tools, &ListToolsResult::tools,
+                                        &ClientSession::ListTools, stopFlag, timeout, "tools/list");
     }
     if (caps.resources.has_value()) {
-        resourcesRead = ReadPagedList(*session_, fresh.resources, &ListResourcesResult::resources,
-                                      &ClientSession::ListResources, stopFlag, timeout, "resources/list");
-        templatesRead = ReadList(*session_, fresh.resourceTemplates, &ListResourceTemplatesResult::resourceTemplates,
-                                 &ClientSession::ListResourcesTemplates, stopFlag, timeout,
-                                 "resources/templates/list");
+        fresh.resourcesRead = ReadPagedList(*session_, fresh.lists.resources, &ListResourcesResult::resources,
+                                            &ClientSession::ListResources, stopFlag, timeout, "resources/list");
+        fresh.templatesRead =
+            ReadList(*session_, fresh.lists.resourceTemplates, &ListResourceTemplatesResult::resourceTemplates,
+                     &ClientSession::ListResourcesTemplates, stopFlag, timeout, "resources/templates/list");
     }
     if (caps.prompts.has_value()) {
-        promptsRead = ReadList(*session_, fresh.prompts, &ListPromptsResult::prompts, &ClientSession::ListPrompts,
-                               stopFlag, timeout, "prompts/list");
+        fresh.promptsRead = ReadList(*session_, fresh.lists.prompts, &ListPromptsResult::prompts,
+                                     &ClientSession::ListPrompts, stopFlag, timeout, "prompts/list");
     }
+    return fresh;
+}
 
-    if (previous != nullptr) {
-        // Lists that were not re-read cannot have a meaningful diff: compare them with themselves.
-        SessionState compared = fresh;
-        if (!toolsRead) {
-            compared.tools = previous->tools;
-        }
-        if (!resourcesRead) {
-            compared.resources = previous->resources;
-        }
-        if (!templatesRead) {
-            compared.resourceTemplates = previous->resourceTemplates;
-        }
-        if (!promptsRead) {
-            compared.prompts = previous->prompts;
-        }
-        DiffSessionState(*previous, compared, result);
+void SessionRecovery::DiffRefreshedLists(const SessionState& previous, const RefreshedLists& fresh,
+                                         SessionRecoveryResult& result)
+{
+    // Lists that were not re-read cannot have a meaningful diff: compare them with themselves.
+    SessionState compared = fresh.lists;
+    if (!fresh.toolsRead) {
+        compared.tools = previous.tools;
     }
+    if (!fresh.resourcesRead) {
+        compared.resources = previous.resources;
+    }
+    if (!fresh.templatesRead) {
+        compared.resourceTemplates = previous.resourceTemplates;
+    }
+    if (!fresh.promptsRead) {
+        compared.prompts = previous.prompts;
+    }
+    DiffSessionState(previous, compared, result);
+}
 
-    if (toolsRead) {
-        state.tools = std::move(fresh.tools);
+void SessionRecovery::ApplyRefreshedLists(SessionState& state, RefreshedLists& fresh)
+{
+    if (fresh.toolsRead) {
+        state.tools = std::move(fresh.lists.tools);
         // Resume seeded the cache from the stored tools. Replace it with the list just read.
         session_->RestoreSessionCache(state.serverCapabilities, state.tools);
     }
-    if (resourcesRead) {
-        state.resources = std::move(fresh.resources);
+    if (fresh.resourcesRead) {
+        state.resources = std::move(fresh.lists.resources);
     }
-    if (templatesRead) {
-        state.resourceTemplates = std::move(fresh.resourceTemplates);
+    if (fresh.templatesRead) {
+        state.resourceTemplates = std::move(fresh.lists.resourceTemplates);
     }
-    if (promptsRead) {
-        state.prompts = std::move(fresh.prompts);
+    if (fresh.promptsRead) {
+        state.prompts = std::move(fresh.lists.prompts);
     }
 }
 
