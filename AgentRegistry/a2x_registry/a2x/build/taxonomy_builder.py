@@ -303,8 +303,9 @@ class TaxonomyBuilder:
 
             result = splitter.split_node(node_id, parent_info, node_services, is_root=is_root)
 
-            # Apply result to taxonomy
-            self._apply_split_result(node_id, result)
+            # Apply result to taxonomy; only sub ids actually kept by
+            # post-validation may drive the BFS below.
+            kept_sub_ids = self._apply_split_result(node_id, result)
             self._accumulate_assignments(result)
             total_split += 1
 
@@ -312,9 +313,11 @@ class TaxonomyBuilder:
             self._save_output()
             logger.info("Intermediate save complete")
 
-            # Queue oversized children for further splitting
+            # Queue oversized children for further splitting. Iterate only the
+            # kept sub ids: dropped invalid/conflicting ids must not re-enqueue
+            # pre-existing nodes (they would be split again redundantly).
             child_depth = depth + 1
-            for sub_id in sorted(result.subcategories.keys()):
+            for sub_id in kept_sub_ids:
                 sub_services = self.taxonomy['categories'].get(sub_id, {}).get('services', [])
                 if len(sub_services) > self.config.max_service_size:
                     if max_depth is None or child_depth < max_depth:
@@ -334,8 +337,12 @@ class TaxonomyBuilder:
         info['id'] = node_id
         return info
 
-    def _apply_split_result(self, node_id: str, result: NodeSplitResult):
-        """Apply a NodeSplitResult to the taxonomy and class_data."""
+    def _apply_split_result(self, node_id: str, result: NodeSplitResult) -> List[str]:
+        """Apply a NodeSplitResult to the taxonomy and class_data.
+
+        Returns the sorted list of sub ids actually kept after post-validation
+        (invalid/conflicting ids are dropped; their services stay at parent).
+        """
         # Post-validation: LLM-produced subcategory ids must match the strict
         # schema and must not overwrite structural nodes ("root", the parent
         # itself, or any already-existing category). Invalid ids are dropped;
@@ -392,6 +399,8 @@ class TaxonomyBuilder:
             n = len(sub_services.get(sub_id, []))
             name = result.subcategories[sub_id]['name']
             logger.info("  %s (%s): %d services", sub_id, name, n)
+
+        return sub_ids
 
     def _accumulate_assignments(self, result: NodeSplitResult):
         """Accumulate assignments from a split result."""
