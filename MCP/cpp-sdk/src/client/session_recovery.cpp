@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 #include "mcp_error.h"
@@ -54,7 +55,47 @@ void ReportListError(const std::atomic<bool>& stopFlag, const char* what, const 
     MCP_LOG(MCP_LOG_LEVEL_WARN, std::string("Cannot read ") + what + " during session recovery: " + e.what());
 }
 
-// Reads every page of a paginated list into `out`. Returns false when a page could not be read.
+// True when `cursor` was already requested. A missing cursor is the first page.
+bool CursorAlreadyRequested(std::unordered_set<std::string>& seen, const std::optional<std::string>& cursor)
+{
+    if (!cursor.has_value()) {
+        return false;
+    }
+    return !seen.insert(*cursor).second;
+}
+
+void LogPagedListStopped(const char* what, const char* why)
+{
+    MCP_LOG(MCP_LOG_LEVEL_WARN, std::string("Stopped reading ") + what + ": " + why);
+}
+
+template <typename Page, typename T>
+bool ReadPagedListPages(ClientSession& session, std::vector<T>& out, std::vector<T> Page::*items,
+                        std::future<std::shared_ptr<Page>> (ClientSession::*request)(const std::optional<std::string>&),
+                        const std::atomic<bool>& stopFlag, std::chrono::milliseconds timeout, const char* what)
+{
+    std::optional<std::string> cursor;
+    std::unordered_set<std::string> seenCursors;
+    for (std::size_t pageIndex = 0; pageIndex < MAX_PAGED_LIST_PAGES; ++pageIndex) {
+        if (CursorAlreadyRequested(seenCursors, cursor)) {
+            LogPagedListStopped(what, "the server repeated a pagination cursor");
+            return false;
+        }
+        auto future = (session.*request)(cursor);
+        auto page = Await(future, stopFlag, timeout, what);
+        const auto& pageItems = page.get()->*items;
+        out.insert(out.end(), pageItems.begin(), pageItems.end());
+        if (!page->nextCursor.has_value()) {
+            return true;
+        }
+        cursor = page->nextCursor;
+    }
+    LogPagedListStopped(what, "pagination exceeded the page limit");
+    return false;
+}
+
+// Reads every page of a paginated list into `out`. Returns false when a page could not be read,
+// when the server repeats a cursor, or when the page limit is reached.
 template <typename Page, typename T>
 bool ReadPagedList(ClientSession& session, std::vector<T>& out, std::vector<T> Page::*items,
                    std::future<std::shared_ptr<Page>> (ClientSession::*request)(const std::optional<std::string>&),
@@ -62,15 +103,7 @@ bool ReadPagedList(ClientSession& session, std::vector<T>& out, std::vector<T> P
 {
     out.clear();
     try {
-        std::optional<std::string> cursor;
-        do {
-            auto future = (session.*request)(cursor);
-            auto page = Await(future, stopFlag, timeout, what);
-            const auto& pageItems = page.get()->*items;
-            out.insert(out.end(), pageItems.begin(), pageItems.end());
-            cursor = page->nextCursor;
-        } while (cursor.has_value());
-        return true;
+        return ReadPagedListPages(session, out, items, request, stopFlag, timeout, what);
     } catch (const std::exception& e) {
         ReportListError(stopFlag, what, e);
         return false;
@@ -142,6 +175,9 @@ std::shared_ptr<InitializeResult> SessionRecovery::TryResume(const SessionState&
         session_->ClearSessionCache();
         return nullptr;
     }
+    // Open the server-message stream only after the probe is accepted, so a rejected
+    // candidate does not leave a GET stream receiving messages.
+    transport_->OpenServerMessageStream();
     result.status = SessionRecoveryStatus::Resumed;
     RefreshLists(live, &candidate, result);
     Save(live);
@@ -216,7 +252,28 @@ void SessionRecovery::RefreshLists(SessionState& state, const SessionState* prev
     if (previous != nullptr) {
         DiffRefreshedLists(*previous, fresh, result);
     }
+    SeedFailedLists(state, previous, fresh);
     ApplyRefreshedLists(state, fresh);
+}
+
+void SessionRecovery::SeedFailedLists(SessionState& state, const SessionState* previous, const RefreshedLists& fresh)
+{
+    if (previous == nullptr) {
+        return;
+    }
+    const ServerCapabilities& caps = state.serverCapabilities;
+    if (caps.tools.has_value() && !fresh.toolsRead) {
+        state.tools = previous->tools;
+    }
+    if (caps.resources.has_value() && !fresh.resourcesRead) {
+        state.resources = previous->resources;
+    }
+    if (caps.resources.has_value() && !fresh.templatesRead) {
+        state.resourceTemplates = previous->resourceTemplates;
+    }
+    if (caps.prompts.has_value() && !fresh.promptsRead) {
+        state.prompts = previous->prompts;
+    }
 }
 
 SessionRecovery::RefreshedLists SessionRecovery::ReadAdvertisedLists(const ServerCapabilities& caps)

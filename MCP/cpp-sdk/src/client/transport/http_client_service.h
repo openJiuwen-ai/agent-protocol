@@ -75,6 +75,8 @@ struct RequestContext {
     std::chrono::steady_clock::time_point startTime;
     struct curl_slist* headers = nullptr; // Store headers for cleanup
     bool shouldClose = false; // Flag to indicate if connection should be closed
+    bool closeExistingGets = false; // On the I/O thread, abort active GET streams before this request
+    bool dropOnly = false; // Close matching streams and do not send this request
 
     RequestContext(const HttpRequest& req, HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback,
         int timeout, UserData& userData)
@@ -165,7 +167,15 @@ public:
      * @param responseBodyCallback Response body callback function called on completion
      */
     void Send(const HttpRequest& request, UserData& userData, int timeoutMs, HttpCallback responseHeaderCallback,
-        HttpCallback responseBodyCallback);
+        HttpCallback responseBodyCallback, bool closeExistingGets = false);
+
+    /**
+     * @brief Abort active GET streams without invoking their callbacks.
+     *
+     * Used when the session changes, so a stream opened for a previous session
+     * cannot keep receiving server messages.
+     */
+    void CloseGetStreams();
 
 private:
     // Core components
@@ -209,6 +219,13 @@ private:
      * @param request Shared pointer to request context containing all request information
      */
     void HandleRequestInIOThread(const std::shared_ptr<RequestContext>& request);
+
+    // Runs on the I/O thread. Closes active GET streams when requested and reports
+    // whether `request` itself should still be sent.
+    bool HandleStreamControl(const std::shared_ptr<RequestContext>& request);
+
+    // Runs on the I/O thread. Removes active GET transfers without user callbacks.
+    void CloseActiveGetRequests();
 
     /**
      * @brief Handle stop request in I/O thread

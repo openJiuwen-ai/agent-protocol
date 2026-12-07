@@ -357,11 +357,11 @@ void McpClientImplement::RecoveryWorker(
             promise->set_exception(std::current_exception());
             return;
         }
-        // Report the run finished before delivering the result: a disconnect that arrives now
-        // must start a reconnect instead of being taken for "still recovering". The caller is
-        // woken last, so the result it reads after Initialize() is already there.
-        recoveryRunning_ = false;
+        // Keep recoveryRunning_ set across the callback so a disconnect on the I/O thread
+        // takes the early-return path instead of joining this worker. The caller is woken
+        // last, so the result it reads after Initialize() is already there.
         ReportRecovery(callback, result);
+        recoveryRunning_ = false;
         promise->set_value(init);
         return;
     }
@@ -377,8 +377,8 @@ void McpClientImplement::RecoveryWorker(
         try {
             transport_->Connect();
             RunRecovery(result);
-            recoveryRunning_ = false;
             ReportRecovery(callback, result);
+            recoveryRunning_ = false;
             return;
         } catch (const std::exception& e) {
             lastError = e.what();
@@ -389,7 +389,6 @@ void McpClientImplement::RecoveryWorker(
             " failed: " + lastError);
     }
 
-    recoveryRunning_ = false;
     if (!recoveryStop_.load()) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "Giving up reconnecting after " + std::to_string(attempts) + " attempts");
         result = SessionRecoveryResult{};
@@ -397,6 +396,7 @@ void McpClientImplement::RecoveryWorker(
         result.error = lastError;
         ReportRecovery(callback, result);
     }
+    recoveryRunning_ = false;
 }
 
 void McpClientImplement::ReportRecovery(const SessionRecoveryCallback& callback, const SessionRecoveryResult& result)

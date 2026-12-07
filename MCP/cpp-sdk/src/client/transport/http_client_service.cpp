@@ -201,7 +201,7 @@ void HttpClientService::Stop()
 
 // Core sending interface
 void HttpClientService::Send(const HttpRequest& request, UserData& userData, int timeoutMs,
-    HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback)
+    HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback, bool closeExistingGets)
 {
     if (state_.load(std::memory_order_acquire) != ServiceState::RUNNING) {
         throw std::runtime_error("Failed to send HTTP request: Service is not running");
@@ -217,6 +217,7 @@ void HttpClientService::Send(const HttpRequest& request, UserData& userData, int
 
     auto requestContext = std::make_shared<RequestContext>(request, responseHeaderCallback, responseBodyCallback,
         timeoutMs, userData);
+    requestContext->closeExistingGets = closeExistingGets;
 
     // Submit to queue and return immediately
     if (!requestQueue_.Send(requestContext)) {
@@ -224,6 +225,23 @@ void HttpClientService::Send(const HttpRequest& request, UserData& userData, int
     }
 
     MCP_LOG(MCP_LOG_LEVEL_INFO, "Send request into queue successfully");
+}
+
+void HttpClientService::CloseGetStreams()
+{
+    if (state_.load(std::memory_order_acquire) != ServiceState::RUNNING) {
+        return;
+    }
+
+    HttpRequest request;
+    UserData userData;
+    HttpCallback bodyCallback = [](const HttpResponse&) { return true; };
+    auto requestContext = std::make_shared<RequestContext>(request, nullptr, bodyCallback, 0, userData);
+    requestContext->closeExistingGets = true;
+    requestContext->dropOnly = true;
+    if (!requestQueue_.Send(requestContext)) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, "Failed to enqueue GET stream close");
+    }
 }
 
 void HttpClientService::IoThreadMain()
@@ -266,10 +284,39 @@ void HttpClientService::HandleFinishedResponse(const std::shared_ptr<RequestCont
     }
 }
 
+bool HttpClientService::HandleStreamControl(const std::shared_ptr<RequestContext>& request)
+{
+    if (request->closeExistingGets) {
+        CloseActiveGetRequests();
+    }
+    return !request->dropOnly;
+}
+
+void HttpClientService::CloseActiveGetRequests()
+{
+    std::vector<uintptr_t> getIds;
+    for (const auto& [id, active] : activeRequests_) {
+        if (active != nullptr && active->request.method == "GET") {
+            getIds.push_back(id);
+        }
+    }
+    for (uintptr_t id : getIds) {
+        auto it = activeRequests_.find(id);
+        if (it == activeRequests_.end()) {
+            continue;
+        }
+        CancelRequest(it->second);
+        activeRequests_.erase(it);
+    }
+}
+
 void HttpClientService::HandleRequestInIOThread(const std::shared_ptr<RequestContext>& request)
 {
     if (request == nullptr) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "failed: received null request");
+        return;
+    }
+    if (!HandleStreamControl(request)) {
         return;
     }
 

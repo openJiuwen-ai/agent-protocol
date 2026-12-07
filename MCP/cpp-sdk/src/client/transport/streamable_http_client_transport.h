@@ -5,6 +5,7 @@
 #ifndef MCP_STREAMABLE_HTTP_CLIENT_TRANSPORT_INCLUDE_H_
 #define MCP_STREAMABLE_HTTP_CLIENT_TRANSPORT_INCLUDE_H_
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -57,6 +58,8 @@ public:
 
     bool SetSessionId(const std::string& sessionId, const std::string& protocolVersion) override;
 
+    void OpenServerMessageStream() override;
+
 private:
     void PrepareRequestHeaders(HttpRequest& httpRequest);
     bool IsInitializationRequest(const JSONRPCMessage& message) const;
@@ -69,6 +72,7 @@ private:
     void MayExtractSessionIdFromResponse(const HttpResponse& response);
     void MayExtractProtocolVersionFromMessage(const JSONRPCMessage& message);
     void NotifyDisconnected(const std::string& reason);
+    bool ReportGetStreamFailure(const HttpResponse& response, const char* what);
     void ReportError(const RequestId& requestId, JsonRpcErrorCode errorCode, const std::string& message,
                      const std::optional<nlohmann::json>& data = std::nullopt);
 
@@ -78,6 +82,9 @@ private:
 
     // SSE stream handling methods
     void StartGetStream();
+    void SendGetStream(uint64_t generation);
+    void CloseServerMessageStream();
+    bool IsCurrentGetStream(uint64_t generation) const;
     bool HandleGetStreamHeader(const HttpResponse& response);
     bool HandleGetStreamBody(const HttpResponse& response);
 
@@ -97,6 +104,12 @@ private:
     std::shared_ptr<TransportCallback> callback_;
     std::shared_ptr<AuthProvider> authProvider_;
     RequestContext ctx_;
+
+    // One report per outage. Cleared when a new GET stream is started or its header succeeds,
+    // so the same header/body failure is not delivered twice and a later outage still is.
+    std::atomic<bool> disconnectReported_{false};
+    // Callbacks captured with an older value ignore events after a replacement stream starts.
+    std::atomic<uint64_t> getStreamGeneration_{0};
 };
 
 } // namespace Mcp

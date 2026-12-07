@@ -98,7 +98,9 @@ private:
     // Runs one recovery. Throws when the server cannot be reached or the run is cancelled.
     std::shared_ptr<InitializeResult> RunRecovery(SessionRecoveryResult& result);
 
-    // Invokes the callback with `result`; a throwing callback is logged, not propagated.
+    // Invokes the callback with `result` while recoveryRunning_ is still true, so a disconnect
+    // from the I/O thread does not join this worker. A throwing callback is logged, not
+    // propagated. The callback must not block waiting for a client request.
     void ReportRecovery(const SessionRecoveryCallback& callback, const SessionRecoveryResult& result);
 
     // Waits for `interval`, or less when the worker is asked to stop. False when asked to stop.

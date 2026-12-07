@@ -282,12 +282,15 @@ public:
     // Invoked on the recovery thread once Initialize() has synchronized the session state,
     // after every automatic reconnect, and when automatic reconnecting is given up.
     // Do not destroy the client from inside the callback.
+    // Do not block waiting for a client request: the callback runs on the recovery thread,
+    // and that wait can deadlock against the HTTP I/O thread.
     using SessionRecoveryCallback = std::function<void(const SessionRecoveryResult&)>;
 
     /**
      * @brief Register the callback that reports the outcome of session recovery.
      *
      * Register it before Initialize() to also receive the outcome of the first synchronization.
+     * The callback must not block waiting for a client request.
      */
     virtual void SetSessionRecoveryCallback(SessionRecoveryCallback cb) = 0;
 };

@@ -114,7 +114,25 @@ void StreamableHttpClientTransport::NotifyDisconnected(const std::string& reason
     if (callback_ == nullptr) {
         return;
     }
+    if (disconnectReported_.exchange(true)) {
+        return;
+    }
     callback_->OnDisconnected(reason);
+}
+
+bool StreamableHttpClientTransport::ReportGetStreamFailure(const HttpResponse& response, const char* what)
+{
+    if (response.success) {
+        return false;
+    }
+    std::string reason = what;
+    if (!response.errorMessage.empty()) {
+        reason += ": ";
+        reason += response.errorMessage;
+    }
+    MCP_LOG(MCP_LOG_LEVEL_ERROR, reason);
+    NotifyDisconnected(reason);
+    return true;
 }
 
 std::string StreamableHttpClientTransport::GetSessionId() const
@@ -130,14 +148,29 @@ bool StreamableHttpClientTransport::SetSessionId(const std::string& sessionId, c
         sessionId_ = sessionId;
         protocolVersion_ = protocolVersion;
     }
-    if (sessionId.empty()) {
-        return true;
-    }
-
-    // Server-initiated messages arrive on the standalone SSE stream, which is normally opened
-    // when notifications/initialized is sent. A resumed session skips that notification.
-    StartGetStream();
+    // A candidate that is only being probed must not leave a GET stream open.
+    // The accepted session opens one from OpenServerMessageStream, or from
+    // notifications/initialized after a fresh handshake.
+    CloseServerMessageStream();
     return true;
+}
+
+void StreamableHttpClientTransport::OpenServerMessageStream()
+{
+    StartGetStream();
+}
+
+void StreamableHttpClientTransport::CloseServerMessageStream()
+{
+    if (httpClientService_ == nullptr) {
+        return;
+    }
+    httpClientService_->CloseGetStreams();
+}
+
+bool StreamableHttpClientTransport::IsCurrentGetStream(uint64_t generation) const
+{
+    return generation == getStreamGeneration_.load();
 }
 
 void StreamableHttpClientTransport::Connect()
@@ -149,29 +182,41 @@ void StreamableHttpClientTransport::Connect()
 
 void StreamableHttpClientTransport::StartGetStream()
 {
+    if (GetSessionId().empty()) {
+        MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Session ID is empty while starting get stream");
+        return;
+    }
+    const uint64_t generation = getStreamGeneration_.fetch_add(1) + 1;
+    disconnectReported_.store(false);
+    SendGetStream(generation);
+}
+
+void StreamableHttpClientTransport::SendGetStream(uint64_t generation)
+{
     HttpRequest httpRequest{};
     httpRequest.method = "GET";
     httpRequest.url = url_;
     PrepareRequestHeaders(httpRequest);
     httpRequest.body = "";
 
-    if (GetSessionId().empty()) {
-        MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Session ID is empty while starting get stream");
-        return;
-    }
-
-    // Bind response callback to HandleResponseHeader
-    HttpCallback getStreamHeaderCallback = [this](const HttpResponse& response) {
-        return HandleGetStreamHeader(response); // Return bool from HandleGetStreamHeader
+    HttpCallback headerCallback = [this, generation](const HttpResponse& response) {
+        if (!IsCurrentGetStream(generation)) {
+            return true;
+        }
+        return HandleGetStreamHeader(response);
     };
-    HttpCallback getStreamBodyCallback = [this](const HttpResponse& response) {
-        return HandleGetStreamBody(response); // Return bool from HandleGetStreamBody
+    HttpCallback bodyCallback = [this, generation](const HttpResponse& response) {
+        if (!IsCurrentGetStream(generation)) {
+            return true;
+        }
+        return HandleGetStreamBody(response);
     };
 
     UserData userData;
+    const bool replaceExistingGet = true;
     try {
-        httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
-            getStreamHeaderCallback, getStreamBodyCallback);
+        httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()), headerCallback,
+            bodyCallback, replaceExistingGet);
     } catch (const std::exception& e) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue HTTP request: ") + e.what());
         throw std::runtime_error(std::string("Failed to enqueue HTTP request: ") + e.what());
@@ -180,9 +225,8 @@ void StreamableHttpClientTransport::StartGetStream()
 
 bool StreamableHttpClientTransport::HandleGetStreamHeader(const HttpResponse& response)
 {
-    if (!response.success) {
-        MCP_LOG(MCP_LOG_LEVEL_ERROR, "SSE header request failed: " + response.errorMessage);
-        return true; // Close connection on failure
+    if (ReportGetStreamFailure(response, "SSE header request failed")) {
+        return true;
     }
 
     // Check if status code is 2xx (success) : 100 is used to get the first digit, and the result is compared with 2
@@ -191,15 +235,15 @@ bool StreamableHttpClientTransport::HandleGetStreamHeader(const HttpResponse& re
         return true; // Close connection on status code error
     }
 
+    disconnectReported_.store(false);
     MCP_LOG(MCP_LOG_LEVEL_DEBUG, "GET SSE connection established");
     return false; // Continue processing
 }
 
 bool StreamableHttpClientTransport::HandleGetStreamBody(const HttpResponse& response)
 {
-    if (!response.success) {
-        MCP_LOG(MCP_LOG_LEVEL_ERROR, "SSE body request failed: " + response.errorMessage);
-        return true; // Close connection on failure
+    if (ReportGetStreamFailure(response, "SSE body request failed")) {
+        return true;
     }
 
     HandleSseEvent(response.sseEvent);

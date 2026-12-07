@@ -90,6 +90,7 @@ public:
      * @brief Use @p sessionId and @p protocolVersion on subsequent requests, so that a
      *        stored session can be resumed without a new initialize handshake.
      *        An empty @p sessionId drops the current one before a fresh handshake.
+     *        This does not open the channel for server-initiated messages.
      * @return false when the transport cannot carry a session identifier.
      */
     virtual bool SetSessionId(const std::string& sessionId, const std::string& protocolVersion)
@@ -97,6 +98,17 @@ public:
         (void)sessionId;
         (void)protocolVersion;
         return false;
+    }
+
+    /**
+     * @brief Open the channel that carries server-initiated messages.
+     *
+     * Streamable HTTP starts the standalone SSE GET stream. Call it only after the
+     * server has accepted the session. A stream that is already open is replaced,
+     * so two streams are never active together. Other transports do nothing.
+     */
+    virtual void OpenServerMessageStream()
+    {
     }
 };
 

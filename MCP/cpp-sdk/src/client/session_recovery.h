@@ -6,6 +6,7 @@
 #define MCP_SESSION_RECOVERY_INCLUDE_H_
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -15,6 +16,10 @@
 #include "transport/transport.h"
 
 namespace Mcp {
+
+// ReadPagedList stops after this many pages. A server that repeats a cursor or never
+// ends the list is treated as a failed read, and the previous list is kept.
+constexpr std::size_t MAX_PAGED_LIST_PAGES = 1000;
 
 /**
  * @brief Resume a stored session, or run the full initialize handshake when that is not possible.
@@ -56,10 +61,11 @@ private:
     bool ProbeSession();
 
     // Re-reads every list the server advertises into `state`. Lists that are not advertised
-    // or cannot be read keep what `state` holds. The session cache of output schemas is
-    // always realigned to the tools list kept in `state`, including when a paged tools/list
-    // fails after earlier pages already wrote the cache. The changes relative to `previous`,
-    // if any, are written to `result`.
+    // or cannot be read keep what `state` holds. A failed read of an advertised list is
+    // seeded from `previous` when there is one, so an empty live state is not what gets
+    // stored. The session cache of output schemas is always realigned to the tools list
+    // kept in `state`, including when a paged tools/list fails after earlier pages already
+    // wrote the cache. The changes relative to `previous`, if any, are written to `result`.
     void RefreshLists(SessionState& state, const SessionState* previous, SessionRecoveryResult& result);
 
     // Lists re-read from the server. Only a list whose flag is set replaces the one already
@@ -71,6 +77,10 @@ private:
         bool templatesRead{false};
         bool promptsRead{false};
     };
+
+    // Copies each advertised list that could not be read from `previous` into `state`.
+    // No previous state leaves `state` unchanged.
+    void SeedFailedLists(SessionState& state, const SessionState* previous, const RefreshedLists& fresh);
 
     // Reads every list `caps` advertises. A failed read leaves its flag false.
     RefreshedLists ReadAdvertisedLists(const ServerCapabilities& caps);

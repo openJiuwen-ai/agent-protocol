@@ -99,11 +99,11 @@ auto init = client->Initialize().get();
 
 1. `Initialize()` 先从存储读取候选状态（`SessionStore::Load`，按保存时间新到旧）。
 2. 候选状态的协议版本受支持、且传输层能携带会话标识（Streamable HTTP 的 `Mcp-Session-Id`）时，用该会话标识发送 `ping` 探测。
-3. 服务端接受 → **续用会话**（`Resumed`）：不再发送 `initialize`，只重新读取 tools / resources / resource templates / prompts，与本地缓存比对并上报差异。
+3. 服务端接受 → **续用会话**（`Resumed`）：不再发送 `initialize`。探测成功后才打开承载服务端消息的 SSE 流；探测失败的候选不会留下这条流。然后重新读取 tools / resources / resource templates / prompts，与本地缓存比对并上报差异。
 4. 服务端拒绝（如 HTTP 404）或没有可用候选 → **回退全量初始化**（`Reinitialized`）：正常握手并重新读取全部列表；若存储里有同一服务端的旧状态，仍会给出差异。
 5. 两种结果都会把最新状态写回存储（`SessionStore::Save`）。
 
-断线处理：传输层上报断线后（HTTP 请求连接失败或返回 404；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。回调在恢复线程上调用，`CloseGracefully()` 会停止并等待该线程。
+断线处理：传输层上报断线后（HTTP 请求连接失败、返回 404，或 SSE 长连接失败、读超时；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。回调在恢复线程上调用，不要在回调里阻塞等待客户端请求，`CloseGracefully()` 会停止并等待该线程。
 
 `SessionState`（`mcp_session.h`）保存握手结果（协议版本、capabilities、serverInfo、instructions）、会话标识以及四个列表；`FileSessionStore` 以 JSON 文件存储，key 中除字母数字、`-`、`_`、`.` 以外的字符做百分号编码，避免不同 key 落到同一文件。需要对接 Redis / 数据库时实现 `SessionStore` 接口即可（`Load` 可返回多个候选）。
 
@@ -111,7 +111,7 @@ auto init = client->Initialize().get();
 
 - 未配置 `store` 时行为与之前完全一致（不多发 `ping`，不读取列表）。
 - 持久化状态里包含服务端颁发的会话标识，`FileSessionStore` 为明文 JSON，请放在受保护目录；`AuthProvider` 持有的凭据不会被持久化，重启后由调用方重新提供。
-- 列表比对通过 `tools/list` 等接口重新读取（含分页），差异通过回调上报；MCP 协议本身没有服务端增量接口。
+- 列表比对通过 `tools/list` 等接口重新读取（含分页），差异通过回调上报；MCP 协议本身没有服务端增量接口。某一列表读失败、游标重复或页数超过上限时，沿用上一轮已保存的目录，不把空目录写入存储。
 
 ## 回调注册
 

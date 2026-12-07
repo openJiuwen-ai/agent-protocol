@@ -3,9 +3,16 @@
  */
 #include <gtest/gtest.h>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -15,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -23,11 +31,13 @@
 #include <nlohmann/json.hpp>
 
 #include "client/mcp_client_implement.h"
+#include "client/transport/streamable_http_client_transport.h"
 #include "mcp_client.h"
 #include "mcp_error.h"
 #include "mcp_session.h"
 #include "mcp_type.h"
 #include "shared/common_type.h"
+#include "shared/http_common.h"
 #include "shared/jsonrpc.h"
 #include "transport/transport.h"
 
@@ -57,6 +67,18 @@ constexpr uint32_t MANY_RECONNECT_ATTEMPTS = 1000;
 constexpr int FAILURES_WHILE_WAITING_TO_CLOSE = 100000;
 constexpr int ONE_FAILED_LIST_READ = 1;
 constexpr int TOOLS_LIST_CALLS_WHEN_SECOND_PAGE_FAILS = 2;
+constexpr int LIST_CALLS_UNTIL_REPEATED_CURSOR = 2;
+constexpr char REPEATED_PAGE_CURSOR[] = "same-page";
+constexpr auto POLL_SLICE = 5ms;
+constexpr auto GET_STREAM_ABSENT_GRACE = 200ms;
+constexpr auto HTTP_CALL_TIMEOUT = 2s;
+constexpr auto SSE_FAILURE_READ_TIMEOUT = 1s;
+constexpr auto HELD_GET_TIMEOUT = 5s;
+constexpr char HTTP_SESSION_ID[] = "live-session";
+constexpr char HTTP_SERVER_NAME[] = "sse-server";
+constexpr int ACCEPT_POLL_MS = 50;
+constexpr int HOLD_POLL_MS = 20;
+constexpr std::size_t MAX_HTTP_HEADER_BYTES = 64 * 1024;
 constexpr char OK_OUTPUT_SCHEMA[] =
     R"({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]})";
 constexpr char STATUS_OUTPUT_SCHEMA[] =
@@ -120,6 +142,11 @@ public:
 
     // While positive, ping and initialize fail; counts down with each attempt.
     std::atomic<int> failuresLeft{0};
+
+    // tools/list keeps returning this cursor, so a client without a stop condition loops.
+    std::optional<std::string> repeatingToolsCursor;
+    // tools/list returns a new cursor on every page and never ends.
+    bool endlessToolsPages{false};
 
     // structuredContent returned by tools/call. Tests replace it per call.
     json toolStructuredContent{{"ok", true}};
@@ -209,6 +236,7 @@ private:
     std::function<json(const json&)> MakeInitializeHandler(FakeServerTransport& transport);
     std::function<json(const json&)> MakePingHandler(FakeServerTransport& transport);
     std::function<json(const json&)> MakeToolsListHandler();
+    std::optional<json> SpecialToolsPage();
     std::function<json(const json&)> MakeResourcesListHandler();
     std::function<json(const json&)> MakeResourceTemplatesListHandler();
     std::function<json(const json&)> MakePromptsListHandler();
@@ -220,6 +248,7 @@ private:
     std::map<std::string, int> methodSkips_;
     std::set<std::string> liveSessions_;
     int sessionCounter_{0};
+    int endlessToolsPage_{0};
     std::string currentSessionId_;
 };
 
@@ -288,11 +317,50 @@ public:
         }
         sessionId = id;
         protocolVersion = version;
+        std::lock_guard<std::mutex> lock(mutex_);
         if (!id.empty()) {
-            std::lock_guard<std::mutex> lock(mutex_);
             adoptedSessionIds_.push_back(id);
         }
+        // Setting a session id does not open a GET stream. A probe of this id must not
+        // leave one active if the server rejects it.
+        activeGetStream_ = false;
+        activeGetStreamSession_.clear();
         return true;
+    }
+
+    void OpenServerMessageStream() override
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (activeGetStream_) {
+            overlappedGetStreams_ += 1;
+        }
+        activeGetStream_ = true;
+        activeGetStreamSession_ = sessionId;
+        openedGetStreamSessions_.push_back(sessionId);
+    }
+
+    bool HasActiveGetStream()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return activeGetStream_;
+    }
+
+    std::string ActiveGetStreamSession()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return activeGetStreamSession_;
+    }
+
+    std::vector<std::string> OpenedGetStreamSessions()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return openedGetStreamSessions_;
+    }
+
+    int OverlappedGetStreams()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return overlappedGetStreams_;
     }
 
     // What the real transports report through TransportCallback::OnDisconnected.
@@ -330,6 +398,10 @@ private:
     std::mutex mutex_;
     std::vector<std::string> sentMethods_;
     std::vector<std::string> adoptedSessionIds_;
+    std::vector<std::string> openedGetStreamSessions_;
+    std::string activeGetStreamSession_;
+    bool activeGetStream_{false};
+    int overlappedGetStreams_{0};
 };
 
 void FakeServer::Attach(FakeServerTransport& transport)
@@ -372,11 +444,32 @@ std::function<json(const json&)> FakeServer::MakePingHandler(FakeServerTransport
     };
 }
 
+std::optional<json> FakeServer::SpecialToolsPage()
+{
+    if (!repeatingToolsCursor.has_value() && !endlessToolsPages) {
+        return std::nullopt;
+    }
+    json page{{"tools", json::array()}};
+    if (!tools.empty()) {
+        page["tools"].push_back(tools[0]);
+    }
+    if (repeatingToolsCursor.has_value()) {
+        page["nextCursor"] = *repeatingToolsCursor;
+        return page;
+    }
+    endlessToolsPage_ += 1;
+    page["nextCursor"] = std::to_string(endlessToolsPage_);
+    return page;
+}
+
 std::function<json(const json&)> FakeServer::MakeToolsListHandler()
 {
     return [this](const json& request) {
         if (TakeMethodFailure("tools/list")) {
             throw HandlerError{static_cast<int>(JsonRpcErrorCode::INTERNAL_ERROR), "tools/list failed"};
+        }
+        if (auto special = SpecialToolsPage()) {
+            return *special;
         }
         if (toolsPageSize == 0) {
             return json{{"tools", tools}};
@@ -1329,6 +1422,642 @@ TEST_F(SessionRecoveryTest, PartialPagedToolsListKeepsStoredListsAndSchemaCache)
     ExpectSchemaAccepted(client, *server_, "keep", json{{"ok", true}});
     // Page 1 introduced "added" with a different schema. It must not stay cached.
     ExpectSchemaAccepted(client, *server_, "added", json{{"ok", true}});
+}
+
+// Resume failed, so recovery falls back to a full handshake. List rereads then fail.
+// The previous catalog must stay on disk and the diff must not pretend it was cleared.
+TEST_F(SessionRecoveryTest, ReinitializeKeepsPreviousListsWhenRereadFails)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+    ASSERT_FALSE(before.tools.empty());
+    ASSERT_FALSE(before.resources.empty());
+    ASSERT_FALSE(before.prompts.empty());
+    ASSERT_FALSE(before.resourceTemplates.empty());
+
+    server_->Restart();
+    server_->FailNextCalls("tools/list", ONE_FAILED_LIST_READ);
+    server_->FailNextCalls("resources/list", ONE_FAILED_LIST_READ);
+    server_->FailNextCalls("resources/templates/list", ONE_FAILED_LIST_READ);
+    server_->FailNextCalls("prompts/list", ONE_FAILED_LIST_READ);
+
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Reinitialized);
+    ExpectNoDiff(result.tools);
+    ExpectNoDiff(result.resources);
+    ExpectNoDiff(result.resourceTemplates);
+    ExpectNoDiff(result.prompts);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    EXPECT_NE(stored.sessionId, before.sessionId);
+    ExpectToolsKept(before, stored);
+    ASSERT_EQ(stored.resources.size(), before.resources.size());
+    EXPECT_EQ(stored.resources[0].uri, before.resources[0].uri);
+    EXPECT_EQ(stored.prompts.size(), before.prompts.size());
+    EXPECT_EQ(stored.resourceTemplates.size(), before.resourceTemplates.size());
+}
+
+TEST_F(SessionRecoveryTest, RepeatedPaginationCursorStopsAndKeepsStoredTools)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+
+    server_->repeatingToolsCursor = REPEATED_PAGE_CURSOR;
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    ExpectNoDiff(result.tools);
+    EXPECT_EQ(transport_->Count("tools/list"), LIST_CALLS_UNTIL_REPEATED_CURSOR);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    ExpectToolsKept(before, stored);
+    EXPECT_EQ(stored.sessionId, before.sessionId);
+}
+
+TEST_F(SessionRecoveryTest, TooManyPagesStopsAndKeepsStoredTools)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+
+    server_->endlessToolsPages = true;
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Resumed);
+    ExpectNoDiff(result.tools);
+    EXPECT_EQ(transport_->Count("tools/list"), static_cast<int>(MAX_PAGED_LIST_PAGES));
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    ExpectToolsKept(before, stored);
+}
+
+// A disconnect that arrives while the recovery callback is still running must return
+// without joining that worker. Joining it deadlocks if the callback waits on the client.
+TEST_F(SessionRecoveryTest, DisconnectDuringRecoveryCallbackDoesNotJoinWorker)
+{
+    RecoveryLog log;
+    auto& client = CreateClient(MakeRecovery(store_), log);
+    std::atomic<bool> inCallback{false};
+    std::atomic<bool> disconnectReturned{false};
+    std::atomic<bool> returnedDuringCallback{false};
+    FakeServerTransport* transport = transport_.get();
+    client.SetSessionRecoveryCallback([&](const SessionRecoveryResult&) {
+        inCallback.store(true);
+        const auto deadline = std::chrono::steady_clock::now() + WAIT;
+        while (!disconnectReturned.load() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(POLL_SLICE);
+        }
+        returnedDuringCallback.store(disconnectReturned.load());
+    });
+
+    std::thread watcher([transport, &inCallback, &disconnectReturned] {
+        const auto deadline = std::chrono::steady_clock::now() + WAIT;
+        while (!inCallback.load() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(POLL_SLICE);
+        }
+        if (!inCallback.load()) {
+            return;
+        }
+        transport->Disconnect("sse stream failed");
+        disconnectReturned.store(true);
+    });
+
+    ASSERT_NO_THROW(client.Initialize().get());
+    watcher.join();
+    EXPECT_TRUE(disconnectReturned.load());
+    EXPECT_TRUE(returnedDuringCallback.load());
+}
+
+TEST_F(SessionRecoveryTest, FailedProbeDoesNotLeaveASecondGetStream)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    const SessionState state = store_->Load(STORE_KEY)[0];
+    client_.reset();
+
+    auto memory = std::make_shared<MemorySessionStore>();
+    SessionState stale = state;
+    stale.savedAtMs = STALE_SESSION_SAVED_AT_MS;
+    stale.sessionId = "s-stale";
+    SessionState live = state;
+    live.savedAtMs = LIVE_SESSION_SAVED_AT_MS;
+    live.sessionId = "s-1";
+    memory->candidates = {stale, live};
+
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(memory), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    EXPECT_EQ(secondLog.Results()[0].status, SessionRecoveryStatus::Resumed);
+    EXPECT_EQ(transport_->OpenedGetStreamSessions(), (std::vector<std::string>{"s-1"}));
+    EXPECT_TRUE(transport_->HasActiveGetStream());
+    EXPECT_EQ(transport_->ActiveGetStreamSession(), "s-1");
+    EXPECT_EQ(transport_->OverlappedGetStreams(), 0);
+}
+
+bool WaitUntil(const std::function<bool()>& ready)
+{
+    const auto deadline = std::chrono::steady_clock::now() + WAIT;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (ready()) {
+            return true;
+        }
+        std::this_thread::sleep_for(POLL_SLICE);
+    }
+    return ready();
+}
+
+std::string LowerCopy(std::string value)
+{
+    for (char& ch : value) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return value;
+}
+
+std::string TrimCopy(std::string value)
+{
+    const auto begin = value.find_first_not_of(" \t");
+    if (begin == std::string::npos) {
+        return "";
+    }
+    const auto end = value.find_last_not_of(" \t");
+    return value.substr(begin, end - begin + 1);
+}
+
+struct ParsedHttpRequest {
+    std::string method;
+    std::string body;
+    std::map<std::string, std::string> headers;
+};
+
+// Speaks just enough Streamable HTTP for the SSE failure and stream-replace tests.
+class LocalMcpServer {
+public:
+    enum class GetBehavior { HoldUntilDropped, StallAfterHeaders };
+
+    explicit LocalMcpServer(GetBehavior behavior) : behavior_(behavior)
+    {
+    }
+
+    ~LocalMcpServer()
+    {
+        Stop();
+    }
+
+    bool Start();
+    void Stop();
+    std::string Endpoint() const;
+    void FailHeldGets();
+    int CountMethod(const std::string& method);
+    int TotalGets() const
+    {
+        return totalGets_.load();
+    }
+    int ActiveGets() const
+    {
+        return activeGets_.load();
+    }
+    bool WaitForTotalGets(int count);
+    bool WaitForActiveGets(int count);
+
+private:
+    void AcceptLoop();
+    void Serve(int fd);
+    bool ReadRequest(int fd, ParsedHttpRequest& request);
+    void HandlePost(int fd, const ParsedHttpRequest& request);
+    void HandleGet(int fd);
+    void HoldSocket(int fd, bool watchDrop);
+    void ResetSocket(int fd);
+    void Track(int fd);
+    void Untrack(int fd);
+    void NoteMethod(const std::string& method);
+
+    GetBehavior behavior_;
+    std::atomic<bool> running_{false};
+    std::atomic<int> dropEpoch_{0};
+    std::atomic<int> totalGets_{0};
+    std::atomic<int> activeGets_{0};
+    int listenFd_{-1};
+    int port_{0};
+    std::thread acceptThread_;
+    std::mutex mutex_;
+    std::vector<std::thread> clientThreads_;
+    std::set<int> openFds_;
+    std::map<std::string, int> methodCounts_;
+};
+
+std::string LocalMcpServer::Endpoint() const
+{
+    return "http://127.0.0.1:" + std::to_string(port_) + "/mcp";
+}
+
+void LocalMcpServer::FailHeldGets()
+{
+    dropEpoch_.fetch_add(1);
+}
+
+int LocalMcpServer::CountMethod(const std::string& method)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = methodCounts_.find(method);
+    return it == methodCounts_.end() ? 0 : it->second;
+}
+
+bool LocalMcpServer::WaitForTotalGets(int count)
+{
+    return WaitUntil([this, count] { return totalGets_.load() >= count; });
+}
+
+bool LocalMcpServer::WaitForActiveGets(int count)
+{
+    return WaitUntil([this, count] { return activeGets_.load() == count; });
+}
+
+void LocalMcpServer::NoteMethod(const std::string& method)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    methodCounts_[method] += 1;
+}
+
+void LocalMcpServer::Track(int fd)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    openFds_.insert(fd);
+}
+
+void LocalMcpServer::Untrack(int fd)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    openFds_.erase(fd);
+}
+
+void LocalMcpServer::ResetSocket(int fd)
+{
+    linger lin{};
+    lin.l_onoff = 1;
+    lin.l_linger = 0;
+    ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &lin, sizeof(lin));
+    ::close(fd);
+}
+
+bool LocalMcpServer::Start()
+{
+    listenFd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (listenFd_ < 0) {
+        return false;
+    }
+    const int reuse = 1;
+    ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (::bind(listenFd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+        ::listen(listenFd_, SOMAXCONN) != 0) {
+        ::close(listenFd_);
+        listenFd_ = -1;
+        return false;
+    }
+    socklen_t len = sizeof(addr);
+    if (::getsockname(listenFd_, reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+        ::close(listenFd_);
+        listenFd_ = -1;
+        return false;
+    }
+    port_ = ntohs(addr.sin_port);
+    running_.store(true);
+    acceptThread_ = std::thread([this] { AcceptLoop(); });
+    return true;
+}
+
+void LocalMcpServer::Stop()
+{
+    running_.store(false);
+    if (listenFd_ >= 0) {
+        ::shutdown(listenFd_, SHUT_RDWR);
+    }
+    if (acceptThread_.joinable()) {
+        acceptThread_.join();
+    }
+    std::vector<int> fds;
+    std::vector<std::thread> threads;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        fds.assign(openFds_.begin(), openFds_.end());
+        threads.swap(clientThreads_);
+    }
+    for (int fd : fds) {
+        ::shutdown(fd, SHUT_RDWR);
+    }
+    for (auto& thread : threads) {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+    if (listenFd_ >= 0) {
+        ::close(listenFd_);
+        listenFd_ = -1;
+    }
+}
+
+void LocalMcpServer::AcceptLoop()
+{
+    while (running_.load()) {
+        pollfd pfd{};
+        pfd.fd = listenFd_;
+        pfd.events = POLLIN;
+        if (::poll(&pfd, 1, ACCEPT_POLL_MS) <= 0) {
+            continue;
+        }
+        const int fd = ::accept(listenFd_, nullptr, nullptr);
+        if (fd < 0) {
+            continue;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        clientThreads_.emplace_back([this, fd] { Serve(fd); });
+    }
+}
+
+void LocalMcpServer::Serve(int fd)
+{
+    ParsedHttpRequest request;
+    if (!ReadRequest(fd, request)) {
+        ::close(fd);
+        return;
+    }
+    if (request.method == "GET") {
+        HandleGet(fd);
+        return;
+    }
+    HandlePost(fd, request);
+    ::close(fd);
+}
+
+bool ReadHeaders(int fd, std::string& data)
+{
+    constexpr std::size_t HTTP_RECV_BYTES = 1024;
+    char buf[HTTP_RECV_BYTES];
+    while (data.find("\r\n\r\n") == std::string::npos) {
+        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            return false;
+        }
+        data.append(buf, static_cast<std::size_t>(n));
+        if (data.size() > MAX_HTTP_HEADER_BYTES) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ParseHeaderLines(const std::string& headerText, ParsedHttpRequest& out)
+{
+    std::istringstream stream(headerText);
+    std::string line;
+    if (!std::getline(stream, line)) {
+        return;
+    }
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    std::istringstream requestLine(line);
+    std::string target;
+    std::string version;
+    requestLine >> out.method >> target >> version;
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const auto colon = line.find(':');
+        if (colon == std::string::npos) {
+            continue;
+        }
+        out.headers[LowerCopy(line.substr(0, colon))] = TrimCopy(line.substr(colon + 1));
+    }
+}
+
+std::size_t ContentLengthOf(const ParsedHttpRequest& request)
+{
+    const auto it = request.headers.find(Http::CONTENT_LENGTH_HEADER);
+    if (it == request.headers.end()) {
+        return 0;
+    }
+    return static_cast<std::size_t>(std::stoul(it->second));
+}
+
+bool ReadBody(int fd, std::string& body, std::size_t length)
+{
+    if (body.size() >= length) {
+        body.resize(length);
+        return true;
+    }
+    constexpr std::size_t HTTP_RECV_BYTES = 1024;
+    char buf[HTTP_RECV_BYTES];
+    while (body.size() < length) {
+        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            return false;
+        }
+        body.append(buf, static_cast<std::size_t>(n));
+    }
+    body.resize(length);
+    return true;
+}
+
+bool LocalMcpServer::ReadRequest(int fd, ParsedHttpRequest& request)
+{
+    std::string data;
+    if (!ReadHeaders(fd, data)) {
+        return false;
+    }
+    const auto headerEnd = data.find("\r\n\r\n");
+    ParseHeaderLines(data.substr(0, headerEnd), request);
+    request.body = data.substr(headerEnd + Http::HTTP_HEADER_BODY_SEPARATOR_LENGTH);
+    return ReadBody(fd, request.body, ContentLengthOf(request));
+}
+
+bool SendAll(int fd, const std::string& bytes)
+{
+    std::size_t sent = 0;
+    while (sent < bytes.size()) {
+        const ssize_t n = ::send(fd, bytes.data() + sent, bytes.size() - sent, MSG_NOSIGNAL);
+        if (n <= 0) {
+            return false;
+        }
+        sent += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+std::string HttpMessage(int status, const char* reason, const std::string& contentType, const std::string& body,
+                        const std::string& extraHeaders)
+{
+    std::string message = "HTTP/1.1 " + std::to_string(status) + " " + reason + "\r\n";
+    message += std::string(Http::CONTENT_TYPE_HEADER) + ": " + contentType + "\r\n";
+    message += std::string(Http::CONTENT_LENGTH_HEADER) + ": " + std::to_string(body.size()) + "\r\n";
+    message += extraHeaders;
+    message += "\r\n";
+    message += body;
+    return message;
+}
+
+std::string CloseHeader()
+{
+    return std::string(Http::CONNECTION_HEADER) + ": " + Http::CONNECTION_CLOSE + "\r\n";
+}
+
+json InitializeBody()
+{
+    return {{"protocolVersion", LATEST_PROTOCOL_VERSION},
+            {"capabilities", json::object()},
+            {"serverInfo", {{"name", HTTP_SERVER_NAME}, {"version", "1.0.0"}}}};
+}
+
+void LocalMcpServer::HandlePost(int fd, const ParsedHttpRequest& request)
+{
+    const json body = json::parse(request.body, nullptr, false);
+    if (body.is_discarded()) {
+        return;
+    }
+    const std::string method = body.value("method", "");
+    NoteMethod(method);
+    if (!body.contains("id")) {
+        SendAll(fd, HttpMessage(Http::HTTP_STATUS_ACCEPTED, "Accepted", Http::CONTENT_TYPE_JSON, "", CloseHeader()));
+        return;
+    }
+    json result = json::object();
+    std::string extra = CloseHeader();
+    if (method == "initialize") {
+        result = InitializeBody();
+        extra = std::string(Http::MCP_SESSION_ID_HEADER) + ": " + HTTP_SESSION_ID + "\r\n" + extra;
+    }
+    const json reply = {{"jsonrpc", JSONRPC_VERSION}, {"id", body.at("id")}, {"result", result}};
+    SendAll(fd, HttpMessage(Http::HTTP_STATUS_OK, "OK", Http::CONTENT_TYPE_JSON, reply.dump(), extra));
+}
+
+std::string SseHeaderBlock()
+{
+    std::string message = "HTTP/1.1 " + std::to_string(Http::HTTP_STATUS_OK) + " OK\r\n";
+    message += std::string(Http::CONTENT_TYPE_HEADER) + ": " + Http::CONTENT_TYPE_SSE + "\r\n";
+    message += std::string(Http::CACHE_CONTROL_HEADER) + ": " + Http::CACHE_CONTROL_NO_CACHE_NO_TRANSFORM + "\r\n";
+    message += std::string(Http::CONNECTION_HEADER) + ": " + Http::CONNECTION_KEEP_ALIVE + "\r\n\r\n";
+    return message;
+}
+
+void LocalMcpServer::HandleGet(int fd)
+{
+    totalGets_.fetch_add(1);
+    if (!SendAll(fd, SseHeaderBlock())) {
+        ::close(fd);
+        return;
+    }
+    HoldSocket(fd, behavior_ == GetBehavior::HoldUntilDropped);
+}
+
+void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
+{
+    const int epoch = dropEpoch_.load();
+    Track(fd);
+    activeGets_.fetch_add(1);
+    constexpr std::size_t HTTP_RECV_BYTES = 64;
+    while (running_.load() && !(watchDrop && dropEpoch_.load() != epoch)) {
+        pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        if (::poll(&pfd, 1, HOLD_POLL_MS) <= 0) {
+            continue;
+        }
+        char buf[HTTP_RECV_BYTES];
+        if (::recv(fd, buf, sizeof(buf), 0) <= 0) {
+            break;
+        }
+    }
+    const bool reset = watchDrop && dropEpoch_.load() != epoch;
+    activeGets_.fetch_sub(1);
+    Untrack(fd);
+    if (reset) {
+        ResetSocket(fd);
+        return;
+    }
+    ::close(fd);
+}
+
+std::shared_ptr<McpClient> StartRecoveringHttpClient(LocalMcpServer& server, const std::shared_ptr<SessionStore>& store,
+                                                    RecoveryLog& log, std::chrono::milliseconds sseTimeout)
+{
+    StreamableHttpClientConfig http;
+    http.endpoint = server.Endpoint();
+    http.timeout = HTTP_CALL_TIMEOUT;
+    http.sseTimeout = sseTimeout;
+    auto client = McpClientFactory::CreateStreamableHttpClient(ClientConfig{}, http);
+    client->SetSessionRecoveryCallback(log.Callback());
+    client->SetSessionRecovery(MakeRecovery(store));
+    return client;
+}
+
+TEST_F(SessionRecoveryTest, SseReadTimeoutStartsRecovery)
+{
+    LocalMcpServer server(LocalMcpServer::GetBehavior::StallAfterHeaders);
+    ASSERT_TRUE(server.Start());
+    RecoveryLog log;
+    auto client = StartRecoveringHttpClient(server, store_, log, SSE_FAILURE_READ_TIMEOUT);
+    ASSERT_NO_THROW(client->Initialize().get());
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT)) << "SSE read timeout did not start recovery";
+    const auto results = log.Results();
+    ASSERT_GE(results.size(), CALLBACKS_AFTER_RECONNECT);
+    EXPECT_EQ(results[0].status, SessionRecoveryStatus::Reinitialized);
+    EXPECT_EQ(results[1].status, SessionRecoveryStatus::Resumed);
+    EXPECT_GE(server.CountMethod("ping"), 1);
+    client.reset();
+}
+
+TEST_F(SessionRecoveryTest, SseStreamResetStartsRecovery)
+{
+    LocalMcpServer server(LocalMcpServer::GetBehavior::HoldUntilDropped);
+    ASSERT_TRUE(server.Start());
+    RecoveryLog log;
+    auto client = StartRecoveringHttpClient(server, store_, log, HELD_GET_TIMEOUT);
+    ASSERT_NO_THROW(client->Initialize().get());
+    ASSERT_TRUE(log.WaitFor(1)) << "recovery callback not invoked";
+    ASSERT_TRUE(server.WaitForActiveGets(1));
+    server.FailHeldGets();
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT)) << "SSE reset did not start recovery";
+    EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Resumed);
+    EXPECT_GE(server.CountMethod("ping"), 1);
+    client.reset();
+}
+
+TEST_F(SessionRecoveryTest, SetSessionIdDoesNotOpenAGetUntilAsked)
+{
+    constexpr int GET_STREAMS_AFTER_REPLACE = 2;
+    LocalMcpServer server(LocalMcpServer::GetBehavior::HoldUntilDropped);
+    ASSERT_TRUE(server.Start());
+    StreamableHttpClientTransport transport(server.Endpoint(), {}, HTTP_CALL_TIMEOUT, HELD_GET_TIMEOUT);
+    EXPECT_TRUE(transport.SetSessionId("candidate-a", LATEST_PROTOCOL_VERSION));
+    EXPECT_TRUE(transport.SetSessionId("candidate-b", LATEST_PROTOCOL_VERSION));
+    std::this_thread::sleep_for(GET_STREAM_ABSENT_GRACE);
+    EXPECT_EQ(server.TotalGets(), 0);
+    transport.OpenServerMessageStream();
+    ASSERT_TRUE(server.WaitForTotalGets(1));
+    transport.OpenServerMessageStream();
+    ASSERT_TRUE(server.WaitForTotalGets(GET_STREAMS_AFTER_REPLACE));
+    ASSERT_TRUE(server.WaitForActiveGets(1));
+    transport.Terminate();
 }
 
 } // namespace
