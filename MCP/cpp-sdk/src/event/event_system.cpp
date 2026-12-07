@@ -97,32 +97,6 @@ struct EventThreadControl {
     std::atomic<std::thread::id> loopThreadId{};
 };
 
-// Clears joinInProgress after the unique joiner's join() returns.
-class EventThreadJoinOwner {
-public:
-    explicit EventThreadJoinOwner(std::shared_ptr<EventThreadControl> control) : control_(std::move(control))
-    {
-    }
-
-    ~EventThreadJoinOwner()
-    {
-        if (control_ == nullptr) {
-            return;
-        }
-        std::lock_guard<std::mutex> lock(control_->mutex);
-        control_->joinInProgress = false;
-        control_->joinCv.notify_all();
-    }
-
-    EventThreadJoinOwner(const EventThreadJoinOwner&) = delete;
-    EventThreadJoinOwner& operator=(const EventThreadJoinOwner&) = delete;
-    EventThreadJoinOwner(EventThreadJoinOwner&&) = delete;
-    EventThreadJoinOwner& operator=(EventThreadJoinOwner&&) = delete;
-
-private:
-    std::shared_ptr<EventThreadControl> control_;
-};
-
 bool IsLoopThread(const EventThreadControl& control)
 {
     return control.loopThreadId.load() == std::this_thread::get_id();
@@ -156,8 +130,22 @@ void JoinClaimedThread(const std::shared_ptr<EventThreadControl>& control, std::
     if (!worker.joinable()) {
         return;
     }
-    EventThreadJoinOwner owner(control);
-    worker.join();
+    try {
+        worker.join();
+    } catch (...) {
+        // The claim is released on the throwing path too, so later Stop/Start callers do not wait forever.
+        if (control != nullptr) {
+            std::lock_guard<std::mutex> lock(control->mutex);
+            control->joinInProgress = false;
+            control->joinCv.notify_all();
+        }
+        throw;
+    }
+    if (control != nullptr) {
+        std::lock_guard<std::mutex> lock(control->mutex);
+        control->joinInProgress = false;
+        control->joinCv.notify_all();
+    }
 }
 
 struct EventSystem::Impl {

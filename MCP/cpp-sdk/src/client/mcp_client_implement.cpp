@@ -38,25 +38,33 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
     if (initialized_) {
         throw std::runtime_error("client is initialized.");
     }
+    if (transport_ == nullptr) {
+        // CloseGracefully() released the transport; this client cannot be initialized again.
+        throw std::runtime_error("client transport is closed.");
+    }
     transport_->Connect();
-    session_ = std::make_shared<ClientSession>(transport_, config_);
+    // A retry after a failed initial recovery keeps the session created by the first attempt,
+    // together with the callbacks already applied to it.
     if (session_ == nullptr) {
-        throw std::runtime_error("Failed to create session layer.");
-    }
+        session_ = std::make_shared<ClientSession>(transport_, config_);
+        if (session_ == nullptr) {
+            throw std::runtime_error("Failed to create session layer.");
+        }
 
-    // Apply any pre-configured roots/list callback before the Initialize request is built,
-    // so the client advertises the `roots` capability correctly.
-    if (listRootsCallback_.has_value()) {
-        session_->SetListRootsCallback(std::move(*listRootsCallback_));
-        listRootsCallback_.reset();
-    }
+        // Apply any pre-configured roots/list callback before the Initialize request is built,
+        // so the client advertises the `roots` capability correctly.
+        if (listRootsCallback_.has_value()) {
+            session_->SetListRootsCallback(std::move(*listRootsCallback_));
+            listRootsCallback_.reset();
+        }
 
-    // Apply any pre-configured sampling/createMessage callback before the Initialize request is built,
-    // so the client advertises the `sampling` capability correctly.
-    if (samplingCreateMessageHandler_.has_value()) {
-        session_->SetSamplingCreateMessageCallback(std::move(samplingCreateMessageHandler_->cb),
-            samplingCreateMessageHandler_->capability);
-        samplingCreateMessageHandler_.reset();
+        // Apply any pre-configured sampling/createMessage callback before the Initialize request is built,
+        // so the client advertises the `sampling` capability correctly.
+        if (samplingCreateMessageHandler_.has_value()) {
+            session_->SetSamplingCreateMessageCallback(std::move(samplingCreateMessageHandler_->cb),
+                samplingCreateMessageHandler_->capability);
+            samplingCreateMessageHandler_.reset();
+        }
     }
 
     session_->SetDisconnectedCallback([this](const std::string& reason) { OnSessionDisconnected(reason); });
@@ -323,6 +331,18 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::StartInitialR
 {
     auto promise = std::make_shared<std::promise<std::shared_ptr<InitializeResult>>>();
     auto future = promise->get_future();
+    std::thread previous;
+    {
+        std::lock_guard<std::mutex> lock(recoveryMutex_);
+        // A retry after a failed initial recovery: that worker has finished, but its thread
+        // object is still joinable and must be joined before it is replaced.
+        if (recoveryThread_.joinable()) {
+            previous = std::move(recoveryThread_);
+        }
+    }
+    if (previous.joinable()) {
+        previous.join();
+    }
     std::lock_guard<std::mutex> lock(recoveryMutex_);
     recoveryStop_ = false;
     recoveryRunning_ = true;
@@ -354,6 +374,8 @@ void McpClientImplement::RecoveryWorker(
             init = RunRecovery(result);
         } catch (...) {
             recoveryRunning_ = false;
+            // Roll back so the caller can call Initialize() again once the server is reachable.
+            initialized_ = false;
             promise->set_exception(std::current_exception());
             return;
         }

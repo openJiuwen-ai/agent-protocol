@@ -1173,6 +1173,26 @@ TEST_F(SessionRecoveryTest, UnansweredInitializeFailsAfterRequestTimeout)
     EXPECT_GE(std::chrono::steady_clock::now() - start, 100ms);
     EXPECT_TRUE(store_->Load(STORE_KEY).empty());
     EXPECT_TRUE(log.Results().empty());
+
+    // The failed recovery rolls initialized_ back, so recovery can be reconfigured and retried.
+    ASSERT_NO_THROW(client.SetSessionRecovery(MakeRecovery(store_)));
+    server_->silent = false;
+    auto init = client.Initialize().get();
+    ASSERT_NE(init, nullptr);
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked after retry";
+    EXPECT_EQ(log.Results()[0].status, SessionRecoveryStatus::Reinitialized);
+}
+
+// CloseGracefully() releases transport_. Reusing the same client must fail cleanly, not crash.
+TEST_F(SessionRecoveryTest, InitializeAfterCloseGracefullyFailsWithoutTransport)
+{
+    RecoveryLog log;
+    auto& client = CreateClient(MakeRecovery(store_), log);
+    ASSERT_NO_THROW(client.Initialize().get());
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+
+    ASSERT_NO_THROW(client.CloseGracefully());
+    EXPECT_THROW(client.Initialize(), std::runtime_error);
 }
 
 TEST_F(SessionRecoveryTest, RecoveryConfigIsRejectedAfterInitialize)
