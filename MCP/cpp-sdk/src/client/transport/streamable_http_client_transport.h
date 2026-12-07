@@ -108,6 +108,9 @@ private:
     // One report per outage. Cleared when a new GET stream is started or its header succeeds,
     // so the same header/body failure is not delivered twice and a later outage still is.
     std::atomic<bool> disconnectReported_{false};
+    // Set when a GET SSE response is 405. The close aborts the transfer, and that abort
+    // must not be reported as a disconnect. Cleared when the next GET stream starts.
+    std::atomic<bool> ignoreGetStreamAbort_{false};
     // Callbacks captured with an older value ignore events after a replacement stream starts.
     std::atomic<uint64_t> getStreamGeneration_{0};
 };

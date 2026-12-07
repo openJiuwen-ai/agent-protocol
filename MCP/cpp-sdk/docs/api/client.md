@@ -84,7 +84,7 @@ Mcp::SessionRecoveryConfig recovery;
 recovery.store = std::make_shared<Mcp::FileSessionStore>("/var/lib/myapp/mcp-sessions");
 recovery.key = httpConfig.endpoint;            // 同一存储内区分不同服务端
 recovery.autoReconnect = true;                 // 断线后自动重连（默认）
-recovery.maxReconnectAttempts = 3;             // 放弃前的尝试次数
+recovery.maxReconnectAttempts = 3;             // 放弃前的尝试次数；0 表示断线后不重试，默认 3
 recovery.reconnectInterval = std::chrono::milliseconds(1000);
 
 client->SetSessionRecoveryCallback([](const Mcp::SessionRecoveryResult& r) {
@@ -103,7 +103,7 @@ auto init = client->Initialize().get();
 4. 服务端拒绝（如 HTTP 404）或没有可用候选 → **回退全量初始化**（`Reinitialized`）：正常握手并重新读取全部列表；若存储里有同一服务端的旧状态，仍会给出差异。
 5. 两种结果都会把最新状态写回存储（`SessionStore::Save`）。
 
-断线处理：传输层上报断线后（HTTP 请求连接失败、返回 404，或 SSE 长连接失败、读超时；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。回调在恢复线程上调用，不要在回调里阻塞等待客户端请求，`CloseGracefully()` 会停止并等待该线程。
+断线处理：传输层上报断线后（HTTP 请求连接失败、返回 404，或 SSE 长连接失败、读超时；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。`maxReconnectAttempts` 为 0 时断线后不重试，直接上报 `Failed`（默认 3）。回调在恢复线程上调用，不要在回调里阻塞等待客户端请求，`CloseGracefully()` 会停止并等待该线程。
 
 `SessionState`（`mcp_session.h`）保存握手结果（协议版本、capabilities、serverInfo、instructions）、会话标识以及四个列表；`FileSessionStore` 以 JSON 文件存储，key 中除字母数字、`-`、`_`、`.` 以外的字符做百分号编码，避免不同 key 落到同一文件。需要对接 Redis / 数据库时实现 `SessionStore` 接口即可（`Load` 可返回多个候选）。
 

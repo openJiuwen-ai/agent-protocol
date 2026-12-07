@@ -188,6 +188,7 @@ void StreamableHttpClientTransport::StartGetStream()
     }
     const uint64_t generation = getStreamGeneration_.fetch_add(1) + 1;
     disconnectReported_.store(false);
+    ignoreGetStreamAbort_.store(false);
     SendGetStream(generation);
 }
 
@@ -225,6 +226,10 @@ void StreamableHttpClientTransport::SendGetStream(uint64_t generation)
 
 bool StreamableHttpClientTransport::HandleGetStreamHeader(const HttpResponse& response)
 {
+    // Closing a 405 aborts the transfer. That abort is not a lost session.
+    if (!response.success && ignoreGetStreamAbort_.exchange(false)) {
+        return true;
+    }
     if (ReportGetStreamFailure(response, "SSE header request failed")) {
         return true;
     }
@@ -232,6 +237,12 @@ bool StreamableHttpClientTransport::HandleGetStreamHeader(const HttpResponse& re
     // Check if status code is 2xx (success) : 100 is used to get the first digit, and the result is compared with 2
     if (response.statusCode / 100 != 2) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "HTTP error status " + std::to_string(response.statusCode));
+        // 405 means this server does not offer a GET SSE stream. An idle client must not reconnect.
+        if (response.statusCode == Http::HTTP_STATUS_METHOD_NOT_ALLOWED) {
+            ignoreGetStreamAbort_.store(true);
+            return true;
+        }
+        NotifyDisconnected("HTTP error status " + std::to_string(response.statusCode));
         return true; // Close connection on status code error
     }
 

@@ -168,13 +168,10 @@ void FileSessionStore::Save(const std::string& key, const SessionState& state)
         return;
     }
     std::error_code ignoreEc;
-    if (!std::filesystem::exists(tempPath, ignoreEc)) {
-        // Another Save already moved this temp file into place.
-        RestrictPathPermissions(path, SESSION_FILE_PERMS);
-        return;
-    }
     std::filesystem::remove(tempPath, ignoreEc);
-    throw std::runtime_error("Cannot replace session state file " + path + ": " + ec.message());
+    const std::string message = "Cannot replace session state file " + path + ": " + ec.message();
+    MCP_LOG(MCP_LOG_LEVEL_ERROR, message);
+    throw std::runtime_error(message);
 }
 
 } // namespace Mcp

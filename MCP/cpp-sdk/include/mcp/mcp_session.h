@@ -120,7 +120,8 @@ struct SessionRecoveryConfig {
 
     bool autoReconnect{true};
 
-    // Attempts made after a disconnect before the client gives up and reports Failed.
+    // Attempts after a disconnect before the client gives up and reports Failed.
+    // 0 means do not retry after a disconnect. Default is 3.
     uint32_t maxReconnectAttempts{3};
 
     // Wait between two reconnect attempts.

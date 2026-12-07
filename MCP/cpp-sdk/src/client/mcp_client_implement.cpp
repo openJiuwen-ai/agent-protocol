@@ -27,6 +27,10 @@ McpClientImplement::~McpClientImplement()
 
 void McpClientImplement::CheckInitialized()
 {
+    if (initialRecoveryInProgress_.load()) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, "client is recovering.");
+        throw std::runtime_error("client is recovering.");
+    }
     if (!initialized_) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "client is not initialized.");
         throw std::runtime_error("client is not initialized.");
@@ -69,10 +73,14 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
 
     session_->SetDisconnectedCallback([this](const std::string& reason) { OnSessionDisconnected(reason); });
 
-    initialized_ = true;
     if (recovery_.store != nullptr) {
+        // Set before initialized_ and before the worker starts, so no request observes
+        // a half-recovered session.
+        initialRecoveryInProgress_.store(true);
+        initialized_ = true;
         return StartInitialRecovery();
     }
+    initialized_ = true;
     return session_->Initialize();
 }
 
@@ -188,17 +196,20 @@ void McpClientImplement::CloseGracefully()
             session_.reset();
         }
         initialized_ = false;
+        initialRecoveryInProgress_.store(false);
         MCP_LOG(MCP_LOG_LEVEL_INFO, "Client closed gracefully.");
     } catch (const std::exception& e) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("CloseGracefully failed: ") + e.what());
         transport_.reset();
         session_.reset();
         initialized_ = false;
+        initialRecoveryInProgress_.store(false);
     } catch (...) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "CloseGracefully failed: unknown exception");
         transport_.reset();
         session_.reset();
         initialized_ = false;
+        initialRecoveryInProgress_.store(false);
     }
 }
 
@@ -385,13 +396,18 @@ void McpClientImplement::RunInitialRecoveryOnWorker(
     } catch (...) {
         recoveryRunning_ = false;
         // Roll back so the caller can call Initialize() again once the server is reachable.
+        // Drop initialized_ first so a request cannot pass while the flag is already clear.
         initialized_ = false;
+        initialRecoveryInProgress_.store(false);
         promise->set_exception(std::current_exception());
         return;
     }
-    // Keep recoveryRunning_ set across the callback so a disconnect on the I/O thread
-    // takes the early-return path instead of joining this worker. The caller is woken
-    // last, so the result it reads after Initialize() is already there.
+    // The session is usable now. Clear the gate before the callback so the callback
+    // itself may call the client. recoveryRunning_ stays set across that callback so a
+    // disconnect on the I/O thread takes the early-return path instead of joining this
+    // worker. The caller is woken last, so the result it reads after Initialize() is
+    // already there.
+    initialRecoveryInProgress_.store(false);
     ReportRecovery(callback, result);
     recoveryRunning_ = false;
     promise->set_value(init);
@@ -401,7 +417,7 @@ void McpClientImplement::RunReconnectOnWorker(const SessionRecoveryCallback& cal
 {
     SessionRecoveryResult result;
     std::string lastError;
-    const uint32_t attempts = std::max<uint32_t>(1u, recovery_.maxReconnectAttempts);
+    const uint32_t attempts = recovery_.maxReconnectAttempts;
     for (uint32_t attempt = 1; attempt <= attempts; ++attempt) {
         if (!WaitForReconnectInterval(recovery_.reconnectInterval)) {
             break;

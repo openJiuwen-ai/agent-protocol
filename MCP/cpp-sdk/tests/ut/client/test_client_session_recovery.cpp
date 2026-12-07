@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -63,6 +64,7 @@ constexpr int FAILURES_ON_FIRST_RECONNECT_ATTEMPT = 2;
 constexpr size_t CALLBACKS_AFTER_RECONNECT = 2;
 constexpr int CONNECTS_AFTER_ONE_FAILED_RECONNECT = 3;
 constexpr uint32_t RECONNECT_ATTEMPTS_BEFORE_GIVING_UP = 3;
+constexpr uint32_t NO_RECONNECT_ATTEMPTS = 0;
 constexpr int FAILURES_EXCEEDING_RECONNECT_BUDGET = 100;
 constexpr uint32_t MANY_RECONNECT_ATTEMPTS = 1000;
 constexpr int FAILURES_WHILE_WAITING_TO_CLOSE = 100000;
@@ -72,6 +74,7 @@ constexpr int LIST_CALLS_UNTIL_REPEATED_CURSOR = 2;
 constexpr char REPEATED_PAGE_CURSOR[] = "same-page";
 constexpr auto POLL_SLICE = 5ms;
 constexpr auto GET_STREAM_ABSENT_GRACE = 200ms;
+constexpr auto GET_STATUS_OBSERVE = 1s;
 constexpr auto HTTP_CALL_TIMEOUT = 2s;
 constexpr auto SSE_FAILURE_READ_TIMEOUT = 1s;
 constexpr auto HELD_GET_TIMEOUT = 5s;
@@ -556,6 +559,43 @@ public:
     std::string lastKey;
     int loads{0};
     int saves{0};
+};
+
+// Load blocks until Release, so a test can call the client while the first recovery is in progress.
+class HoldLoadStore final : public SessionStore {
+public:
+    ~HoldLoadStore() override
+    {
+        Release();
+    }
+
+    std::vector<SessionState> Load(const std::string&) override
+    {
+        entered.store(true);
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait(lock, [this] { return released_.load(); });
+        return {};
+    }
+
+    void Save(const std::string&, const SessionState&) override
+    {
+    }
+
+    void Release()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            released_.store(true);
+        }
+        cv_.notify_all();
+    }
+
+    std::atomic<bool> entered{false};
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::atomic<bool> released_{false};
 };
 
 // Collects what the client reports through the recovery callback.
@@ -1133,6 +1173,27 @@ TEST_F(SessionRecoveryTest, DisconnectWithoutAutoReconnectDoesNothing)
     EXPECT_EQ(log.Results().size(), 1u);
 }
 
+TEST_F(SessionRecoveryTest, DisconnectWithZeroAttemptsReportsFailedWithoutRetry)
+{
+    RecoveryLog log;
+    auto recovery = MakeRecovery(store_);
+    recovery.maxReconnectAttempts = NO_RECONNECT_ATTEMPTS;
+    CreateClient(recovery, log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    const size_t before = transport_->SentMethods().size();
+    const int connects = transport_->connects.load();
+
+    transport_->Disconnect("connection reset");
+
+    ASSERT_EQ(log.WaitFor(CALLBACKS_AFTER_RECONNECT), true) << "giving up was not reported";
+    EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Failed);
+    EXPECT_EQ(transport_->SentMethods().size(), before);
+    EXPECT_EQ(transport_->connects.load(), connects);
+    std::this_thread::sleep_for(50ms);
+    EXPECT_EQ(transport_->SentMethods().size(), before);
+    EXPECT_EQ(transport_->connects.load(), connects);
+}
+
 // Closing while the reconnect loop waits between attempts must not block or crash.
 TEST_F(SessionRecoveryTest, CloseGracefullyStopsTheReconnectLoop)
 {
@@ -1629,9 +1690,10 @@ struct ParsedHttpRequest {
 // Speaks just enough Streamable HTTP for the SSE failure and stream-replace tests.
 class LocalMcpServer {
 public:
-    enum class GetBehavior { HOLD_UNTIL_DROPPED, STALL_AFTER_HEADERS };
+    enum class GetBehavior { HOLD_UNTIL_DROPPED, STALL_AFTER_HEADERS, REJECT };
 
-    explicit LocalMcpServer(GetBehavior behavior) : behavior_(behavior)
+    explicit LocalMcpServer(GetBehavior behavior, int rejectStatus = Http::HTTP_STATUS_NOT_FOUND)
+        : behavior_(behavior), rejectStatus_(rejectStatus)
     {
     }
 
@@ -1669,6 +1731,7 @@ private:
     void NoteMethod(const std::string& method);
 
     GetBehavior behavior_;
+    int rejectStatus_;
     std::atomic<bool> running_{false};
     std::atomic<int> dropEpoch_{0};
     std::atomic<int> totalGets_{0};
@@ -1986,6 +2049,11 @@ std::string SseHeaderBlock()
 void LocalMcpServer::HandleGet(int fd)
 {
     totalGets_.fetch_add(1);
+    if (behavior_ == GetBehavior::REJECT) {
+        SendAll(fd, HttpMessage(rejectStatus_, "Error", Http::CONTENT_TYPE_TEXT_PLAIN, "", CloseHeader()));
+        ::close(fd);
+        return;
+    }
     if (!SendAll(fd, SseHeaderBlock())) {
         ::close(fd);
         return;
@@ -2082,6 +2150,91 @@ TEST_F(SessionRecoveryTest, SetSessionIdDoesNotOpenAGetUntilAsked)
     ASSERT_TRUE(server.WaitForTotalGets(getStreamsAfterReplace));
     ASSERT_TRUE(server.WaitForActiveGets(1));
     transport.Terminate();
+}
+
+class GetStreamDisconnectProbe : public TransportCallback {
+public:
+    ~GetStreamDisconnectProbe() override = default;
+
+    void OnMessageReceived(const JSONRPCMessage&, RequestContext&) override
+    {
+    }
+
+    void OnDisconnected(const std::string&) override
+    {
+        disconnects.fetch_add(1);
+    }
+
+    std::atomic<int> disconnects{0};
+};
+
+void ExpectGetStatusReportsDisconnect(int status, bool reports)
+{
+    LocalMcpServer server(LocalMcpServer::GetBehavior::REJECT, status);
+    ASSERT_TRUE(server.Start());
+    StreamableHttpClientTransport transport(server.Endpoint(), {}, HTTP_CALL_TIMEOUT, HELD_GET_TIMEOUT);
+    auto callback = std::make_shared<GetStreamDisconnectProbe>();
+    transport.SetCallback(callback);
+    ASSERT_TRUE(transport.SetSessionId(HTTP_SESSION_ID, LATEST_PROTOCOL_VERSION));
+    transport.OpenServerMessageStream();
+    ASSERT_TRUE(server.WaitForTotalGets(1));
+    if (reports) {
+        ASSERT_TRUE(WaitUntil([&callback] { return callback->disconnects.load() >= 1; }));
+    } else {
+        std::this_thread::sleep_for(GET_STATUS_OBSERVE);
+        EXPECT_EQ(callback->disconnects.load(), 0);
+    }
+    transport.Terminate();
+}
+
+TEST_F(SessionRecoveryTest, GetStreamNotFoundReportsDisconnected)
+{
+    ExpectGetStatusReportsDisconnect(Http::HTTP_STATUS_NOT_FOUND, true);
+}
+
+TEST_F(SessionRecoveryTest, GetStreamMethodNotAllowedStaysConnected)
+{
+    ExpectGetStatusReportsDisconnect(Http::HTTP_STATUS_METHOD_NOT_ALLOWED, false);
+}
+
+TEST_F(SessionRecoveryTest, BusinessCallsAreRejectedUntilInitialRecoveryFinishes)
+{
+    auto store = std::make_shared<HoldLoadStore>();
+    struct ReleaseOnExit {
+        HoldLoadStore* store;
+        ~ReleaseOnExit()
+        {
+            store->Release();
+        }
+    } releaseOnExit{store.get()};
+
+    RecoveryLog log;
+    auto& client = CreateClient(MakeRecovery(store), log);
+    std::string callbackError;
+    client.SetSessionRecoveryCallback([&client, &callbackError](const SessionRecoveryResult&) {
+        try {
+            if (client.ListTools().get() == nullptr) {
+                callbackError = "null tools";
+            }
+        } catch (const std::exception& e) {
+            callbackError = e.what();
+        }
+    });
+
+    auto future = client.Initialize();
+    ASSERT_TRUE(WaitUntil([&store] { return store->entered.load(); }));
+    std::string message;
+    try {
+        client.ListTools();
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    EXPECT_EQ(message, "client is recovering.");
+
+    store->Release();
+    ASSERT_NO_THROW(future.get());
+    EXPECT_TRUE(callbackError.empty()) << callbackError;
+    EXPECT_NO_THROW(client.ListTools().get());
 }
 
 } // namespace

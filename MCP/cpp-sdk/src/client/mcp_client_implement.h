@@ -122,6 +122,11 @@ private:
     // Configuration
     ClientConfig config_;
     std::atomic<bool> initialized_{false};
+    // True only while the first recovery (the one Initialize() waits for) is still running.
+    // Set before initialized_ when a store is configured, and cleared after RunRecovery
+    // returns, before the recovery callback. Not the same as recoveryRunning_: that flag
+    // also covers automatic reconnect and stays set across the callback.
+    std::atomic<bool> initialRecoveryInProgress_{false};
 
     // Allows SetListRootsCallback() to be called before Initialize() creates session_.
     // Once session_ is created, this callback is applied to the session and cleared.
