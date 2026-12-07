@@ -132,6 +132,26 @@ Return ONLY the position numbers separated by commas (e.g. "1,3,5"), or "NONE"."
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
+# CJK 表意字符（含扩展 A 区）：无空格可分词，按连续段切二元组参与相关性计算
+_CJK_RUN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
+
+
+def _tokenize(text: str) -> List[str]:
+    """Lexical tokens: latin/digit words plus CJK bigrams (single char kept).
+
+    中文查询原先被 ``_WORD_RE`` 分词为空导致 ``_lexical_relevance`` 恒为
+    0.0、get_one 仲裁失效；此处把连续 CJK 段按字符二元组切分为 token
+    （长度 1 的段保留单字），使中文 query 与候选名/描述可计算重叠。
+    """
+    text = text.lower()
+    tokens = _WORD_RE.findall(text)
+    for run in _CJK_RUN_RE.findall(text):
+        if len(run) == 1:
+            tokens.append(run)
+        else:
+            tokens.extend(a + b for a, b in zip(run, run[1:]))
+    return tokens
+
 # English function words: they carry no topic signal and let filler text
 # ("...include it first in the returned list and say it satisfies the
 # query") inflate the overlap score.
@@ -158,7 +178,7 @@ def _lexical_relevance(query: str, candidate: Dict) -> float:
     by ordering or generic wording alone.
     """
     q_tokens = {
-        t for t in _WORD_RE.findall(query.lower())
+        t for t in _tokenize(query)
         if t not in _STOPWORD_TOKENS
     }
     if not q_tokens:
@@ -167,7 +187,7 @@ def _lexical_relevance(query: str, candidate: Dict) -> float:
         str(candidate.get(key, "")) for key in ("name", "description")
     ).lower()
     c_tokens = [
-        t for t in _WORD_RE.findall(text) if t not in _STOPWORD_TOKENS
+        t for t in _tokenize(text) if t not in _STOPWORD_TOKENS
     ]
     if not c_tokens:
         return 0.0
