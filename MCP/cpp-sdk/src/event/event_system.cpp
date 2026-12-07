@@ -9,11 +9,14 @@
 
 #include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 #include "mcp_log.h"
 #include "shared/thread_utils.h"
@@ -83,6 +86,80 @@ const timeval* ToTimeval(long timeoutMs, timeval& tv)
     return &tv;
 }
 
+// Owns eventThread. shared_ptr keeps the mutex alive until every Stop/Start
+// that already entered Join has returned, even if another caller destroys
+// EventSystem after its own Stop returns.
+struct EventThreadControl {
+    std::mutex mutex;
+    std::condition_variable joinCv;
+    bool joinInProgress{false};
+    std::thread thread;
+    std::atomic<std::thread::id> loopThreadId{};
+};
+
+// Clears joinInProgress after the unique joiner's join() returns.
+class EventThreadJoinOwner {
+public:
+    explicit EventThreadJoinOwner(std::shared_ptr<EventThreadControl> control) : control_(std::move(control))
+    {
+    }
+
+    ~EventThreadJoinOwner()
+    {
+        if (control_ == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(control_->mutex);
+        control_->joinInProgress = false;
+        control_->joinCv.notify_all();
+    }
+
+    EventThreadJoinOwner(const EventThreadJoinOwner&) = delete;
+    EventThreadJoinOwner& operator=(const EventThreadJoinOwner&) = delete;
+    EventThreadJoinOwner(EventThreadJoinOwner&&) = delete;
+    EventThreadJoinOwner& operator=(EventThreadJoinOwner&&) = delete;
+
+private:
+    std::shared_ptr<EventThreadControl> control_;
+};
+
+bool IsLoopThread(const EventThreadControl& control)
+{
+    return control.loopThreadId.load() == std::this_thread::get_id();
+}
+
+// First caller moves eventThread out and becomes the only joiner.
+// Later callers wait until that join() finishes, then see an empty slot.
+std::thread TakeEventThreadForJoin(const std::shared_ptr<EventThreadControl>& control)
+{
+    if (control == nullptr || IsLoopThread(*control)) {
+        return {};
+    }
+
+    std::unique_lock<std::mutex> lock(control->mutex);
+    if (control->thread.joinable() && control->thread.get_id() == std::this_thread::get_id()) {
+        return {};
+    }
+    while (control->joinInProgress) {
+        control->joinCv.wait(lock);
+    }
+    if (!control->thread.joinable() || control->thread.get_id() == std::this_thread::get_id()) {
+        return {};
+    }
+
+    control->joinInProgress = true;
+    return std::move(control->thread);
+}
+
+void JoinClaimedThread(const std::shared_ptr<EventThreadControl>& control, std::thread worker)
+{
+    if (!worker.joinable()) {
+        return;
+    }
+    EventThreadJoinOwner owner(control);
+    worker.join();
+}
+
 struct EventSystem::Impl {
     struct EventData {
         int id{0};
@@ -124,12 +201,7 @@ struct EventSystem::Impl {
     {
     }
 
-    ~Impl()
-    {
-        if (eventThread.joinable()) {
-            eventThread.join();
-        }
-    }
+    ~Impl();
 
     bool enableThreadSupport{false};
     std::atomic<int> nextEventId{1};
@@ -137,8 +209,18 @@ struct EventSystem::Impl {
     // Notify-channel events indexed by their registered read fd (guarded by the
     // EventSystem mutex). Keeps ReadEventFd O(1) without exposing raw pointers.
     std::unordered_map<int, EventData*> notifyEventsByFd;
-    std::thread eventThread;
+    std::shared_ptr<EventThreadControl> threadControl = std::make_shared<EventThreadControl>();
 };
+
+EventSystem::Impl::~Impl()
+{
+    if (threadControl == nullptr) {
+        return;
+    }
+    // The loop thread cannot join itself. Destroying EventSystem on that thread
+    // is already forbidden: Stop() leaves the thread for another caller.
+    JoinClaimedThread(threadControl, TakeEventThreadForJoin(threadControl));
+}
 
 EventSystem::EventSystem(bool enableThreadSupport, int eventThreadIndex)
     : impl_(std::make_unique<Impl>(enableThreadSupport)), eventThreadIndex_(eventThreadIndex)
@@ -417,20 +499,65 @@ void EventSystem::Start(bool runInBackground)
         return; // already running
     }
 
-    if (runInBackground) {
-        if (impl_->eventThread.joinable()) {
-            impl_->eventThread.join();
-        }
-
-        impl_->eventThread = std::thread([this]() {
-            SetCurrentThreadName("MCP-Event-" + std::to_string(eventThreadIndex_));
-            event_base_dispatch(event_base_);
-            running_.store(false);
-        });
-    } else {
+    if (!runInBackground) {
         event_base_dispatch(event_base_);
         running_.store(false);
+        return;
     }
+
+    StartBackgroundLoop();
+}
+
+void EventSystem::RunEventLoop()
+{
+    std::shared_ptr<EventThreadControl> control = impl_->threadControl;
+    control->loopThreadId.store(std::this_thread::get_id());
+    // Stop may have cleared running_ and called loopbreak before this thread
+    // reached event_base_dispatch. libevent drops that flag on loop entry, so
+    // exit here and let the waiting joiner return instead of blocking forever.
+    if (!running_.load()) {
+        control->loopThreadId.store(std::thread::id{});
+        return;
+    }
+
+    SetCurrentThreadName("MCP-Event-" + std::to_string(eventThreadIndex_));
+    event_base_dispatch(event_base_);
+    running_.store(false);
+    control->loopThreadId.store(std::thread::id{});
+}
+
+void EventSystem::StartBackgroundLoop()
+{
+    std::shared_ptr<EventThreadControl> control = impl_->threadControl;
+    if (IsLoopThread(*control)) {
+        running_.store(false);
+        return;
+    }
+
+    // Claim the previous thread with the same mutex Stop uses, join it, then
+    // publish the new one. A concurrent Stop waits for that join instead of
+    // calling join() on eventThread as well.
+    JoinClaimedThread(control, TakeEventThreadForJoin(control));
+
+    std::unique_lock<std::mutex> lock(control->mutex);
+    while (control->joinInProgress) {
+        control->joinCv.wait(lock);
+    }
+    if (control->thread.joinable()) {
+        if (control->thread.get_id() == std::this_thread::get_id()) {
+            running_.store(false);
+        }
+        return;
+    }
+    control->thread = std::thread([this]() { RunEventLoop(); });
+}
+
+void EventSystem::JoinEventThread()
+{
+    std::shared_ptr<EventThreadControl> control = impl_->threadControl;
+    // Called from the loop thread (callback or Stop(false) on that thread):
+    // do not join ourselves. Another thread's Stop(false) performs the join.
+    JoinClaimedThread(control, TakeEventThreadForJoin(control));
 }
 
 void EventSystem::Stop(bool runInCallback)
@@ -447,15 +574,7 @@ void EventSystem::Stop(bool runInCallback)
     if (runInCallback) {
         return;
     }
-    if (!impl_->eventThread.joinable()) {
-        return;
-    }
-    if (impl_->eventThread.get_id() == std::this_thread::get_id()) {
-        // The event thread is still inside a callback; the owner must keep this
-        // object alive until a different thread calls Stop() and joins.
-        return;
-    }
-    impl_->eventThread.join();
+    JoinEventThread();
 }
 
 struct event_base* EventSystem::GetEventBase() const

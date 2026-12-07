@@ -151,6 +151,8 @@ public:
 
     /**
      * @brief Stop the event loop.
+     * @param runInCallback When true, break the loop and return without joining
+     *        eventThread. Concurrent Stop(false) callers share a single joiner.
      */
     void Stop(bool runInCallback = false);
 
@@ -163,6 +165,9 @@ public:
 private:
     int ToEventFd(int eventId);
     bool RemoveEventInternal(int eventId, bool closeFd);
+    void RunEventLoop();
+    void StartBackgroundLoop();
+    void JoinEventThread();
 
     struct Impl;
     std::unique_ptr<Impl> impl_;
