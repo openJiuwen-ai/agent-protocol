@@ -181,7 +181,7 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 - `_dispatch_checked()` 把路径转发到 `A4PServer`；
 - 非 POST 返回 405，未知路径返回 404；
 - 服务端按单个 `Content-Length` 读取请求体，超过 1 MiB 时返回 413。服务端在读取请求体前拒绝重复的 `Content-Length`、重复的 `Authorization` 和任何 `Transfer-Encoding`，返回 400 并关闭连接。
-- 三个凭据注册入口在访问存储或 WebAuthn challenge 前，调用部署层提供的异步 `authenticate_registration(authorization)`。回调收到 `Authorization` 的完整值，验证后返回业务 `userId`，无有效身份时返回 `None`。未配置或未通过认证返回 401，身份与请求不一致返回 403。
+- 三个凭据注册入口在访问存储或 WebAuthn challenge 前，调用部署层提供的异步 `authenticate_registration(authorization)`。回调收到 `Authorization` 的完整值，验证后返回业务 `userId`，无有效身份时返回 `None`。未配置或未通过认证返回 401，身份与请求不一致返回 403。读完请求后，认证回调获得独立的等待预算，复用 `read_timeout_seconds`（默认 10 秒，可由 `A4P_HTTP_READ_TIMEOUT_S` 配置）。超时取消回调并返回 503，回调应及时响应取消并释放外部请求资源。
 - endpoint 抛出的普通 `ValueError` 返回 400；稳定协议冲突返回 409；未处理异常返回 500；
 - 默认监听 `A4P_SERVER_HOST=127.0.0.1`、`A4P_SERVER_PORT=8961`。
 

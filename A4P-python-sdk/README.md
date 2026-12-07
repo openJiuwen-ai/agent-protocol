@@ -82,7 +82,9 @@ Ed25519 私钥，依次完成凭据注册、operation mandate 准备、用户签
 进程执行完毕后会停止临时 HTTP Server。示例使用内存凭据存储且只生成临时私钥；
 生产私钥应由调用方自己的密钥系统管理，SDK 不负责持久化或解锁。
 
-集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调或认证失败时，三个凭据注册入口均返回 401。业务 `userId` 与请求不一致时返回 403。调用端用 `A4PClient(registration_authorization=...)` 提供注册请求的完整请求头值，例如 `Bearer <token>`。已有服务可通过该回调接入现有身份系统。
+集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调、缺少凭证或回调未返回有效身份时，三个凭据注册入口均返回 401。业务 `userId` 与请求不一致时返回 403。调用端用 `A4PClient(registration_authorization=...)` 提供注册请求的完整请求头值，例如 `Bearer <token>`。已有服务可通过该回调接入现有身份系统。
+
+认证回调超时返回 503。等待时间从读完请求后开始，使用 `read_timeout_seconds` 的值，默认为 10 秒。回调应在取消时及时释放与身份服务的连接。
 
 ### 笔记 MCP 服务器示例（基于 WebAuthn 的签名）
 

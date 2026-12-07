@@ -320,7 +320,21 @@ class A4PHTTPServer:
         user_id = None
         if self._authenticate_registration is not None and authorization:
             try:
-                user_id = await self._authenticate_registration(authorization)
+                authentication = asyncio.ensure_future(
+                    self._authenticate_registration(authorization)
+                )
+                authentication.add_done_callback(self._finish_authentication)
+                try:
+                    # Bound the connection's wait even if the callback delays
+                    # cancellation while cleaning up an external request.
+                    user_id = await asyncio.wait_for(
+                        asyncio.shield(authentication), timeout=self.read_timeout_seconds
+                    )
+                finally:
+                    if not authentication.done():
+                        authentication.cancel()
+            except (asyncio.TimeoutError, TimeoutError):
+                return 503, {"error": "registration_authentication_timeout"}
             except Exception:
                 # An authenticator error may contain credentials from the request.
                 raise RuntimeError("Registration authenticator failed") from None
@@ -335,6 +349,13 @@ class A4PHTTPServer:
 
         # The credential store can block on a cross-process lock.
         return 200, await asyncio.to_thread(handler, payload)
+
+    @staticmethod
+    def _finish_authentication(authentication: asyncio.Future[str | None]) -> None:
+        if not authentication.cancelled():
+            # Retrieve exceptions even if the request timed out before the
+            # callback finished. Its exception may contain credentials.
+            authentication.exception()
 
     async def _dispatch_checked(
         self, path: str, payload: dict[str, Any], authorization: str
@@ -375,6 +396,7 @@ class A4PHTTPServer:
             409: "Conflict",
             413: "Payload Too Large",
             500: "Internal Server Error",
+            503: "Service Unavailable",
         }.get(status, "OK")
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         challenge = "WWW-Authenticate: Bearer\r\n" if status == 401 else ""

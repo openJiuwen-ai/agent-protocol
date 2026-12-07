@@ -394,6 +394,76 @@ def test_http_ed25519_registration_requires_authenticated_user(
     asyncio.run(run())
 
 
+def test_registration_authentication_timeout_closes_connection() -> None:
+    async def run() -> None:
+        cancelled = asyncio.Event()
+        release_authenticator = asyncio.Event()
+        finished = asyncio.Event()
+
+        async def authenticate_registration(authorization: str) -> str | None:
+            if authorization == "Bearer slow-test":
+                try:
+                    await asyncio.Future()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    await release_authenticator.wait()
+                    finished.set()
+            return "user-1"
+
+        store = InMemoryCredentialStore()
+        server = A4PHTTPServer(
+            A4PServer(user_signature_method=RegisteredEd25519Method(store)),
+            host="127.0.0.1",
+            port=0,
+            read_timeout_seconds=0.1,
+            authenticate_registration=authenticate_registration,
+        )
+        body = json.dumps({
+            "userId": "user-1",
+            "publicKey": ed25519_public_jwk(Ed25519PrivateKey.generate()),
+        }).encode("utf-8")
+
+        async def register(authorization: str) -> bytes:
+            reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+            try:
+                writer.write(
+                    b"POST /a4p/v1/user-credentials/ed25519/register HTTP/1.1\r\n"
+                    b"Host: localhost\r\n"
+                    + f"Authorization: {authorization}\r\n".encode("ascii")
+                    + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+                    + body
+                )
+                await writer.drain()
+                return await asyncio.wait_for(reader.read(), timeout=2)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        await server.start()
+        try:
+            response = await register("Bearer slow-test")
+            headers, payload = response.split(b"\r\n\r\n", 1)
+            assert headers.startswith(b"HTTP/1.1 503 Service Unavailable")
+            assert json.loads(payload)["error"] == "registration_authentication_timeout"
+            await asyncio.wait_for(cancelled.wait(), timeout=1)
+            assert not finished.is_set()
+
+            release_authenticator.set()
+            await asyncio.wait_for(finished.wait(), timeout=1)
+            assert store.list_for_user("user-1") == []
+
+            response = await register("Bearer fresh-test")
+            headers, payload = response.split(b"\r\n\r\n", 1)
+            assert headers.startswith(b"HTTP/1.1 200 OK")
+            assert json.loads(payload)["created"] is True
+            assert len(store.list_for_user("user-1")) == 1
+        finally:
+            release_authenticator.set()
+            await server.stop()
+
+    asyncio.run(run())
+
+
 def test_http_500_keeps_unexpected_exception_details_in_server_logs(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
