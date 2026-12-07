@@ -95,6 +95,13 @@ private:
     // Body of the worker thread: the initial recovery, or reconnect attempts when `reconnect`.
     void RecoveryWorker(bool reconnect, std::shared_ptr<std::promise<std::shared_ptr<InitializeResult>>> promise);
 
+    // First-session recovery on the worker: RunRecovery, report, and complete `promise`.
+    void RunInitialRecoveryOnWorker(const SessionRecoveryCallback& callback,
+        const std::shared_ptr<std::promise<std::shared_ptr<InitializeResult>>>& promise);
+
+    // Reconnect loop on the worker: Connect + RunRecovery until success or attempts are exhausted.
+    void RunReconnectOnWorker(const SessionRecoveryCallback& callback);
+
     // Runs one recovery. Throws when the server cannot be reached or the run is cancelled.
     std::shared_ptr<InitializeResult> RunRecovery(SessionRecoveryResult& result);
 

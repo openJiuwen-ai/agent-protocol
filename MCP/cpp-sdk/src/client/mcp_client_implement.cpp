@@ -368,26 +368,37 @@ void McpClientImplement::RecoveryWorker(
     }
 
     if (!reconnect) {
-        std::shared_ptr<InitializeResult> init;
-        SessionRecoveryResult result;
-        try {
-            init = RunRecovery(result);
-        } catch (...) {
-            recoveryRunning_ = false;
-            // Roll back so the caller can call Initialize() again once the server is reachable.
-            initialized_ = false;
-            promise->set_exception(std::current_exception());
-            return;
-        }
-        // Keep recoveryRunning_ set across the callback so a disconnect on the I/O thread
-        // takes the early-return path instead of joining this worker. The caller is woken
-        // last, so the result it reads after Initialize() is already there.
-        ReportRecovery(callback, result);
-        recoveryRunning_ = false;
-        promise->set_value(init);
+        RunInitialRecoveryOnWorker(callback, promise);
         return;
     }
+    RunReconnectOnWorker(callback);
+}
 
+void McpClientImplement::RunInitialRecoveryOnWorker(
+    const SessionRecoveryCallback& callback,
+    const std::shared_ptr<std::promise<std::shared_ptr<InitializeResult>>>& promise)
+{
+    std::shared_ptr<InitializeResult> init;
+    SessionRecoveryResult result;
+    try {
+        init = RunRecovery(result);
+    } catch (...) {
+        recoveryRunning_ = false;
+        // Roll back so the caller can call Initialize() again once the server is reachable.
+        initialized_ = false;
+        promise->set_exception(std::current_exception());
+        return;
+    }
+    // Keep recoveryRunning_ set across the callback so a disconnect on the I/O thread
+    // takes the early-return path instead of joining this worker. The caller is woken
+    // last, so the result it reads after Initialize() is already there.
+    ReportRecovery(callback, result);
+    recoveryRunning_ = false;
+    promise->set_value(init);
+}
+
+void McpClientImplement::RunReconnectOnWorker(const SessionRecoveryCallback& callback)
+{
     SessionRecoveryResult result;
     std::string lastError;
     const uint32_t attempts = std::max<uint32_t>(1u, recovery_.maxReconnectAttempts);
