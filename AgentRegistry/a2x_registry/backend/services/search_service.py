@@ -199,6 +199,12 @@ class SearchService:
         Lite-safe: when ``[vector]`` is not installed, returns immediately —
         there's nothing cached and no chroma collection to clear, so SDK
         ``delete_dataset`` stays silent (no ImportError log noise).
+
+        A2X instances are keyed ``f"{dataset}_{mode}"``; dataset names may
+        contain underscores and may be a prefix of another dataset name
+        (``beta`` vs ``beta_extra``), so drop this dataset's exact
+        ``{dataset}_{mode}`` keys instead of every key sharing the string
+        prefix ``{dataset}_``.
         """
         if not feature_flags.has("vector"):
             return
@@ -213,11 +219,11 @@ class SearchService:
             logger.warning("Failed to clear ChromaDB for %s: %s", dataset, e)
 
         # Drop cached search instances (vector / a2x variants / traditional)
+        from a2x_registry.a2x.search.a2x_search import VALID_MODES
         with self._lock:
             self._vector_instances.pop(dataset, None)
-            for key in list(self._a2x_instances):
-                if key.startswith(f"{dataset}_"):
-                    self._a2x_instances.pop(key, None)
+            for mode in VALID_MODES:
+                self._a2x_instances.pop(f"{dataset}_{mode}", None)
             self._traditional_instances.pop(dataset, None)
 
     # ── Vector sync ──────────────────────────────────────────────────────────
