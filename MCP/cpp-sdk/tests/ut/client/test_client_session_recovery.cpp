@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1608,7 +1609,7 @@ struct ParsedHttpRequest {
 // Speaks just enough Streamable HTTP for the SSE failure and stream-replace tests.
 class LocalMcpServer {
 public:
-    enum class GetBehavior { HoldUntilDropped, StallAfterHeaders };
+    enum class GetBehavior { HOLD_UNTIL_DROPPED, STALL_AFTER_HEADERS };
 
     explicit LocalMcpServer(GetBehavior behavior) : behavior_(behavior)
     {
@@ -1727,18 +1728,21 @@ bool LocalMcpServer::Start()
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
-    if (::bind(listenFd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+    sockaddr sockAddr{};
+    std::memcpy(&sockAddr, &addr, sizeof(addr));
+    if (::bind(listenFd_, &sockAddr, sizeof(addr)) != 0 ||
         ::listen(listenFd_, SOMAXCONN) != 0) {
         ::close(listenFd_);
         listenFd_ = -1;
         return false;
     }
-    socklen_t len = sizeof(addr);
-    if (::getsockname(listenFd_, reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+    socklen_t len = sizeof(sockAddr);
+    if (::getsockname(listenFd_, &sockAddr, &len) != 0) {
         ::close(listenFd_);
         listenFd_ = -1;
         return false;
     }
+    std::memcpy(&addr, &sockAddr, sizeof(addr));
     port_ = ntohs(addr.sin_port);
     running_.store(true);
     acceptThread_ = std::thread([this] { AcceptLoop(); });
@@ -1810,8 +1814,8 @@ void LocalMcpServer::Serve(int fd)
 
 bool ReadHeaders(int fd, std::string& data)
 {
-    constexpr std::size_t HTTP_RECV_BYTES = 1024;
-    char buf[HTTP_RECV_BYTES];
+    constexpr std::size_t httpRecvBytes = 1024;
+    char buf[httpRecvBytes];
     while (data.find("\r\n\r\n") == std::string::npos) {
         const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
         if (n <= 0) {
@@ -1866,8 +1870,8 @@ bool ReadBody(int fd, std::string& body, std::size_t length)
         body.resize(length);
         return true;
     }
-    constexpr std::size_t HTTP_RECV_BYTES = 1024;
-    char buf[HTTP_RECV_BYTES];
+    constexpr std::size_t httpRecvBytes = 1024;
+    char buf[httpRecvBytes];
     while (body.size() < length) {
         const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
         if (n <= 0) {
@@ -1966,7 +1970,7 @@ void LocalMcpServer::HandleGet(int fd)
         ::close(fd);
         return;
     }
-    HoldSocket(fd, behavior_ == GetBehavior::HoldUntilDropped);
+    HoldSocket(fd, behavior_ == GetBehavior::HOLD_UNTIL_DROPPED);
 }
 
 void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
@@ -1974,7 +1978,7 @@ void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
     const int epoch = dropEpoch_.load();
     Track(fd);
     activeGets_.fetch_add(1);
-    constexpr std::size_t HTTP_RECV_BYTES = 64;
+    constexpr std::size_t httpRecvBytes = 64;
     while (running_.load() && !(watchDrop && dropEpoch_.load() != epoch)) {
         pollfd pfd{};
         pfd.fd = fd;
@@ -1982,7 +1986,7 @@ void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
         if (::poll(&pfd, 1, HOLD_POLL_MS) <= 0) {
             continue;
         }
-        char buf[HTTP_RECV_BYTES];
+        char buf[httpRecvBytes];
         if (::recv(fd, buf, sizeof(buf), 0) <= 0) {
             break;
         }
@@ -1998,7 +2002,7 @@ void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
 }
 
 std::shared_ptr<McpClient> StartRecoveringHttpClient(LocalMcpServer& server, const std::shared_ptr<SessionStore>& store,
-                                                    RecoveryLog& log, std::chrono::milliseconds sseTimeout)
+                                                     RecoveryLog& log, std::chrono::milliseconds sseTimeout)
 {
     StreamableHttpClientConfig http;
     http.endpoint = server.Endpoint();
@@ -2012,7 +2016,7 @@ std::shared_ptr<McpClient> StartRecoveringHttpClient(LocalMcpServer& server, con
 
 TEST_F(SessionRecoveryTest, SseReadTimeoutStartsRecovery)
 {
-    LocalMcpServer server(LocalMcpServer::GetBehavior::StallAfterHeaders);
+    LocalMcpServer server(LocalMcpServer::GetBehavior::STALL_AFTER_HEADERS);
     ASSERT_TRUE(server.Start());
     RecoveryLog log;
     auto client = StartRecoveringHttpClient(server, store_, log, SSE_FAILURE_READ_TIMEOUT);
@@ -2028,7 +2032,7 @@ TEST_F(SessionRecoveryTest, SseReadTimeoutStartsRecovery)
 
 TEST_F(SessionRecoveryTest, SseStreamResetStartsRecovery)
 {
-    LocalMcpServer server(LocalMcpServer::GetBehavior::HoldUntilDropped);
+    LocalMcpServer server(LocalMcpServer::GetBehavior::HOLD_UNTIL_DROPPED);
     ASSERT_TRUE(server.Start());
     RecoveryLog log;
     auto client = StartRecoveringHttpClient(server, store_, log, HELD_GET_TIMEOUT);
@@ -2044,8 +2048,8 @@ TEST_F(SessionRecoveryTest, SseStreamResetStartsRecovery)
 
 TEST_F(SessionRecoveryTest, SetSessionIdDoesNotOpenAGetUntilAsked)
 {
-    constexpr int GET_STREAMS_AFTER_REPLACE = 2;
-    LocalMcpServer server(LocalMcpServer::GetBehavior::HoldUntilDropped);
+    constexpr int getStreamsAfterReplace = 2;
+    LocalMcpServer server(LocalMcpServer::GetBehavior::HOLD_UNTIL_DROPPED);
     ASSERT_TRUE(server.Start());
     StreamableHttpClientTransport transport(server.Endpoint(), {}, HTTP_CALL_TIMEOUT, HELD_GET_TIMEOUT);
     EXPECT_TRUE(transport.SetSessionId("candidate-a", LATEST_PROTOCOL_VERSION));
@@ -2055,7 +2059,7 @@ TEST_F(SessionRecoveryTest, SetSessionIdDoesNotOpenAGetUntilAsked)
     transport.OpenServerMessageStream();
     ASSERT_TRUE(server.WaitForTotalGets(1));
     transport.OpenServerMessageStream();
-    ASSERT_TRUE(server.WaitForTotalGets(GET_STREAMS_AFTER_REPLACE));
+    ASSERT_TRUE(server.WaitForTotalGets(getStreamsAfterReplace));
     ASSERT_TRUE(server.WaitForActiveGets(1));
     transport.Terminate();
 }
