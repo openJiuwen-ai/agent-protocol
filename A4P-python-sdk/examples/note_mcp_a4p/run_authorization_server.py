@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import secrets
+import sys
 from pathlib import Path
 
 from a4p import A4PServer, JsonFileCredentialStore
@@ -25,6 +26,13 @@ async def main() -> None:
     )
     args = parser.parse_args()
     registration_token = os.getenv("A4P_DEMO_REGISTRATION_TOKEN")
+    if not registration_token:
+        print(
+            "[A4P Server] WARNING: A4P_DEMO_REGISTRATION_TOKEN is unset or empty. "
+            "Credential registration is disabled. Set it before starting the server "
+            "to register a browser credential.",
+            file=sys.stderr,
+        )
 
     async def authenticate_registration(authorization: str) -> str | None:
         if registration_token and secrets.compare_digest(
