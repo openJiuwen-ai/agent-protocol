@@ -207,6 +207,56 @@ def test_list_include_unhealthy_filter(instance_svc: InstanceService):
     assert {r["status"] for r in rows} == {"运行", "异常"}
 
 
+# ── list_instances 分页 + size 上限（计数前置早拒）─────────────
+
+def _seed_n(svc, n):
+    for i in range(n):
+        svc.register_instance(make_entry(user=f"u{i}", framework="langchain"))
+
+
+def test_list_pagination(instance_svc: InstanceService):
+    _seed_n(instance_svc, 3)
+    rows, total = instance_svc.list_instances(size=2, page=1)
+    assert total == 3
+    assert len(rows) == 2
+
+
+def test_list_size_over_limit_rejected(table_svc):
+    svc = InstanceService(table_svc, max_page_size=3)
+    _seed_n(svc, 4)
+    with pytest.raises(InstanceValidationError):
+        svc.list_instances(size=4)
+
+
+def test_list_all_over_limit_rejected(table_svc):
+    svc = InstanceService(table_svc, max_page_size=3)
+    _seed_n(svc, 4)
+    with pytest.raises(InstanceValidationError):
+        svc.list_instances(size=-1)
+
+
+def test_list_all_within_limit_ok(table_svc):
+    svc = InstanceService(table_svc, max_page_size=3)
+    _seed_n(svc, 3)
+    rows, total = svc.list_instances(size=-1)
+    assert total == 3
+    assert len(rows) == 3
+
+
+def test_list_limit_counts_only_running(table_svc):
+    """include_unhealthy=False 只数运行行：停止行不计入上限。"""
+    svc = InstanceService(table_svc, max_page_size=2)
+    _seed_n(svc, 2)
+    sid = make_entry(user="u0", framework="langchain")["service_id"]
+    svc.update_instance(sid, {"status": "停止"})
+    # 默认只数运行（1 行）→ 放行
+    rows, total = svc.list_instances(size=-1)
+    assert total == 1
+    # include_unhealthy=True 数全部（2 行）→ 等于上限放行
+    rows, total = svc.list_instances(size=-1, include_unhealthy=True)
+    assert total == 2
+
+
 # ── instance_id（元戎实例 ID，可选、不作为主键）────────────────
 
 def test_register_with_instance_id(instance_svc: InstanceService):
