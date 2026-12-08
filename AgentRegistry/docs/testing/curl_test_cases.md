@@ -104,7 +104,7 @@ curl -X POST http://127.0.0.1:8000/api/images \
 
 > **name / version 校验（宽松）**：两者仍按不透明字符串透传，但会被用作 URL path 段（`DELETE /api/images/{name}/{version}`、`/launch-spec` 等）。为保证创建出来的记录后续一定能被寻址/删除，创建时只做最小校验：单项长度 ≤ 1024 字符；不得含 `/` 或控制字符（`\x00-\x1f`、`\x7f`）；不得为 `.` 或 `..`（HTTP 客户端会归一化）；`name` 额外不得含 `|`——它是 `image_sid` 中 name/version 的分隔符，出现在 name 里会让 `("a|b","c")` 与 `("a","b|c")` 撞同一主键（`version` 里的 `|` 不受限）；`name` + `version` 按最坏情况百分号编码后需能放进常见 8 KB 请求行（约 7 KB 预算，避免长中文名组合把 DELETE URL 撑爆）。其余字符（`:`、中文、空格等）原样接受，不做语义校验。约束为代码内常量，不提供对外配置。
 
-**错误**：`runtime_spec` 缺失 -> `422`（pydantic 校验错误）；`version` 与过渡期 `framework_version` 均缺失 -> `400`；`name` / `version` / `framework_version` 超过 1024 字符、含 `/` 或控制字符、取值为 `.` / `..`，`name` 含 `|`，或 `name` + `version` 编码后超出路径预算 -> `422`。
+**错误**：`runtime_spec` 缺失 -> `422`（pydantic 校验错误）；`version` 与过渡期 `framework_version` 均缺失 -> `400`；`uploaded_by` 为内置行保留身份 `system` -> `400`（防止覆写内置行或伪造不可删除的 system 行）；`name` / `version` / `framework_version` 超过 1024 字符、含 `/` 或控制字符、取值为 `.` / `..`，`name` 含 `|`，或 `name` + `version` 编码后超出路径预算 -> `422`。
 
 **数据库验证**：
 ```bash
@@ -280,6 +280,7 @@ sqlite3 "$A2X_REGISTRY_DB" \
 
 **接口**：`PATCH /api/images/{name}/{version}`
 **场景**：镜像登记后只改部分可变字段（如 `description`），无需整条重注册覆盖。
+**保护**：`uploaded_by="system"` 的内置行不可改写，返回 `400`（内置载体由启动预置维护）。
 
 ```bash
 # 改纯文本字段 + 接入方式数组（未给字段保留旧值）
@@ -355,7 +356,7 @@ curl -X DELETE http://127.0.0.1:8000/api/images/opencode/v0.2.0
 ```
 
 **效果**：先校验无在用实例（**主键关联优先**：实例行带 `image_name` 时按 `image_name + version` 匹配；无 `image_name` 的存量行退回 `framework + framework_version` 匹配，方向保守）-> 删镜像仓文件 -> 删条目（删的是默认版本则把最新版补为默认）。
-**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`。
+**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`；`uploaded_by="system"` 的内置行 -> `400`（内置载体不可删除）。
 
 **数据库验证**：
 ```bash

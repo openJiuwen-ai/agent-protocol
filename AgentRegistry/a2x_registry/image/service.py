@@ -7,6 +7,9 @@ Responsibilities:
   name has no default yet. New §6 fields (``description`` /
   ``package_path`` / ``image_archive_path`` / ``access_mode``) live inside
   ``data``.
+- ``ensure_system_image``: create or refresh the single system-owned
+  (``uploaded_by="system"``) row for a name; replaces it when its version
+  or spec changes, so a built-in image never keeps stale metadata.
 - ``query``: return **flat** rows (one row per name version) with optional
   ``name`` / ``framework`` / ``uploaded_by`` filters and SQL-side pagination
   (``LIMIT/OFFSET``). Returns ``(rows, total)`` tuple.
@@ -18,6 +21,12 @@ Responsibilities:
 - ``set_default`` / ``get_default_version``: default-version management
   (one default per name).
 - ``resolve_launch_spec``: assemble flat launch spec for the gateway.
+
+System-owned rows (``uploaded_by="system"``) are authoritative built-ins: the
+public write paths (``register_image`` / ``deregister`` / ``update_image``)
+refuse to overwrite, delete, or patch them, so a management-plane call can
+never break the seeded carrier. Refreshing a system row is reserved for
+``ensure_system_image`` (which writes with ``uploaded_by="system"``).
 
 In-use check: instance rows still carry ``framework`` / ``framework_version``
 (instance contract unchanged this batch), so an image is "in use" when an
@@ -55,6 +64,9 @@ logger = logging.getLogger(__name__)
 
 IMAGE_REGISTRY = "images"
 INSTANCE_REGISTRY = "instances"
+
+# Owner of pre-seeded / built-in rows (see the image table schema comment).
+SYSTEM_UPLOADED_BY = "system"
 
 # Web access-mode port allocation window: a ``web_svc_port`` entry's ``port``
 # must be an integer within [WEB_PORT_MIN, WEB_PORT_MAX]. Plain constants for
@@ -119,13 +131,15 @@ class ImageService:
         workspace: Optional[str] = None,
         mounts: Optional[List[Dict[str, Any]]] = None,
         image_module_version: Optional[str] = None,
+        created_at: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Insert one row (name+version, idempotent upsert).
 
         ``runtime_spec`` is stored as opaque JSON passthrough. ``data``
         JSON = ``{runtime_spec, access_mode, env_vars, workspace, mounts,
         description, package_path, image_archive_path,
-        image_module_version, created_at}``.
+        image_module_version, created_at}``. ``created_at`` overrides the
+        generated / preserved timestamp (system rows pass an empty value).
         """
         if not name or not version:
             raise ImageValidationError("name and version must not be empty")
@@ -142,15 +156,31 @@ class ImageService:
             {"name": name, "version": version},
         )
         if existing:
+            # System-owned rows are authoritative built-ins: only the seeding
+            # path (writer == system) may refresh them.
+            if (
+                existing[0].get("uploaded_by") == SYSTEM_UPLOADED_BY
+                and uploaded_by != SYSTEM_UPLOADED_BY
+            ):
+                raise ImageValidationError(
+                    f"image {name}@{version} is system-owned (built-in) "
+                    "and cannot be overwritten"
+                )
             is_default = bool(existing[0].get("is_default"))
             status = "updated"
-            created_at = (existing[0].get("data") or {}).get(
-                "created_at", now_iso()
+            created_at_value = (
+                created_at
+                if created_at is not None
+                else (existing[0].get("data") or {}).get(
+                    "created_at", now_iso()
+                )
             )
         else:
             is_default = not self._has_default(name)
             status = "registered"
-            created_at = now_iso()
+            created_at_value = (
+                created_at if created_at is not None else now_iso()
+            )
 
         vk = version_key(version)
 
@@ -164,7 +194,7 @@ class ImageService:
             "package_path": package_path,
             "image_archive_path": image_archive_path,
             "image_module_version": image_module_version,
-            "created_at": created_at,
+            "created_at": created_at_value,
         }
 
         entry = {
@@ -188,6 +218,153 @@ class ImageService:
             "version": version,
             "status": status,
         }
+
+    # ------------------------------------------------------------------
+    # ensure_system_image (built-in / pre-seeded rows)
+    # ------------------------------------------------------------------
+
+    def ensure_system_image(
+        self,
+        *,
+        name: str,
+        version: str,
+        framework: str,
+        runtime_spec: Dict[str, Any],
+        description: Optional[str] = None,
+        access_mode: Optional[List[Dict[str, Any]]] = None,
+        env_vars: Optional[Dict[str, str]] = None,
+        workspace: Optional[str] = None,
+        mounts: Optional[List[Dict[str, Any]]] = None,
+        image_module_version: Optional[str] = None,
+    ) -> str:
+        """Create or refresh the single system-owned row for ``name``.
+
+        Returns ``"unchanged"`` / ``"created"`` / ``"updated"`` / ``"skipped"``.
+        A definition change (version, runtime spec, access mode, …) replaces
+        the previous system row. Removal bypasses the in-use guard on purpose:
+        a built-in image is never launched from the registry, while existing
+        instance rows keep their own framework/version references.
+
+        A non-system row occupying the same ``name@version`` is never
+        overwritten: ``register_image`` upserts by ``(name, version)`` and
+        would rewrite the user's owner/spec/package fields wholesale. Seeding
+        is skipped (``"skipped"``) and logged instead.
+
+        An operator-chosen default version is never overridden: the built-in
+        row is only promoted to default when the name has no default row at
+        all. The default pointer is not part of the row definition, so
+        changing it alone keeps the seed ``"unchanged"``.
+        """
+        desired_access_mode = access_mode or []
+        desired_env_vars = env_vars or {}
+        desired_mounts = mounts or []
+        # Built-in rows have no meaningful creation time; keep the response
+        # field empty instead of exposing a synthetic / stale timestamp.
+        desired_created_at = ""
+
+        rows = self._table_svc.query(IMAGE_REGISTRY, {"name": name})
+        conflict = next(
+            (
+                row for row in rows
+                if row.get("version") == version
+                and row.get("uploaded_by") != SYSTEM_UPLOADED_BY
+            ),
+            None,
+        )
+        if conflict is not None:
+            logger.warning(
+                "ensure_system_image %s@%s skipped: non-system row "
+                "(uploaded_by=%s) already owns this name+version",
+                name, version, conflict.get("uploaded_by"),
+            )
+            return "skipped"
+
+        system_rows = [
+            row for row in rows
+            if row.get("uploaded_by") == SYSTEM_UPLOADED_BY
+        ]
+        if len(system_rows) == 1 and self._system_row_matches(
+            system_rows[0],
+            version=version,
+            framework=framework,
+            description=description,
+            runtime_spec=runtime_spec,
+            access_mode=desired_access_mode,
+            env_vars=desired_env_vars,
+            workspace=workspace,
+            mounts=desired_mounts,
+            image_module_version=image_module_version,
+            created_at=desired_created_at,
+        ):
+            return "unchanged"
+
+        self.register_image(
+            name=name,
+            version=version,
+            runtime_spec=runtime_spec,
+            uploaded_by=SYSTEM_UPLOADED_BY,
+            framework=framework,
+            description=description,
+            access_mode=desired_access_mode,
+            env_vars=desired_env_vars,
+            workspace=workspace,
+            mounts=desired_mounts,
+            image_module_version=image_module_version,
+            created_at=desired_created_at,
+        )
+        keep_sid = image_sid(name, version)
+        removed = 0
+        for row in system_rows:
+            if row.get("service_id") != keep_sid:
+                self._table_svc.deregister(IMAGE_REGISTRY, row["service_id"])
+                removed += 1
+        # 只在 name 下没有任何默认行时才设默认：运维可能已显式把别的版本
+        # 设为默认，这里不应覆盖该选择。
+        if not any(
+            bool(row.get("is_default"))
+            for row in self._table_svc.query(IMAGE_REGISTRY, {"name": name})
+        ):
+            self.set_default(name, version)
+        logger.info(
+            "ensure_system_image %s@%s (removed %d old row(s))",
+            name, version, removed,
+        )
+        return "updated" if system_rows else "created"
+
+    @staticmethod
+    def _system_row_matches(
+        row: Dict[str, Any],
+        *,
+        version: str,
+        framework: str,
+        description: Optional[str],
+        runtime_spec: Dict[str, Any],
+        access_mode: List[Dict[str, Any]],
+        env_vars: Dict[str, str],
+        workspace: Optional[str],
+        mounts: List[Dict[str, Any]],
+        image_module_version: Optional[str],
+        created_at: Optional[str],
+    ) -> bool:
+        """Return whether an existing system row matches the desired row.
+
+        ``is_default`` is deliberately excluded: the default pointer is a
+        management-plane choice, not part of the row definition, so an
+        operator promoting another version must not make the seed look stale.
+        """
+        data = row.get("data", {}) or {}
+        return (
+            row.get("version") == version
+            and row.get("framework") == framework
+            and data.get("description") == description
+            and data.get("runtime_spec") == runtime_spec
+            and (data.get("access_mode") or []) == access_mode
+            and (data.get("env_vars") or {}) == env_vars
+            and data.get("workspace") == workspace
+            and (data.get("mounts") or []) == mounts
+            and data.get("image_module_version") == image_module_version
+            and (created_at is None or data.get("created_at") == created_at)
+        )
 
     # ------------------------------------------------------------------
     # query (flat + paginated)
@@ -271,6 +448,11 @@ class ImageService:
         if not rows:
             raise ImageNotFoundError(f"image {name}@{version} not found")
         row = rows[0]
+        if row.get("uploaded_by") == SYSTEM_UPLOADED_BY:
+            raise ImageValidationError(
+                f"image {name}@{version} is system-owned (built-in) "
+                "and cannot be modified"
+            )
 
         # web_svc_port access-mode validation when access_mode is being
         # patched (port moved onto a value used by another name → conflict).
@@ -330,6 +512,11 @@ class ImageService:
         if not rows:
             raise ImageNotFoundError(f"image {name}@{version} not found")
         target = rows[0]
+        if target.get("uploaded_by") == SYSTEM_UPLOADED_BY:
+            raise ImageValidationError(
+                f"image {name}@{version} is system-owned (built-in) "
+                "and cannot be deregistered"
+            )
         was_default = bool(target.get("is_default"))
         framework = target.get("framework")
 
