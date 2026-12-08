@@ -35,6 +35,14 @@ constexpr mode_t SESSION_FILE_MODE = S_IRUSR | S_IWUSR;
 constexpr std::filesystem::perms SESSION_DIR_PERMS = std::filesystem::perms::owner_all;
 constexpr std::filesystem::perms SESSION_FILE_PERMS =
     std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+// One directory entry. The temporary name is the final name plus ".<pid>.<tid>.<seq>.tmp".
+constexpr std::size_t FILE_NAME_MAX = 255;
+// pid_t prints in at most 10 digits, libstdc++ thread::id is an unsigned long (20),
+// and the sequence counter is a uint64_t (20).
+constexpr std::size_t TEMP_SUFFIX_BUDGET = 1 + 10 + 1 + 20 + 1 + 20 + (sizeof(SESSION_TEMP_SUFFIX) - 1);
+constexpr std::size_t MAX_FINAL_NAME = FILE_NAME_MAX - TEMP_SUFFIX_BUDGET;
+constexpr std::size_t FNV128_HEX_LENGTH = 32;
+constexpr char HASH_NAME_SEPARATOR = '~';
 
 bool IsKeyChar(char c)
 {
@@ -61,6 +69,70 @@ std::string EncodeKeyForFilename(const std::string& key)
         name.push_back(HEX_DIGITS[uc & LOW_NIBBLE_MASK]);
     }
     return name;
+}
+
+// FNV-1a 128-bit. Stable across processes; std::hash is not.
+std::string Fnv1a128Hex(const std::string& key)
+{
+    constexpr unsigned __int128 offset =
+        (static_cast<unsigned __int128>(0x6c62272e07bb0142ULL) << 64) | 0x62b821756295c58dULL;
+    // 2^88 + 2^8 + 0x3b
+    constexpr unsigned __int128 prime = (static_cast<unsigned __int128>(0x1000000ULL) << 64) | 0x13BULL;
+    unsigned __int128 hash = offset;
+    for (char ch : key) {
+        hash ^= static_cast<unsigned char>(ch);
+        hash *= prime;
+    }
+    std::string hex(FNV128_HEX_LENGTH, '0');
+    for (std::size_t i = FNV128_HEX_LENGTH; i > 0; --i) {
+        hex[i - 1] = HEX_DIGITS[static_cast<unsigned>(hash & LOW_NIBBLE_MASK)];
+        hash >>= HIGH_NIBBLE_SHIFT;
+    }
+    return hex;
+}
+
+// Do not split a %XX escape. '%' is only written as the start of an escape.
+std::size_t EncodedPrefixLength(const std::string& encoded, std::size_t maxLen)
+{
+    if (encoded.size() <= maxLen || maxLen == 0) {
+        return encoded.size() <= maxLen ? encoded.size() : 0;
+    }
+    if (encoded[maxLen - 1] == '%') {
+        return maxLen - 1;
+    }
+    if (maxLen >= 2 && encoded[maxLen - 2] == '%') {
+        return maxLen - 2;
+    }
+    return maxLen;
+}
+
+std::string HashedFilename(const std::string& encoded, const std::string& key)
+{
+    const std::string hash = Fnv1a128Hex(key);
+    const std::size_t reserved = 1 + hash.size() + (sizeof(SESSION_FILE_SUFFIX) - 1);
+    const std::size_t prefixBudget = MAX_FINAL_NAME > reserved ? MAX_FINAL_NAME - reserved : 0;
+    const std::size_t prefixLen = EncodedPrefixLength(encoded, prefixBudget);
+    std::string name;
+    name.reserve(prefixLen + reserved);
+    name.append(encoded, 0, prefixLen);
+    name.push_back(HASH_NAME_SEPARATOR);
+    name += hash;
+    name += SESSION_FILE_SUFFIX;
+    if (name.size() > MAX_FINAL_NAME) {
+        throw std::runtime_error("session state file name exceeds NAME_MAX");
+    }
+    return name;
+}
+
+// Short keys keep the percent-encoded name so files already on disk still load.
+std::string FilenameForKey(const std::string& key)
+{
+    const std::string encoded = EncodeKeyForFilename(key);
+    const std::string plain = encoded + SESSION_FILE_SUFFIX;
+    if (plain.size() <= MAX_FINAL_NAME) {
+        return plain;
+    }
+    return HashedFilename(encoded, key);
 }
 
 std::string UniqueTempPath(const std::string& path)
@@ -125,7 +197,7 @@ FileSessionStore::FileSessionStore(std::string dir) : dir_(std::move(dir))
 
 std::string FileSessionStore::PathFor(const std::string& key) const
 {
-    return (std::filesystem::path(dir_) / (EncodeKeyForFilename(key) + SESSION_FILE_SUFFIX)).string();
+    return (std::filesystem::path(dir_) / FilenameForKey(key)).string();
 }
 
 std::vector<SessionState> FileSessionStore::Load(const std::string& key)

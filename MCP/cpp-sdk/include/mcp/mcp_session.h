@@ -79,10 +79,12 @@ public:
  * @brief SessionStore that keeps one JSON file per key: <dir>/<encoded-key>.json
  *
  * Letters, digits, '-', '_' and '.' in @p key are kept; every other character is
- * percent-encoded so distinct keys cannot share a file. The file is written to a
- * unique temporary name first (created 0600, exclusive) and then renamed, so a
- * reader never sees a half-written state. The store directory is tightened to
- * 0700. The file is plain text, including the stored session identifier.
+ * percent-encoded so distinct keys cannot share a file. A name that would exceed
+ * NAME_MAX once the temporary suffix is included is stored as a truncated prefix
+ * plus a 128-bit FNV-1a of the whole key. The file is written to a unique temporary
+ * name first (created 0600, exclusive) and then renamed, so a reader never sees a
+ * half-written state. The store directory is tightened to 0700. The file is plain
+ * text, including the stored session identifier.
  */
 class FileSessionStore : public SessionStore {
 public:

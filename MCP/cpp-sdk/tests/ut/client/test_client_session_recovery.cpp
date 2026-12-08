@@ -792,6 +792,121 @@ TEST_F(FileSessionStoreTest, DistinctKeysKeepDistinctFiles)
     EXPECT_EQ(store.Load("https___h_1")[0].sessionId, "session-underscore");
 }
 
+std::string PercentEncodeKey(const std::string& key)
+{
+    if (key.empty()) {
+        return "default";
+    }
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string name;
+    for (char ch : key) {
+        const auto uc = static_cast<unsigned char>(ch);
+        if (std::isalnum(uc) != 0 || ch == '-' || ch == '_' || ch == '.') {
+            name.push_back(ch);
+            continue;
+        }
+        name.push_back('%');
+        name.push_back(hex[uc >> 4]);
+        name.push_back(hex[uc & 0x0F]);
+    }
+    return name;
+}
+
+// Endpoint URL with a query string. The tail sits past the truncated prefix so two
+// keys share that prefix and are distinguished only by the hash.
+std::string LongEndpointKey(char tail)
+{
+    std::string key = "https://mcp.example.com/v1/endpoint?session=abc&token=";
+    key.append(80, '/');
+    key += "&q=hello world";
+    key.push_back(tail);
+    return key;
+}
+
+std::set<std::string> FilenamesIn(const std::string& dir)
+{
+    std::set<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        names.insert(entry.path().filename().string());
+    }
+    return names;
+}
+
+TEST_F(FileSessionStoreTest, ShortKeyKeepsPercentEncodedFilename)
+{
+    FileSessionStore store(dir_);
+    store.Save(STORE_KEY, FullState());
+    store.Save("srv/a", FullState());
+
+    const auto names = FilenamesIn(dir_);
+    EXPECT_EQ(names.count(STORE_FILE), 1u);
+    EXPECT_EQ(names.count("srv%2Fa.json"), 1u);
+    EXPECT_EQ(names.size(), 2u);
+    EXPECT_EQ(store.Load(STORE_KEY)[0].sessionId, "session-1");
+    EXPECT_EQ(store.Load("srv/a")[0].sessionId, "session-1");
+}
+
+TEST_F(FileSessionStoreTest, LongEndpointKeyRoundTripsWithinNameLimit)
+{
+    FileSessionStore store(dir_);
+    const std::string key = LongEndpointKey('A');
+    const std::string plain = PercentEncodeKey(key) + ".json";
+    ASSERT_GT(plain.size(), static_cast<std::size_t>(255));
+
+    SessionState saved = FullState();
+    saved.sessionId = "session-long";
+    store.Save(key, saved);
+
+    const auto names = FilenamesIn(dir_);
+    ASSERT_EQ(names.size(), 1u);
+    const std::string filename = *names.begin();
+    EXPECT_LE(filename.size(), static_cast<std::size_t>(255));
+    EXPECT_NE(filename, plain);
+    EXPECT_EQ(filename.compare(filename.size() - 5, 5, ".json"), 0);
+
+    constexpr std::size_t kHashAndSuffix = 1 + 32 + 5; // '~' + hex + ".json"
+    ASSERT_GT(filename.size(), kHashAndSuffix);
+    EXPECT_EQ(filename[filename.size() - kHashAndSuffix], '~');
+    const std::string prefix = filename.substr(0, filename.size() - kHashAndSuffix);
+    const std::string encoded = PercentEncodeKey(key);
+    EXPECT_EQ(encoded.compare(0, prefix.size(), prefix), 0);
+    EXPECT_FALSE(prefix.empty());
+    if (!prefix.empty()) {
+        EXPECT_NE(prefix.back(), '%');
+    }
+    if (prefix.size() >= 2) {
+        EXPECT_NE(prefix[prefix.size() - 2], '%');
+    }
+
+    auto loaded = store.Load(key);
+    ASSERT_EQ(loaded.size(), 1u);
+    EXPECT_EQ(loaded[0].sessionId, "session-long");
+    EXPECT_EQ(json(loaded[0]), json(saved));
+}
+
+TEST_F(FileSessionStoreTest, DistinctLongKeysUseDistinctFiles)
+{
+    FileSessionStore store(dir_);
+    const std::string keyA = LongEndpointKey('A');
+    const std::string keyB = LongEndpointKey('B');
+    ASSERT_NE(keyA, keyB);
+
+    SessionState stateA = FullState();
+    stateA.sessionId = "session-A";
+    SessionState stateB = FullState();
+    stateB.sessionId = "session-B";
+    store.Save(keyA, stateA);
+    store.Save(keyB, stateB);
+
+    const auto names = FilenamesIn(dir_);
+    ASSERT_EQ(names.size(), 2u);
+    for (const auto& name : names) {
+        EXPECT_LE(name.size(), static_cast<std::size_t>(255));
+    }
+    EXPECT_EQ(store.Load(keyA)[0].sessionId, "session-A");
+    EXPECT_EQ(store.Load(keyB)[0].sessionId, "session-B");
+}
+
 TEST_F(FileSessionStoreTest, ConcurrentSaveDoesNotThrow)
 {
     const SessionState state = FullState();
@@ -1623,6 +1738,54 @@ TEST_F(SessionRecoveryTest, DisconnectDuringRecoveryCallbackDoesNotJoinWorker)
     watcher.join();
     EXPECT_TRUE(disconnectReturned.load());
     EXPECT_TRUE(returnedDuringCallback.load());
+}
+
+// The disconnect is only recorded while the callback runs. The same worker then reconnects.
+TEST_F(SessionRecoveryTest, DisconnectDuringRecoveryCallbackReconnectsAfterCallback)
+{
+    RecoveryLog log;
+    auto& client = CreateClient(MakeRecovery(store_), log);
+    auto record = log.Callback();
+    client.SetSessionRecoveryCallback([&](const SessionRecoveryResult& result) {
+        const bool first = log.Results().empty();
+        record(result);
+        if (first) {
+            transport_->Disconnect("sse stream failed");
+        }
+    });
+
+    ASSERT_NO_THROW(client.Initialize().get());
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT));
+    EXPECT_EQ(log.Results()[0].status, SessionRecoveryStatus::Reinitialized);
+    EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Resumed);
+    // Initialize() connects once; the follow-up reconnect connects once more.
+    EXPECT_EQ(transport_->connects.load(), 2);
+}
+
+// maxReconnectAttempts == 0 still reports Failed and does not call Connect again.
+TEST_F(SessionRecoveryTest, DisconnectDuringCallbackWithZeroAttemptsReportsFailed)
+{
+    RecoveryLog log;
+    auto recovery = MakeRecovery(store_);
+    recovery.maxReconnectAttempts = NO_RECONNECT_ATTEMPTS;
+    auto& client = CreateClient(recovery, log);
+    auto record = log.Callback();
+    client.SetSessionRecoveryCallback([&](const SessionRecoveryResult& result) {
+        const bool first = log.Results().empty();
+        record(result);
+        if (first) {
+            transport_->Disconnect("sse stream failed");
+        }
+    });
+
+    ASSERT_NO_THROW(client.Initialize().get());
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT));
+    EXPECT_EQ(log.Results()[0].status, SessionRecoveryStatus::Reinitialized);
+    EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Failed);
+    EXPECT_EQ(transport_->connects.load(), 1);
+    std::this_thread::sleep_for(50ms);
+    EXPECT_EQ(log.Results().size(), CALLBACKS_AFTER_RECONNECT);
+    EXPECT_EQ(transport_->connects.load(), 1);
 }
 
 TEST_F(SessionRecoveryTest, FailedProbeDoesNotLeaveASecondGetStream)
