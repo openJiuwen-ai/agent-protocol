@@ -54,6 +54,45 @@ class TestJsonOutputParser:
         assert len(results) >= 1
         assert results[-1] == {"key": "value"}
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("chunks", [
+        ('{"first":"} ```"}{"second":2}[3]',),
+        ('{"first":"} ', '```"}{"sec', 'ond":2}[', '3]'),
+    ])
+    async def test_stream_parse_drains_every_complete_container(self, chunks):
+        async def stream():
+            for content in chunks:
+                yield AssistantMessageChunk(content=content)
+
+        results = [item async for item in JsonOutputParser().stream_parse(stream())]
+        assert results == [{"first": "} ```"}, {"second": 2}, [3]]
+
+    @pytest.mark.asyncio
+    async def test_stream_parse_yields_complete_values_before_reading_more(self):
+        async def stream():
+            yield AssistantMessageChunk(content='intro\n```python\nx = 1\n```')
+            yield AssistantMessageChunk(content='```JSON\n{"a":1}\n```{"b":2}{"c":')
+            pytest.fail("Complete values must be yielded before requesting another chunk")
+
+        results = JsonOutputParser().stream_parse(stream())
+        try:
+            assert await results.__anext__() == {"a": 1}
+            assert await results.__anext__() == {"b": 2}
+        finally:
+            await results.aclose()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("tail", "expected"), [
+        (('{"unfinished":',), [{"a": 1}]),
+        (("1", "2"), [{"a": 1}, 12]),
+    ])
+    async def test_stream_parse_handles_final_tail(self, tail, expected):
+        async def stream():
+            for content in ('{"a":1}', *tail):
+                yield AssistantMessageChunk(content=content)
+
+        assert [item async for item in JsonOutputParser().stream_parse(stream())] == expected
+
     # ---- PR #358 review fix: ```json 代码块变体 ----
 
     @pytest.mark.asyncio

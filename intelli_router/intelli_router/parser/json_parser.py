@@ -7,7 +7,7 @@
 """
 import json
 import re
-from typing import Any, AsyncIterator, Optional, Union
+from typing import Any, AsyncIterator, Union
 
 from .base import BaseOutputParser
 from ..types import AssistantMessage, AssistantMessageChunk
@@ -53,54 +53,49 @@ class JsonOutputParser(BaseOutputParser):
 
     async def stream_parse(
         self, streaming_inputs: AsyncIterator
-    ) -> AsyncIterator[Optional[dict]]:
+    ) -> AsyncIterator[Any]:
         """流式解析 JSON。
 
-        维护一个 buffer，每收到一个 chunk 尝试解析。
-        解析成功后 yield 结果并清空 buffer。
+        逐个提取完整对象、数组或围栏块，保留未完成的尾部。
+        裸标量在流结束时解析，以免过早截断分片中的数字。
 
         Args:
             streaming_inputs: AsyncIterator[AssistantMessageChunk]
 
         Yields:
-            解析出的 dict，或 None
+            解析出的 JSON 值。
         """
         buffer = ""
+        decoder = json.JSONDecoder()
 
         async for chunk in streaming_inputs:
-            if isinstance(chunk, AssistantMessageChunk) and chunk.content:
-                buffer += chunk.content
+            if not isinstance(chunk, AssistantMessageChunk) or not chunk.content:
+                continue
+            buffer += chunk.content
 
-            # 尝试解析当前 buffer
-            match = _JSON_CODE_BLOCK_RE.search(buffer)
-            if match:
-                json_str = match.group(1).strip()
-                try:
-                    parsed = json.loads(json_str)
-                    yield parsed
-                    buffer = buffer[match.end():].strip()
+            while buffer:
+                buffer = buffer.lstrip()
+                if buffer.startswith(("{", "[")):
+                    try:
+                        value, end = decoder.raw_decode(buffer)
+                    except json.JSONDecodeError:
+                        break
+                    buffer = buffer[end:]
+                    yield value
                     continue
-                except json.JSONDecodeError:
-                    pass
 
-            # 也尝试解析裸 JSON
-            stripped = buffer.strip()
-            if stripped.startswith("{") and stripped.endswith("}"):
+                match = _JSON_CODE_BLOCK_RE.search(buffer)
+                if not match:
+                    break
+                buffer = buffer[match.end():]
                 try:
-                    parsed = json.loads(stripped)
-                    yield parsed
-                    buffer = ""
+                    value = decoder.decode(match.group(1).strip())
                 except json.JSONDecodeError:
-                    pass
+                    continue
+                yield value
 
-        # 处理剩余的 buffer
-        if buffer.strip():
-            match = _JSON_CODE_BLOCK_RE.search(buffer)
-            if match:
-                json_str = match.group(1).strip()
-            else:
-                json_str = buffer.strip()
+        if buffer:
             try:
-                yield json.loads(json_str)
+                yield decoder.decode(buffer.strip())
             except json.JSONDecodeError:
                 pass
