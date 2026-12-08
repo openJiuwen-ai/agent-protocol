@@ -215,9 +215,11 @@ void StreamableHttpClientTransport::SendGetStream(uint64_t generation)
 
     UserData userData;
     const bool replaceExistingGet = true;
+    // Idle gap, not a total-duration cap: a live stream must survive longer than sseReadTimeout_.
+    const bool idleReadTimeout = true;
     try {
         httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()), headerCallback,
-            bodyCallback, replaceExistingGet);
+            bodyCallback, replaceExistingGet, idleReadTimeout);
     } catch (const std::exception& e) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue HTTP request: ") + e.what());
         throw std::runtime_error(std::string("Failed to enqueue HTTP request: ") + e.what());
@@ -304,6 +306,7 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     };
 
     try {
+        // POST keeps CURLOPT_TIMEOUT_MS as a cap on the whole request.
         httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
             responseHeaderCallback, responseBodyCallback);
     } catch (const std::exception& e) {

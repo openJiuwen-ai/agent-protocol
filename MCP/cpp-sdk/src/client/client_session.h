@@ -102,6 +102,7 @@ public:
     // Check if initialize has completed successfully
     bool IsInitialized() const
     {
+        std::lock_guard<std::mutex> lock(sessionCacheMutex_);
         return initialized_;
     }
 
@@ -176,6 +177,10 @@ private:
     void HandleProgressNotification(const ProgressToken& progressToken, double progress,
                                     std::optional<double> total, const std::optional<std::string>& message);
 
+    // Guards initialized_, serverCapabilities_ and toolOutputSchemas_.
+    // The recovery worker writes this cache while business threads and the I/O thread read it.
+    mutable std::mutex sessionCacheMutex_;
+
     // Indicates whether initialize has succeeded
     bool initialized_{false};
 
@@ -203,6 +208,9 @@ private:
 
     // Cache for tool output schemas
     std::unordered_map<std::string, JsonValue> toolOutputSchemas_;
+
+    // Caller holds sessionCacheMutex_.
+    void StoreToolSchemas(const std::vector<Tool>& tools);
 
     // Cache schemas from a tools/list result
     void CacheToolSchemas(const std::vector<Tool>& tools);

@@ -78,6 +78,11 @@ constexpr auto GET_STATUS_OBSERVE = 1s;
 constexpr auto HTTP_CALL_TIMEOUT = 2s;
 constexpr auto SSE_FAILURE_READ_TIMEOUT = 1s;
 constexpr auto HELD_GET_TIMEOUT = 5s;
+constexpr auto KEEPALIVE_GAP = 400ms;
+constexpr int KEEPALIVE_PULSES = 8;
+constexpr auto OBSERVE_DURING_KEEPALIVE = 2s;
+constexpr size_t CALLBACKS_AFTER_INITIAL_RECOVERY = 1;
+constexpr char SSE_KEEPALIVE_COMMENT[] = ":ka\n";
 constexpr char HTTP_SESSION_ID[] = "live-session";
 constexpr int HEX_NIBBLE_SHIFT = 4;
 constexpr std::size_t LONG_ENDPOINT_SLASH_RUN = 80;
@@ -1859,7 +1864,7 @@ struct ParsedHttpRequest {
 // Speaks just enough Streamable HTTP for the SSE failure and stream-replace tests.
 class LocalMcpServer {
 public:
-    enum class GetBehavior { HOLD_UNTIL_DROPPED, STALL_AFTER_HEADERS, REJECT };
+    enum class GetBehavior { HOLD_UNTIL_DROPPED, STALL_AFTER_HEADERS, REJECT, KEEPALIVE_THEN_STALL };
 
     explicit LocalMcpServer(GetBehavior behavior, int rejectStatus = Http::HTTP_STATUS_NOT_FOUND)
         : behavior_(behavior), rejectStatus_(rejectStatus)
@@ -1893,6 +1898,7 @@ private:
     bool ReadRequest(int fd, ParsedHttpRequest& request);
     void HandlePost(int fd, const ParsedHttpRequest& request);
     void HandleGet(int fd);
+    void PumpKeepalive(int fd);
     void HoldSocket(int fd, bool watchDrop);
     void ResetSocket(int fd);
     void Track(int fd);
@@ -2227,7 +2233,20 @@ void LocalMcpServer::HandleGet(int fd)
         ::close(fd);
         return;
     }
+    if (behavior_ == GetBehavior::KEEPALIVE_THEN_STALL) {
+        PumpKeepalive(fd);
+    }
     HoldSocket(fd, behavior_ == GetBehavior::HOLD_UNTIL_DROPPED);
+}
+
+void LocalMcpServer::PumpKeepalive(int fd)
+{
+    for (int pulse = 0; pulse < KEEPALIVE_PULSES && running_.load(); ++pulse) {
+        if (!SendAll(fd, SSE_KEEPALIVE_COMMENT)) {
+            return;
+        }
+        std::this_thread::sleep_for(KEEPALIVE_GAP);
+    }
 }
 
 void LocalMcpServer::HoldSocket(int fd, bool watchDrop)
@@ -2284,6 +2303,20 @@ TEST_F(SessionRecoveryTest, SseReadTimeoutStartsRecovery)
     EXPECT_EQ(results[0].status, SessionRecoveryStatus::Reinitialized);
     EXPECT_EQ(results[1].status, SessionRecoveryStatus::Resumed);
     EXPECT_GE(server.CountMethod("ping"), 1);
+    client.reset();
+}
+
+TEST_F(SessionRecoveryTest, SseKeepaliveIsNotADisconnect)
+{
+    LocalMcpServer server(LocalMcpServer::GetBehavior::KEEPALIVE_THEN_STALL);
+    ASSERT_TRUE(server.Start());
+    RecoveryLog log;
+    auto client = StartRecoveringHttpClient(server, store_, log, SSE_FAILURE_READ_TIMEOUT);
+    ASSERT_NO_THROW(client->Initialize().get());
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_INITIAL_RECOVERY));
+    std::this_thread::sleep_for(OBSERVE_DURING_KEEPALIVE);
+    EXPECT_EQ(log.Results().size(), CALLBACKS_AFTER_INITIAL_RECOVERY);
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT)) << "idle gap after keepalive did not start recovery";
     client.reset();
 }
 

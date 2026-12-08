@@ -35,6 +35,18 @@ constexpr int GRACEFUL_STOP_TIMEOUT = 3000;
 constexpr int GRACEFUL_STOP_SLEEP_TIME = 10;
 constexpr int DEFAULT_QUEUE_CAPACITY = 1024;
 constexpr int DEFAULT_QUEUE_MAX_BATCH_SIZE = 16;
+// libcurl: 0 disables CURLOPT_TIMEOUT_MS, so a long-lived stream is not capped.
+constexpr long CURL_NO_TOTAL_TIMEOUT_MS = 0L;
+// AddTimer rejects a non-positive delay.
+constexpr int IDLE_READ_RECHECK_MIN_MS = 1;
+
+void NoteReceivedBytes(RequestContext* request)
+{
+    if (request == nullptr || !request->idleReadTimeout) {
+        return;
+    }
+    request->lastRxTime = std::chrono::steady_clock::now();
+}
 
 // Constructor and destructor
 HttpClientService::HttpClientService(const HttpClientServiceConfig& config, size_t ioThreadIndex)
@@ -173,6 +185,7 @@ void HttpClientService::Stop()
         eventSystem_->RemoveEvent(timerEventId_);
         timerEventId_ = -1;
     }
+    DisarmIdleReadTimer();
 
     // Cleanup stop notify event
     if (stopNotifyEventId_ != -1 && eventSystem_ != nullptr) {
@@ -201,7 +214,8 @@ void HttpClientService::Stop()
 
 // Core sending interface
 void HttpClientService::Send(const HttpRequest& request, UserData& userData, int timeoutMs,
-    HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback, bool closeExistingGets)
+    HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback, bool closeExistingGets,
+    bool idleReadTimeout)
 {
     if (state_.load(std::memory_order_acquire) != ServiceState::RUNNING) {
         throw std::runtime_error("Failed to send HTTP request: Service is not running");
@@ -216,7 +230,7 @@ void HttpClientService::Send(const HttpRequest& request, UserData& userData, int
             request.method + " " + request.url);
 
     auto requestContext = std::make_shared<RequestContext>(request, responseHeaderCallback, responseBodyCallback,
-        timeoutMs, userData);
+        timeoutMs, userData, idleReadTimeout);
     requestContext->closeExistingGets = closeExistingGets;
 
     // Submit to queue and return immediately
@@ -354,12 +368,17 @@ void HttpClientService::HandleRequestInIOThread(const std::shared_ptr<RequestCon
         return;
     }
 
+    if (request->idleReadTimeout) {
+        ArmIdleReadTimer();
+    }
+
     MCP_LOG(MCP_LOG_LEVEL_DEBUG, "HandleRequestInIOThread: Created CURL handle for requestId " +
             RequestIdToString(requestId) + ", activeRequests size: " + std::to_string(activeRequests_.size()));
 }
 
 void HttpClientService::HandleStopRequestInIOThread()
 {
+    DisarmIdleReadTimer();
     MCP_LOG(MCP_LOG_LEVEL_INFO, "Processing stop request in I/O thread");
     // 1. Process remaining requests in queue
     size_t remaining = requestQueue_.GetQueueSize();
@@ -687,8 +706,14 @@ void HttpClientService::SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<
     curl_easy_setopt(easyHandle, CURLOPT_XFERINFODATA, request.get());
     curl_easy_setopt(easyHandle, CURLOPT_NOPROGRESS, 0L);
 
-    // Set timeouts
-    curl_easy_setopt(easyHandle, CURLOPT_TIMEOUT_MS, request->timeoutMs);
+    // POST keeps a total-duration cap. An idle-read stream (GET SSE) must not:
+    // CURLOPT_TIMEOUT_MS would cut a healthy stream off after timeoutMs.
+    if (request->idleReadTimeout) {
+        request->lastRxTime = std::chrono::steady_clock::now();
+        curl_easy_setopt(easyHandle, CURLOPT_TIMEOUT_MS, CURL_NO_TOTAL_TIMEOUT_MS);
+    } else {
+        curl_easy_setopt(easyHandle, CURLOPT_TIMEOUT_MS, request->timeoutMs);
+    }
     curl_easy_setopt(easyHandle, CURLOPT_CONNECTTIMEOUT_MS, config_.connectionTimeoutMs);
 
     // Set TLS options
@@ -738,6 +763,105 @@ void HttpClientService::SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<
     MCP_LOG(MCP_LOG_LEVEL_DEBUG, "SetupCurlHandle: Configured CURL handle successfully");
 }
 
+int HttpClientService::NextIdleWaitMs(std::chrono::steady_clock::time_point now) const
+{
+    int waitMs = -1;
+    for (const auto& [id, request] : activeRequests_) {
+        (void)id;
+        if (request == nullptr || !request->idleReadTimeout || request->timeoutMs <= 0) {
+            continue;
+        }
+        const auto idleMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - request->lastRxTime).count();
+        int remaining = IDLE_READ_RECHECK_MIN_MS;
+        if (idleMs < static_cast<long long>(request->timeoutMs)) {
+            remaining = static_cast<int>(static_cast<long long>(request->timeoutMs) - idleMs);
+            if (remaining < IDLE_READ_RECHECK_MIN_MS) {
+                remaining = IDLE_READ_RECHECK_MIN_MS;
+            }
+        }
+        if (waitMs < 0 || remaining < waitMs) {
+            waitMs = remaining;
+        }
+    }
+    return waitMs;
+}
+
+void HttpClientService::ArmIdleReadTimer()
+{
+    if (eventSystem_ == nullptr) {
+        return;
+    }
+    const int waitMs = NextIdleWaitMs(std::chrono::steady_clock::now());
+    if (waitMs < 0) {
+        return;
+    }
+    if (idleTimerEventId_ != -1) {
+        eventSystem_->RemoveEvent(idleTimerEventId_);
+        idleTimerEventId_ = -1;
+    }
+    idleTimerEventId_ = eventSystem_->AddTimer(
+        waitMs,
+        [this]([[maybe_unused]] int fd, [[maybe_unused]] short events, [[maybe_unused]] void* arg) {
+            this->OnIdleReadCheck();
+        },
+        nullptr, false);
+    if (idleTimerEventId_ == -1) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, "Failed to arm SSE idle read timer");
+    }
+}
+
+void HttpClientService::DisarmIdleReadTimer()
+{
+    if (idleTimerEventId_ == -1 || eventSystem_ == nullptr) {
+        idleTimerEventId_ = -1;
+        return;
+    }
+    eventSystem_->RemoveEvent(idleTimerEventId_);
+    idleTimerEventId_ = -1;
+}
+
+void HttpClientService::AbortIdleRequest(const std::shared_ptr<RequestContext>& request)
+{
+    if (request == nullptr || request->easyHandle == nullptr || multiHandle_ == nullptr) {
+        return;
+    }
+    CURL* easyHandle = request->easyHandle;
+    activeRequests_.erase(reinterpret_cast<uintptr_t>(easyHandle));
+    curl_multi_remove_handle(multiHandle_, easyHandle);
+    curl_easy_cleanup(easyHandle);
+    request->easyHandle = nullptr;
+    HandleErrorResponse(request, "idle read timeout");
+}
+
+void HttpClientService::AbortExpiredIdleReads()
+{
+    const auto now = std::chrono::steady_clock::now();
+    std::vector<std::shared_ptr<RequestContext>> expired;
+    for (const auto& [id, request] : activeRequests_) {
+        (void)id;
+        if (request == nullptr || !request->idleReadTimeout || request->timeoutMs <= 0) {
+            continue;
+        }
+        const auto idleMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - request->lastRxTime).count();
+        if (idleMs >= static_cast<long long>(request->timeoutMs)) {
+            expired.push_back(request);
+        }
+    }
+    for (const auto& request : expired) {
+        AbortIdleRequest(request);
+    }
+}
+
+void HttpClientService::OnIdleReadCheck()
+{
+    // This one-shot is removed by EventSystem after the callback returns.
+    idleTimerEventId_ = -1;
+    AbortExpiredIdleReads();
+    ArmIdleReadTimer();
+}
+
 void HttpClientService::ExecuteCallback(const std::shared_ptr<RequestContext>& request, const HttpResponse& response)
 {
     try {
@@ -770,6 +894,9 @@ size_t HttpClientService::WriteCallback(char* contents, size_t size, size_t nmem
     auto* request = static_cast<RequestContext*>(userp);
     if (request == nullptr) {
         return totalSize;
+    }
+    if (totalSize > 0) {
+        NoteReceivedBytes(request);
     }
 
     const bool isSse = (getContentType(request->response).find(CONTENT_TYPE_SSE) != std::string::npos);
@@ -822,6 +949,9 @@ size_t HttpClientService::HeaderCallback(char* contents, size_t size, size_t nme
     auto* request = static_cast<RequestContext*>(userp);
     if (request == nullptr) {
         return totalSize;
+    }
+    if (totalSize > 0) {
+        NoteReceivedBytes(request);
     }
     request->headerData.append(contents, totalSize);
 
