@@ -16,8 +16,6 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
-import httpx
-
 from a4p.integrations.ath import (
     ATHClient,
     ATHConfig,
@@ -97,6 +95,8 @@ class FileRegistrationStore:
 async def gateway_login(
     config: ATHConfig, username: str, password: str, *, signup: bool,
 ) -> GatewaySession:
+    import httpx
+
     path = "/auth/signup" if signup else "/auth/login"
     credentials = {"username": username, "password": password}
     try:
@@ -132,7 +132,15 @@ async def gateway_login(
 
 
 async def discover(config: ATHConfig, view: DemoView) -> None:
-    from ath.types import DiscoveryDocument
+    try:
+        import httpx
+        from ath.types import DiscoveryDocument
+    except ModuleNotFoundError as error:
+        if error.name not in {"ath", "httpx"}:
+            raise
+        raise ATHError(
+            "ath_dependency_missing", "Install the ATH extra with pip install 'a4p[ath]'",
+        ) from None
 
     try:
         async with httpx.AsyncClient(timeout=config.timeout) as http:

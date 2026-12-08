@@ -40,10 +40,12 @@ def test_demo_signup_only_falls_back_for_existing_user(monkeypatch, conflict_cod
             return httpx.Response(409, json={"code": conflict_code})
         return httpx.Response(login_status, json={"user": {"id": "user-1"}, "token": "gateway-login-token"})
 
-    def make_client(**kwargs):
-        return httpx.AsyncClient(transport=httpx.MockTransport(respond), **kwargs)
+    async_client = httpx.AsyncClient
 
-    monkeypatch.setattr(demo, "httpx", SimpleNamespace(AsyncClient=make_client, RequestError=httpx.RequestError))
+    def make_client(**kwargs):
+        return async_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
     request = demo.gateway_login(config, "test", "demo-password", signup=True)
     if expected_error:
         with pytest.raises(ATHError) as failure:
