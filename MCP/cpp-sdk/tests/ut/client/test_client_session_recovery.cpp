@@ -79,6 +79,12 @@ constexpr auto HTTP_CALL_TIMEOUT = 2s;
 constexpr auto SSE_FAILURE_READ_TIMEOUT = 1s;
 constexpr auto HELD_GET_TIMEOUT = 5s;
 constexpr char HTTP_SESSION_ID[] = "live-session";
+constexpr int HEX_NIBBLE_SHIFT = 4;
+constexpr std::size_t LONG_ENDPOINT_SLASH_RUN = 80;
+constexpr std::size_t FILE_NAME_LIMIT = 255;
+constexpr std::size_t JSON_SUFFIX_LENGTH = 5;
+constexpr std::size_t PERCENT_ESCAPE_TAIL = 2;
+constexpr int CONNECTS_AFTER_CALLBACK_DISCONNECT = 2;
 constexpr char HTTP_SERVER_NAME[] = "sse-server";
 constexpr int ACCEPT_POLL_MS = 50;
 constexpr int HOLD_POLL_MS = 20;
@@ -806,7 +812,7 @@ std::string PercentEncodeKey(const std::string& key)
             continue;
         }
         name.push_back('%');
-        name.push_back(hex[uc >> 4]);
+        name.push_back(hex[uc >> HEX_NIBBLE_SHIFT]);
         name.push_back(hex[uc & 0x0F]);
     }
     return name;
@@ -817,7 +823,7 @@ std::string PercentEncodeKey(const std::string& key)
 std::string LongEndpointKey(char tail)
 {
     std::string key = "https://mcp.example.com/v1/endpoint?session=abc&token=";
-    key.append(80, '/');
+    key.append(LONG_ENDPOINT_SLASH_RUN, '/');
     key += "&q=hello world";
     key.push_back(tail);
     return key;
@@ -851,7 +857,7 @@ TEST_F(FileSessionStoreTest, LongEndpointKeyRoundTripsWithinNameLimit)
     FileSessionStore store(dir_);
     const std::string key = LongEndpointKey('A');
     const std::string plain = PercentEncodeKey(key) + ".json";
-    ASSERT_GT(plain.size(), static_cast<std::size_t>(255));
+    ASSERT_GT(plain.size(), FILE_NAME_LIMIT);
 
     SessionState saved = FullState();
     saved.sessionId = "session-long";
@@ -860,9 +866,9 @@ TEST_F(FileSessionStoreTest, LongEndpointKeyRoundTripsWithinNameLimit)
     const auto names = FilenamesIn(dir_);
     ASSERT_EQ(names.size(), 1u);
     const std::string filename = *names.begin();
-    EXPECT_LE(filename.size(), static_cast<std::size_t>(255));
+    EXPECT_LE(filename.size(), FILE_NAME_LIMIT);
     EXPECT_NE(filename, plain);
-    EXPECT_EQ(filename.compare(filename.size() - 5, 5, ".json"), 0);
+    EXPECT_EQ(filename.compare(filename.size() - JSON_SUFFIX_LENGTH, JSON_SUFFIX_LENGTH, ".json"), 0);
 
     constexpr std::size_t kHashAndSuffix = 1 + 32 + 5; // '~' + hex + ".json"
     ASSERT_GT(filename.size(), kHashAndSuffix);
@@ -874,8 +880,8 @@ TEST_F(FileSessionStoreTest, LongEndpointKeyRoundTripsWithinNameLimit)
     if (!prefix.empty()) {
         EXPECT_NE(prefix.back(), '%');
     }
-    if (prefix.size() >= 2) {
-        EXPECT_NE(prefix[prefix.size() - 2], '%');
+    if (prefix.size() >= PERCENT_ESCAPE_TAIL) {
+        EXPECT_NE(prefix[prefix.size() - PERCENT_ESCAPE_TAIL], '%');
     }
 
     auto loaded = store.Load(key);
@@ -901,7 +907,7 @@ TEST_F(FileSessionStoreTest, DistinctLongKeysUseDistinctFiles)
     const auto names = FilenamesIn(dir_);
     ASSERT_EQ(names.size(), 2u);
     for (const auto& name : names) {
-        EXPECT_LE(name.size(), static_cast<std::size_t>(255));
+        EXPECT_LE(name.size(), FILE_NAME_LIMIT);
     }
     EXPECT_EQ(store.Load(keyA)[0].sessionId, "session-A");
     EXPECT_EQ(store.Load(keyB)[0].sessionId, "session-B");
@@ -1759,7 +1765,7 @@ TEST_F(SessionRecoveryTest, DisconnectDuringRecoveryCallbackReconnectsAfterCallb
     EXPECT_EQ(log.Results()[0].status, SessionRecoveryStatus::Reinitialized);
     EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Resumed);
     // Initialize() connects once; the follow-up reconnect connects once more.
-    EXPECT_EQ(transport_->connects.load(), 2);
+    EXPECT_EQ(transport_->connects.load(), CONNECTS_AFTER_CALLBACK_DISCONNECT);
 }
 
 // maxReconnectAttempts == 0 still reports Failed and does not call Connect again.

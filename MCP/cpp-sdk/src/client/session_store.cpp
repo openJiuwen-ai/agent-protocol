@@ -100,8 +100,9 @@ std::size_t EncodedPrefixLength(const std::string& encoded, std::size_t maxLen)
     if (encoded[maxLen - 1] == '%') {
         return maxLen - 1;
     }
-    if (maxLen >= 2 && encoded[maxLen - 2] == '%') {
-        return maxLen - 2;
+    constexpr std::size_t PERCENT_AND_ONE_HEX = 2;
+    if (maxLen >= PERCENT_AND_ONE_HEX && encoded[maxLen - PERCENT_AND_ONE_HEX] == '%') {
+        return maxLen - PERCENT_AND_ONE_HEX;
     }
     return maxLen;
 }
@@ -110,7 +111,7 @@ std::string HashedFilename(const std::string& encoded, const std::string& key)
 {
     const std::string hash = Fnv1a128Hex(key);
     const std::size_t reserved = 1 + hash.size() + (sizeof(SESSION_FILE_SUFFIX) - 1);
-    const std::size_t prefixBudget = MAX_FINAL_NAME > reserved ? MAX_FINAL_NAME - reserved : 0;
+    const std::size_t prefixBudget = reserved < MAX_FINAL_NAME ? MAX_FINAL_NAME - reserved : 0;
     const std::size_t prefixLen = EncodedPrefixLength(encoded, prefixBudget);
     std::string name;
     name.reserve(prefixLen + reserved);
