@@ -291,18 +291,28 @@ async def shop(client: ATHClient, session: str, search: str, view: DemoView | No
 async def run(args: argparse.Namespace, view: DemoView | None = None, password: str | None = None,
               *, username: str = GATEWAY_USERNAME) -> None:
     view = view or DemoView()
-    config = ATHConfig(
-        gateway_url=args.gateway,
-        agent_id=args.agent_id,
-        private_key=args.agent_key.read_bytes(),
-        developer_id="a4p-ath-shop",
-        developer_name="A4P ATH Shop Demo",
-        purpose="Browse products, add to cart, place a confirmed order, and view order history",
-        provider_id="ath-shop",
-        operations=shop_operations(),
-        key_id=args.key_id,
-        allow_insecure_http=args.allow_http,
-    )
+    try:
+        private_key = args.agent_key.read_bytes()
+    except OSError as error:
+        reason = error.strerror or "I/O error"
+        raise ATHError("agent_key_read_error", f"Cannot read the --agent-key file ({reason})") from None
+
+    try:
+        config = ATHConfig(
+            gateway_url=args.gateway,
+            agent_id=args.agent_id,
+            private_key=private_key,
+            developer_id="a4p-ath-shop",
+            developer_name="A4P ATH Shop Demo",
+            purpose="Browse products, add to cart, place a confirmed order, and view order history",
+            provider_id="ath-shop",
+            operations=shop_operations(),
+            key_id=args.key_id,
+            allow_insecure_http=args.allow_http,
+        )
+    except ValueError as error:
+        raise ATHError("invalid_demo_config", str(error)) from None
+
     await discover(config, view)
     registration_store = FileRegistrationStore(Path.home() / ".a4p" / "ath-shop" / "registrations")
     gateway_session = await gateway_login(

@@ -112,11 +112,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {})
 
         view = self.server.view
+        response_code = 200
         with view.condition:
             if self.path == "/new":
                 if data.get("id") != view.run_id:
-                    return self.reply(409, {})
-                if view.running:
+                    response_code = 409
+                elif view.running:
                     view.restarting = True
                     view.pending = None
                     view.condition.notify_all()
@@ -124,31 +125,33 @@ class Handler(BaseHTTPRequestHandler):
                     view.reset()
             elif self.path == "/start":
                 username = data.get("username")
-                if not isinstance(username, str) or not username.strip():
-                    return self.reply(400, {})
                 password = data.get("password")
-                if not isinstance(password, str) or not password:
-                    return self.reply(400, {})
-                if view.running or data.get("id") != view.run_id:
-                    return self.reply(409, {})
-                if view.events or view.error:
-                    return self.reply(409, {})
-                view.run_id = secrets.token_urlsafe(16)
-                view.username = username.strip()
-                view.running = True
-                threading.Thread(target=view.execute, args=(self.server.config, password)).start()
+                if (
+                    not isinstance(username, str) or not username.strip()
+                    or not isinstance(password, str) or not password
+                ):
+                    response_code = 400
+                elif view.running or data.get("id") != view.run_id or view.events or view.error:
+                    response_code = 409
+                else:
+                    view.run_id = secrets.token_urlsafe(16)
+                    view.username = username.strip()
+                    view.running = True
+                    threading.Thread(target=view.execute, args=(self.server.config, password)).start()
             elif self.path == "/answer":
                 if not view.pending or view.pending["id"] != data.get("id"):
-                    return self.reply(409, {})
-                choices = {"consent": ("continue", "q"), "checkout": ("yes", "no")}
-                if data.get("answer") not in choices[view.pending["kind"]]:
-                    return self.reply(400, {})
-                view.answer = data["answer"]
-                view.pending = None
-                view.condition.notify_all()
+                    response_code = 409
+                else:
+                    choices = {"consent": ("continue", "q"), "checkout": ("yes", "no")}
+                    if data.get("answer") not in choices[view.pending["kind"]]:
+                        response_code = 400
+                    else:
+                        view.answer = data["answer"]
+                        view.pending = None
+                        view.condition.notify_all()
             else:
-                return self.reply(404, {})
-        self.reply(200, {})
+                response_code = 404
+        self.reply(response_code, {})
 
 
 if __name__ == "__main__":
