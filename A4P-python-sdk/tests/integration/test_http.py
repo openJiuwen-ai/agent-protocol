@@ -380,6 +380,16 @@ def test_http_ed25519_registration_requires_authenticated_user(
             assert store.list_for_user("user-1") == []
 
             client = A4PClient(base_url=base_url, registration_authorization="Bearer registration-1")
+            with pytest.raises(RuntimeError, match="A4P HTTP 400.*leading or trailing whitespace"):
+                await client.register_ed25519_credential(
+                    {
+                        **request,
+                        "userId": " user-1 ",
+                        "publicKey": ed25519_public_jwk(Ed25519PrivateKey.generate()),
+                    }
+                )
+            assert store.list_for_user(" user-1 ") == []
+
             registration = await client.register_ed25519_credential(request)
             assert registration["created"] is True
             assert len(store.list_for_user("user-1")) == 1
@@ -392,6 +402,83 @@ def test_http_ed25519_registration_requires_authenticated_user(
             await http_server.stop()
 
     asyncio.run(run())
+
+
+def test_http_rejects_duplicate_authorization_headers() -> None:
+    authentication_calls: list[str] = []
+
+    async def authenticate_registration(authorization: str) -> str | None:
+        authentication_calls.append(authorization)
+        return "user-1"
+
+    body = b'{"userId":"user-1"}'
+
+    async def run() -> bytes:
+        server = A4PHTTPServer(
+            A4PServer(),
+            host="127.0.0.1",
+            port=0,
+            authenticate_registration=authenticate_registration,
+        )
+        await server.start()
+        try:
+            return await _raw_http_request(
+                server.port,
+                b"POST /a4p/v1/user-credentials/ed25519/register HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Authorization: Bearer first\r\n"
+                b"Authorization: Bearer second\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+                + body,
+            )
+        finally:
+            await server.stop()
+
+    headers, payload = asyncio.run(run()).split(b"\r\n\r\n", 1)
+    assert headers.startswith(b"HTTP/1.1 400 Bad Request")
+    assert json.loads(payload)["message"] == "duplicate Authorization"
+    assert authentication_calls == []
+
+
+def test_http_registration_authenticator_exception_is_sanitized(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    internal_error = "identity provider secret response"
+
+    async def authenticate_registration(authorization: str) -> str | None:
+        raise RuntimeError(internal_error)
+
+    body = b'{"userId":"user-1"}'
+
+    async def run() -> bytes:
+        server = A4PHTTPServer(
+            A4PServer(),
+            host="127.0.0.1",
+            port=0,
+            authenticate_registration=authenticate_registration,
+        )
+        await server.start()
+        try:
+            return await _raw_http_request(
+                server.port,
+                b"POST /a4p/v1/user-credentials/ed25519/register HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Authorization: Bearer registration-1\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+                + body,
+            )
+        finally:
+            await server.stop()
+
+    headers, payload = asyncio.run(run()).split(b"\r\n\r\n", 1)
+    assert headers.startswith(b"HTTP/1.1 500 Internal Server Error")
+    assert json.loads(payload) == {
+        "error": "internal_error",
+        "message": "Internal Server Error",
+    }
+    assert internal_error not in payload.decode("utf-8")
+    assert internal_error not in caplog.text
+    assert "Registration authenticator failed" in caplog.text
 
 
 def test_registration_authentication_timeout_closes_connection() -> None:

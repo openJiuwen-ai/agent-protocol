@@ -257,4 +257,4 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 
 调用与当前实例载体不匹配的注册接口返回 HTTP 409、`SIGNATURE_METHOD_NOT_ENABLED`。当前用户没有已注册凭据时，prepare 返回 `USER_CREDENTIAL_NOT_REGISTERED` 且不创建 pending。JSON credential store 使用 `schemaVersion: 2`。
 
-Python SDK 的内置 HTTP 服务在注册接口上使用部署层提供的认证回调。缺少回调、没有认证凭证或回调未返回有效身份时返回 HTTP 401，认证身份与请求中的 `userId` 不一致时返回 HTTP 403。认证超时返回 HTTP 503 和 `registration_authentication_timeout`。
+Python SDK 的内置 HTTP 服务在注册接口上使用部署层提供的认证回调。缺少回调、没有认证凭证或回调未返回有效身份时返回 HTTP 401，认证身份与请求中的 `userId` 不一致时返回 HTTP 403，`userId` 首尾含空白时返回 HTTP 400。重复的 `Authorization` 请求头返回 HTTP 400。认证超时返回 HTTP 503 和 `registration_authentication_timeout`。

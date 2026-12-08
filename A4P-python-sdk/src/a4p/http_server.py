@@ -344,7 +344,9 @@ class A4PHTTPServer:
         requested_user_id = payload.get("userId")
         if not isinstance(requested_user_id, str) or not requested_user_id.strip():
             raise ValueError("userId must be a non-empty string")
-        if requested_user_id.strip() != user_id:
+        if requested_user_id != requested_user_id.strip():
+            raise ValueError("userId must not have leading or trailing whitespace")
+        if requested_user_id != user_id:
             return 403, {"error": "registration_user_mismatch"}
 
         # The credential store can block on a cross-process lock.
