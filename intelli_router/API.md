@@ -567,6 +567,8 @@ class MarkdownOutputParser(BaseOutputParser):
     async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Optional[MarkdownContent]]
 ```
 
+已识别的围栏代码块保留在 `code_blocks`，块内的列表和表格不进入正文的 `lists` 和 `tables`。
+
 ---
 
 ### `MarkdownContent`

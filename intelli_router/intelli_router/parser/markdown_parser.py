@@ -5,7 +5,7 @@
 """
 import re
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 
 from .base import BaseOutputParser
 from ..types import AssistantMessage, AssistantMessageChunk
@@ -171,28 +171,35 @@ class MarkdownOutputParser(BaseOutputParser):
             ))
 
         # Tables and lists (multiline)
-        self._extract_multiline_elements(text, elements)
+        self._extract_multiline_elements(text, elements, code_spans)
 
         elements.sort(key=lambda x: x.start_pos)
         md.elements = elements
 
-    def _extract_multiline_elements(self, text: str, elements: List) -> None:
-        """提取多行元素（表格、列表）。"""
+    def _extract_multiline_elements(
+        self, text: str, elements: List[MarkdownElement], code_spans: List[Tuple[int, int]]
+    ) -> None:
+        """提取多行元素（表格、列表），忽略围栏代码块内部的行。"""
         lines = text.split("\n")
         current_pos = 0
+        span_index = 0
 
         table_lines = []
         list_lines = []
         table_start = -1
         list_start = -1
 
-        for i, line in enumerate(lines):
+        for line in lines:
             line_start = current_pos
             line_end = current_pos + len(line)
             current_pos = line_end + 1
 
+            while span_index < len(code_spans) and code_spans[span_index][1] <= line_start:
+                span_index += 1
+            in_code = span_index < len(code_spans) and code_spans[span_index][0] < line_end
+
             # Table detection
-            if "|" in line.strip() and line.strip():
+            if not in_code and "|" in line:
                 if not table_lines:
                     table_start = line_start
                 table_lines.append(line)
@@ -207,11 +214,11 @@ class MarkdownOutputParser(BaseOutputParser):
                     table_lines = []
 
             # List detection
-            if re.match(r'^\s*[-*+]\s+', line) or re.match(r'^\s*\d+\.\s+', line):
+            if not in_code and re.match(r'^\s*(?:[-*+]|\d+\.)\s+', line):
                 if not list_lines:
                     list_start = line_start
                 list_lines.append(line)
-            elif re.match(r'^\s*$', line) and list_lines:
+            elif not in_code and list_lines and not line.strip():
                 list_lines.append(line)
             else:
                 if list_lines:
