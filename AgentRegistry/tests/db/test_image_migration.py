@@ -339,8 +339,14 @@ def test_version_ordering_after_migration(legacy_conn):
 
 def test_service_id_stable_re_register_upserts(legacy_conn):
     """I3 主键稳定：迁移后按新契约（name+version）重注册同一镜像 ->
-    幂等 upsert 而非新增行；is_default / created_at 保留。"""
-    _seed_legacy_image(legacy_conn, "opencode", "v0.2.0", is_default=1)
+    幂等 upsert 而非新增行；is_default / created_at 保留。
+
+    上传者为普通用户：system 行现在受保护、不允许被用户覆盖（另有
+    专门用例覆盖该保护语义）。
+    """
+    _seed_legacy_image(
+        legacy_conn, "opencode", "v0.2.0", is_default=1, uploaded_by="user-01"
+    )
     init_schema(legacy_conn)
 
     backend = Backend("memory", legacy_conn)
