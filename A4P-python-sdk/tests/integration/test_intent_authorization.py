@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -28,9 +30,11 @@ async def _prepare_and_complete_intent(server: A4PServer, request: dict):  # noq
 
 @pytest.mark.parametrize("short_mandate", [True, False])
 def test_expired_intent_pending_releases_capacity(monkeypatch, short_mandate) -> None:
-    now = float(int(time.time()))
+    now = time.time()
     elapsed = 0.0
-    monkeypatch.setattr(intent_service.time, "time", lambda: now)
+    monkeypatch.setattr(
+        intent_service, "time", SimpleNamespace(time=lambda: now, strptime=time.strptime)
+    )
     monkeypatch.setattr(intent_service, "monotonic", lambda: elapsed)
     monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
 
@@ -41,7 +45,7 @@ def test_expired_intent_pending_releases_capacity(monkeypatch, short_mandate) ->
             "agentId": "agent-1",
             "userId": "user-1",
             "intent": {"actions": [{"name": "read_note", "params": {}}]},
-            "validitySeconds": 1 if short_mandate else lifetime + 60,
+            "validitySeconds": 60 if short_mandate else lifetime + 60,
         }
         server = A4PServer(require_user_signature=False)
         prepared = await server.prepare_intent_authorization(request)
@@ -51,7 +55,9 @@ def test_expired_intent_pending_releases_capacity(monkeypatch, short_mandate) ->
         assert len(server._intent._pending) == 1
 
         if short_mandate:
-            now += 1
+            now = calendar.timegm(
+                time.strptime(prepared.mandate["validTime"]["end"], "%Y-%m-%dT%H:%M:%SZ")
+            )
             expired = await server.complete_intent_authorization(
                 {"signedMandate": approve_user_mandate(prepared.mandate)}
             )
@@ -60,7 +66,9 @@ def test_expired_intent_pending_releases_capacity(monkeypatch, short_mandate) ->
         else:
             elapsed += lifetime
 
-        replacement = await server.prepare_intent_authorization(request)
+        replacement = await server.prepare_intent_authorization(
+            {**request, "validitySeconds": lifetime + 60}
+        )
         assert replacement.mandate is not None
         assert set(server._intent._pending) == {replacement.mandate["mandateId"]}
         replay = await server.complete_intent_authorization(
@@ -109,10 +117,12 @@ def test_concurrent_prepare_preserves_capacity_and_valid_retry(monkeypatch) -> N
 
 
 def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -> None:
-    now = float(int(time.time()))
+    now = time.time()
     started = threading.Event()
     release = threading.Event()
-    monkeypatch.setattr(intent_service.time, "time", lambda: now)
+    monkeypatch.setattr(
+        intent_service, "time", SimpleNamespace(time=lambda: now, strptime=time.strptime)
+    )
     monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
 
     def blocking_verify(*args, **kwargs):
@@ -129,7 +139,7 @@ def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -
             "agentId": "agent-1",
             "userId": "user-1",
             "intent": {"actions": [{"name": "read_note", "params": {}}]},
-            "validitySeconds": 1,
+            "validitySeconds": 60,
         }
         prepared = await server.prepare_intent_authorization(request)
         assert prepared.mandate is not None
@@ -138,9 +148,11 @@ def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -
         ))
         try:
             assert await asyncio.to_thread(started.wait, 5)
-            now += 1
+            now = calendar.timegm(
+                time.strptime(prepared.mandate["validTime"]["end"], "%Y-%m-%dT%H:%M:%SZ")
+            )
             with pytest.raises(IntentPendingCapacityError):
-                await server.prepare_intent_authorization(request)
+                await server.prepare_intent_authorization({**request, "validitySeconds": 120})
         finally:
             release.set()
 
@@ -148,7 +160,10 @@ def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -
         assert not rejected.approved
         assert rejected.intentToken is None
         assert rejected.verificationResult.code == "AUTHORIZATION_NOT_PENDING"
-        assert (await server.prepare_intent_authorization(request)).mandate is not None
+        replacement = await server.prepare_intent_authorization(
+            {**request, "validitySeconds": 120}
+        )
+        assert replacement.mandate is not None
 
     asyncio.run(run())
 
