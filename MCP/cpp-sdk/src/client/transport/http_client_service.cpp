@@ -681,6 +681,41 @@ void HttpClientService::DestroySocketContext(const std::shared_ptr<CurlSocketCon
     socketContexts_.erase(context->sockfd);
 }
 
+void HttpClientService::ApplyTlsCurlOptions(CURL* easyHandle, const HttpRequest& req)
+{
+    if (req.url.rfind("https://", 0) != 0) {
+        return;
+    }
+
+    curl_easy_setopt(easyHandle, CURLOPT_SSL_VERIFYPEER, config_.tlsVerifyPeer ? 1L : 0L);
+    curl_easy_setopt(easyHandle, CURLOPT_SSL_VERIFYHOST, config_.tlsVerifyHost ? 2L : 0L);
+    curl_easy_setopt(easyHandle, CURLOPT_SSLVERSION, config_.tlsMinVersion);
+
+    if (!config_.tlsCipherList.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_SSL_CIPHER_LIST, config_.tlsCipherList.c_str());
+    }
+
+    if (!config_.tlsCaFile.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_CAINFO, config_.tlsCaFile.c_str());
+    }
+
+    if (!config_.tlsCaPath.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_CAPATH, config_.tlsCaPath.c_str());
+    }
+
+    if (!config_.tlsClientCertFile.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_SSLCERT, config_.tlsClientCertFile.c_str());
+    }
+
+    if (!config_.tlsClientKeyFile.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_SSLKEY, config_.tlsClientKeyFile.c_str());
+    }
+
+    if (!config_.tlsClientKeyPassword.empty()) {
+        curl_easy_setopt(easyHandle, CURLOPT_KEYPASSWD, config_.tlsClientKeyPassword.c_str());
+    }
+}
+
 void HttpClientService::SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<RequestContext>& request)
 {
     const HttpRequest& req = request->request;
@@ -716,36 +751,7 @@ void HttpClientService::SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<
     }
     curl_easy_setopt(easyHandle, CURLOPT_CONNECTTIMEOUT_MS, config_.connectionTimeoutMs);
 
-    // Set TLS options
-    if (req.url.rfind("https://", 0) == 0) {
-        curl_easy_setopt(easyHandle, CURLOPT_SSL_VERIFYPEER, config_.tlsVerifyPeer ? 1L : 0L);
-        curl_easy_setopt(easyHandle, CURLOPT_SSL_VERIFYHOST, config_.tlsVerifyHost ? 2L : 0L);
-        curl_easy_setopt(easyHandle, CURLOPT_SSLVERSION, config_.tlsMinVersion);
-
-        if (!config_.tlsCipherList.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_SSL_CIPHER_LIST, config_.tlsCipherList.c_str());
-        }
-
-        if (!config_.tlsCaFile.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_CAINFO, config_.tlsCaFile.c_str());
-        }
-
-        if (!config_.tlsCaPath.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_CAPATH, config_.tlsCaPath.c_str());
-        }
-
-        if (!config_.tlsClientCertFile.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_SSLCERT, config_.tlsClientCertFile.c_str());
-        }
-
-        if (!config_.tlsClientKeyFile.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_SSLKEY, config_.tlsClientKeyFile.c_str());
-        }
-
-        if (!config_.tlsClientKeyPassword.empty()) {
-            curl_easy_setopt(easyHandle, CURLOPT_KEYPASSWD, config_.tlsClientKeyPassword.c_str());
-        }
-    }
+    ApplyTlsCurlOptions(easyHandle, req);
 
     // Set request headers
     struct curl_slist* headers = nullptr;

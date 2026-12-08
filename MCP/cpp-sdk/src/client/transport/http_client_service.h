@@ -314,6 +314,9 @@ private:
      */
     void SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<RequestContext>& request);
 
+    // HTTPS-only TLS options for SetupCurlHandle.
+    void ApplyTlsCurlOptions(CURL* easyHandle, const HttpRequest& req);
+
     // Idle-read requests have no CURLOPT_TIMEOUT_MS cap. A one-shot timer aborts them
     // only after timeoutMs with no received bytes. POST keeps the total-duration cap.
     void ArmIdleReadTimer();
