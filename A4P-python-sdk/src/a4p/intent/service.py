@@ -82,8 +82,8 @@ class IntentAuthorizationService:
             agent_id = str(request_payload.get("agentId") or "").strip()
             if not agent_id:
                 raise ValueError("agentId missing")
-            user_id = str(request_payload.get("userId") or "")
-            if not user_id.strip():
+            user_id = str(request_payload.get("userId") or "").strip()
+            if not user_id:
                 raise ValueError("userId missing")
             validity_raw = request_payload.get("validitySeconds")
             if validity_raw is None:
@@ -123,7 +123,7 @@ class IntentAuthorizationService:
             signing_options = (
                 await asyncio.to_thread(
                     self.user_signature_method.signing_options,
-                    user_id=user_id.strip(),
+                    user_id=user_id,
                     mandate=mandate,
                 )
                 if self.require_user_signature and self.user_signature_method is not None

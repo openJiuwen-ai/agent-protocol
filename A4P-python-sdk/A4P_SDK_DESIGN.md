@@ -234,7 +234,7 @@ Intent action 约束规则：
 
 #### `src/a4p/intent/service.py`
 
-`IntentAuthorizationService` 维护 `_pending[mandateId]`，提供：
+`IntentAuthorizationService` 维护 `_pending[mandateId]`。Intent prepare 将去掉首尾空白的 `userId` 用于查询凭据并保存在 pending 中，供 complete 验签和签发 token 使用。
 
 - `prepare()` 校验请求、签署 Mandate 并生成 signing options，在写入 pending 前清理过期条目。每个实例最多保留 128 条。满额时进程内调用抛出 `IntentPendingCapacityError`，HTTP 返回 503。
 - `complete()` 清理过期条目并按 `mandateId` 查找 pending。待完成状态在 Mandate 到期或开始准备满 10 分钟时失效，取较早者。验签和签发期间通过完成占位防止重复消费。有效期内的验签失败可以重试，成功后立即释放名额。

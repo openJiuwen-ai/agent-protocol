@@ -148,6 +148,8 @@ sequenceDiagram
 
 Prepare 响应与 Operation 一样一次返回 `mandate + signingOptions`。Intent mandate 使用高熵 `mandateId`，完整 `intent`、有效期、用户授权策略和最终 `displayText` 都进入 Server 签名。
 
+Python SDK 的 Intent prepare 会去掉 `userId` 的首尾空白，凭据查询、验签和 token 签发都使用该值。
+
 Complete 请求仅为 `{"signedMandate": {...}}`。
 
 Python SDK 每个服务实例最多保留 128 条待完成的 Intent 授权。待完成状态在 mandate 到期或开始准备满 10 分钟时失效，取较早者。达到容量上限时，HTTP prepare 返回 `503` 和 `INTENT_PENDING_LIMIT_REACHED`。已失效的待完成授权需要重新 prepare。

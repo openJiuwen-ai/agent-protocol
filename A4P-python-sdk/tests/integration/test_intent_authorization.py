@@ -168,6 +168,32 @@ def test_intent_expiring_during_verification_does_not_issue_token(monkeypatch) -
     asyncio.run(run())
 
 
+def test_intent_authorization_uses_normalized_user_id() -> None:
+    async def run() -> None:
+        server = A4PServer()
+        completed = await _prepare_and_complete_intent(
+            server,
+            {
+                "agentId": "agent-1",
+                "userId": "  user-1\t",
+                "intent": {"actions": [{"name": "read_note", "params": {}}]},
+            },
+        )
+
+        assert completed.approved is True, completed.rejectReason
+        assert completed.intentToken is not None
+        assert completed.intentToken["user"]["id"] == "user-1"
+        verified = await server.verify_intent_token(
+            {
+                "token": completed.intentToken,
+                "expected": {"action": "read_note", "params": {}, "userId": "user-1"},
+            }
+        )
+        assert verified.valid is True, verified.reason
+
+    asyncio.run(run())
+
+
 def test_prepare_complete_intent_preserves_agent_key_binding() -> None:
     """准备并完成 intent 授权时，生成的 mandate 和 token 应保留并校验 Agent 公钥绑定。"""
     async def run() -> None:
