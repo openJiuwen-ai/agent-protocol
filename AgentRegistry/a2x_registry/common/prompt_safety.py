@@ -11,10 +11,11 @@ Two defences, always applied together:
    folds whitespace, destroys marker-like bracket runs and every case variant
    of the boundary tokens, removes a leading instruction-style prefix and caps
    the length.
-2. :func:`format_untrusted_data_block` — serialises the sanitised records as
-   compact single-line JSON inside an unforgeable BEGIN/END data boundary,
-   with an explicit notice that everything inside the block is data, never
-   instructions.
+2. :func:`format_untrusted_data_block` — serialises the records as compact
+   single-line JSON inside an unforgeable BEGIN/END data boundary, with an
+   explicit notice that everything inside the block is data, never
+   instructions. It neutralises every string value again internally, so the
+   boundary holds even when a caller forgets step 1.
 
 Standard library only — safe to import from any prompt-building module.
 """
@@ -85,15 +86,25 @@ def sanitize_prompt_text(text, max_len: int = _DEFAULT_MAX_LEN) -> str:
 
 
 def format_untrusted_data_block(records: List[Dict[str, str]]) -> str:
-    """Serialise already-sanitised records as JSON lines inside a data boundary.
+    """Serialise records as JSON lines inside a data boundary.
 
-    JSON encoding turns every value into a quoted string literal, so quotes,
-    markers and (already-stripped) line breaks inside a value cannot terminate
-    the record or escape into the instruction layer. Callers must pass every
-    value through :func:`sanitize_prompt_text` first.
+    JSON encoding turns every value into a quoted string literal, so quotes
+    and (already-stripped) line breaks inside a value cannot terminate the
+    record or escape into the instruction layer.
+
+    Defence in depth: every *string* value is passed through
+    :func:`sanitize_prompt_text` again inside this function, so the
+    boundary-safety property does not depend on caller discipline — a caller
+    that forgets to sanitise can leak instruction-style text or boundary
+    markers into the record, but never break out of the data block.
+    Non-string values (e.g. numeric positions) are passed to JSON unchanged.
     """
     lines = [PROMPT_DATA_OPEN, _DATA_BOUNDARY_NOTICE]
     for rec in records:
-        lines.append(json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
+        safe_rec = {
+            key: sanitize_prompt_text(value) if isinstance(value, str) else value
+            for key, value in rec.items()
+        }
+        lines.append(json.dumps(safe_rec, ensure_ascii=False, separators=(",", ":")))
     lines.append(PROMPT_DATA_CLOSE)
     return "\n".join(lines)

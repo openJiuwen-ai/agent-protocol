@@ -40,9 +40,12 @@ from .node_splitter import NodeSplitter, NodeSplitResult
 logger = logging.getLogger(__name__)
 
 # Post-validation for LLM-produced category ids: a strict single-segment
-# schema, capped length. Anything else (empty, separators, ".."-style or
-# oversized ids) is rejected before it can enter the persisted taxonomy.
-_CATEGORY_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")
+# schema, capped length. An id must be one or more ``[A-Za-z0-9_]`` segments
+# joined by a single ``.`` or ``-`` separator. Runs of separators, leading or
+# trailing separators (``.a``, ``a.``, ``a-``), ``..``-style ids (``a..b``)
+# and anything over the length cap are all rejected before the id can enter
+# the persisted taxonomy (where it may later be used to build paths/URLs).
+_CATEGORY_ID_RE = re.compile(r"^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*$")
 _MAX_CATEGORY_ID_LEN = 128
 
 
