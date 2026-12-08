@@ -149,6 +149,43 @@ def test_get_list_pagination_headers(client):
     assert len(r.json()) == 2
 
 
+# ── GET /api/images size 上限 → 400 ─────────────────────────────
+
+def _limited_client(table_svc, limit=3):
+    set_image_service(ImageService(table_svc, max_page_size=limit))
+    return TestClient(_make_app())
+
+
+def test_get_list_size_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images", params={"size": 4})
+    assert r.status_code == 400
+    assert "size" in r.json()["detail"]
+    set_image_service(None)
+
+
+def test_get_list_all_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images")
+    assert r.status_code == 400
+    assert "result set" in r.json()["detail"]
+    set_image_service(None)
+
+
+def test_get_list_size_at_limit_ok(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images", params={"size": 3, "page": 1})
+    assert r.status_code == 200
+    assert r.headers["X-Total-Count"] == "3"
+    set_image_service(None)
+
+
 # ── GET /api/images/{name}/launch-spec ──────────────────────────
 
 def test_get_launch_spec_with_version(client):

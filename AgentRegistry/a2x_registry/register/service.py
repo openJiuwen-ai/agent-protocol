@@ -2310,9 +2310,9 @@ class RegistryTableService(TableRepo):
             return [], 0
 
         where, args = self._build_where(name, kind, query_filter)
-        if only_status is not None:
-            where += " AND COALESCE(json_extract(data, '$.status'), '运行') = ?"
-            args.append(only_status)
+        status_sql, status_args = self._status_where(only_status)
+        where += status_sql
+        args += status_args
 
         sql = f"SELECT * FROM {kind} WHERE {where}"
         count_args = tuple(args)
@@ -2331,6 +2331,36 @@ class RegistryTableService(TableRepo):
         else:
             total = len(entries)
         return entries, total
+
+    def count(
+        self,
+        name: str,
+        query_filter: Optional[dict] = None,
+        only_status: Optional[str] = None,
+    ) -> int:
+        """Filtered row count without materializing or sorting rows.
+
+        ``only_status`` semantics match ``query_paginated`` (missing
+        ``data.status`` defaults to 运行). Unknown registry → 0.
+        """
+        kind = self.get_kind(name)
+        if kind is None:
+            return 0
+        where, args = self._build_where(name, kind, query_filter)
+        status_sql, status_args = self._status_where(only_status)
+        return self._count_where(
+            kind, where + status_sql, tuple(args + status_args)
+        )
+
+    @staticmethod
+    def _status_where(only_status: Optional[str]) -> tuple[str, list]:
+        """WHERE fragment + args for the persisted-status push-down."""
+        if only_status is None:
+            return "", []
+        return (
+            " AND COALESCE(json_extract(data, '$.status'), '运行') = ?",
+            [only_status],
+        )
 
     def _count_where(
         self, kind: str, where: str, args: tuple,
