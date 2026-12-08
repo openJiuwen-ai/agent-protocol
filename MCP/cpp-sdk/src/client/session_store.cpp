@@ -100,9 +100,9 @@ std::size_t EncodedPrefixLength(const std::string& encoded, std::size_t maxLen)
     if (encoded[maxLen - 1] == '%') {
         return maxLen - 1;
     }
-    constexpr std::size_t PERCENT_AND_ONE_HEX = 2;
-    if (maxLen >= PERCENT_AND_ONE_HEX && encoded[maxLen - PERCENT_AND_ONE_HEX] == '%') {
-        return maxLen - PERCENT_AND_ONE_HEX;
+    constexpr std::size_t percentAndOneHex = 2;
+    if (maxLen >= percentAndOneHex && encoded[maxLen - percentAndOneHex] == '%') {
+        return maxLen - percentAndOneHex;
     }
     return maxLen;
 }
