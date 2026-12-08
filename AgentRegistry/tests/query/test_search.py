@@ -70,13 +70,12 @@ def test_search_route_passes_gate_full(full_app):
 
 
 def test_purge_dataset_drops_only_its_own_a2x_instances(monkeypatch):
-    """Deleting ``beta`` must drop only beta's own ``{dataset}_{mode}`` keys.
+    """Deleting ``beta`` must drop only beta's own cached instances.
 
     ``beta_extra`` and ``beta_extra_deep`` are separate datasets whose keys
     start with the same string prefix; a purge by string prefix would wipe
-    their caches too. ``purge_dataset`` returns early in lite installs, so
-    force the vector branch on to reach the A2X cache cleanup (Chroma's
-    best-effort clear degrades to a logged warning here).
+    their A2X caches too. The vector probe is forced on so the Chroma branch
+    is exercised; with chromadb absent it degrades to a logged warning.
     """
     from a2x_registry.a2x.search.a2x_search import VALID_MODES
     from a2x_registry.backend.services import search_service
@@ -89,6 +88,8 @@ def test_purge_dataset_drops_only_its_own_a2x_instances(monkeypatch):
     for dataset in ("beta", "beta_extra", "beta_extra_deep"):
         for mode in VALID_MODES:
             svc._a2x_instances[f"{dataset}_{mode}"] = object()
+        svc._vector_instances[dataset] = object()
+        svc._traditional_instances[dataset] = object()
     svc._a2x_instances["beta2_get_all"] = object()
 
     svc.purge_dataset("beta")
@@ -99,3 +100,42 @@ def test_purge_dataset_drops_only_its_own_a2x_instances(monkeypatch):
           for mode in VALID_MODES),
         "beta2_get_all",
     }
+    assert set(svc._vector_instances) == {"beta_extra", "beta_extra_deep"}
+    assert set(svc._traditional_instances) == {
+        "beta_extra", "beta_extra_deep",
+    }
+
+
+def test_purge_dataset_drops_caches_in_lite_install(monkeypatch, caplog):
+    """Lite installs have no Chroma index, but A2X and Traditional are
+    pure-LLM engines and cache in lite too; deleting a dataset must still
+    drop them. The vector probe is forced off, so the Chroma branch is
+    skipped and no Chroma import or warning should happen.
+    """
+    import logging
+
+    from a2x_registry.a2x.search.a2x_search import VALID_MODES
+    from a2x_registry.backend.services import search_service
+
+    monkeypatch.setattr(
+        search_service.feature_flags, "has", lambda feature: False
+    )
+
+    svc = search_service.SearchService()
+    for dataset in ("beta", "beta_extra"):
+        for mode in VALID_MODES:
+            svc._a2x_instances[f"{dataset}_{mode}"] = object()
+        svc._vector_instances[dataset] = object()
+        svc._traditional_instances[dataset] = object()
+
+    with caplog.at_level(logging.WARNING):
+        svc.purge_dataset("beta")
+
+    assert set(svc._a2x_instances) == {
+        f"beta_extra_{mode}" for mode in VALID_MODES
+    }
+    assert set(svc._vector_instances) == {"beta_extra"}
+    assert set(svc._traditional_instances) == {"beta_extra"}
+    assert not [
+        r for r in caplog.records if "Failed to clear ChromaDB" in r.getMessage()
+    ]
