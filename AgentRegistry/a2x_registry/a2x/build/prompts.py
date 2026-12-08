@@ -7,6 +7,11 @@ Node context is included for non-root nodes to scope keyword extraction and cate
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from a2x_registry.common.prompt_safety import (
+    format_untrusted_data_block,
+    sanitize_prompt_text,
+)
+
 
 # =============================================================================
 # Shared Dataclasses
@@ -38,14 +43,22 @@ class NodeSplitResult:
 # =============================================================================
 
 def format_services_for_prompt(services: List[Dict], max_desc_len: int = 150) -> str:
-    """Format services as 'name: description' lines."""
-    lines = []
+    """Format services as sanitised JSON records inside a data-boundary block.
+
+    Registered ``name``/``description`` is untrusted (indirect prompt
+    injection, CWE-74): values are neutralised (control chars, newlines,
+    boundary markers and instruction prefixes removed, length capped) and
+    JSON-encoded so they can never appear as raw prompt text next to the
+    trusted instructions.
+    """
+    records = []
     for svc in services:
-        desc = svc.get('description', 'No description')
-        if len(desc) > max_desc_len:
-            desc = desc[:max_desc_len] + "..."
-        lines.append(f"- {svc['name']}: {desc}")
-    return "\n".join(lines)
+        records.append({
+            "name": sanitize_prompt_text(str(svc.get('name', ''))),
+            "description": sanitize_prompt_text(
+                str(svc.get('description', '')), max_desc_len),
+        })
+    return format_untrusted_data_block(records)
 
 
 def format_categories_for_prompt(categories: Dict[str, dict]) -> str:
@@ -309,7 +322,7 @@ For each category provide:
 - boundary: What does NOT belong here (pointing to sibling categories)
 - decision_rule: "If the service primarily does X, classify here"
 
-Services (name: description):
+Services (JSON records inside the data boundary):
 {services_text}
 
 Output JSON:
@@ -388,14 +401,20 @@ def format_keywords_for_design(keywords: Dict[str, int]) -> str:
 
 
 def format_services_batch(services: List[Dict], max_desc_len: int = 150) -> str:
-    """Format a batch of services for keyword extraction."""
-    lines = []
+    """Format a batch of services for keyword extraction.
+
+    Same neutralisation as :func:`format_services_for_prompt`: untrusted
+    metadata is sanitised and JSON-encoded inside a data-boundary block.
+    """
+    records = []
     for svc in services:
-        desc = svc.get('description', 'No description')
-        if len(desc) > max_desc_len:
-            desc = desc[:max_desc_len] + "..."
-        lines.append(f"- [{svc['id']}] {svc['name']}: {desc}")
-    return "\n".join(lines)
+        records.append({
+            "id": sanitize_prompt_text(str(svc.get('id', ''))),
+            "name": sanitize_prompt_text(str(svc.get('name', ''))),
+            "description": sanitize_prompt_text(
+                str(svc.get('description', '')), max_desc_len),
+        })
+    return format_untrusted_data_block(records)
 
 
 # =============================================================================
@@ -521,9 +540,7 @@ def format_problem_services(
         cat_ids = result.get('category_ids', [])
         n_cats = len(cat_ids)
 
-        desc = svc.get('description', 'No description')
-        if len(desc) > 150:
-            desc = desc[:150] + "..."
+        desc = sanitize_prompt_text(svc.get('description', 'No description'), 150)
 
         if n_cats == 0:
             unclassified.append(f"  - {desc}")
