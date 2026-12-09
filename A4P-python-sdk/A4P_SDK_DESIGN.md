@@ -236,7 +236,7 @@ Intent action 约束规则：
 
 `IntentAuthorizationService` 维护 `_pending[mandateId]`。Intent prepare 将去掉首尾空白的 `userId` 用于查询凭据并保存在 pending 中，供 complete 验签和签发 token 使用。
 
-- `prepare()` 校验请求、签署 Mandate 并生成 signing options，在写入 pending 前清理过期条目。每个实例最多保留 128 条。满额时进程内调用抛出 `IntentPendingCapacityError`，HTTP 返回 503。
+- `prepare()` 校验请求、签署 Mandate 并生成 signing options，在写入 pending 前清理过期条目。每个实例最多保留 128 条。满额时进程内调用抛出 `IntentPendingCapacityError`，可通过 `from a4p import IntentPendingCapacityError` 导入并捕获，HTTP 返回 503。
 - `complete()` 清理过期条目并按 `mandateId` 查找 pending。待完成状态在 Mandate 到期或开始准备满 10 分钟时失效，取较早者。验签和签发期间通过完成占位防止重复消费。有效期内的验签失败可以重试，成功后立即释放名额。
 - `verify_token()`：先无状态验 token 和 scope，再原子消费可选执行额度；
 - `_consume_token_usage()`：把使用量写入可替换 usage store，存储失败时 fail closed。

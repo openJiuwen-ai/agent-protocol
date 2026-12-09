@@ -9,9 +9,11 @@ modules:
 files:
   - A4P-python-sdk/src/a4p/intent/service.py
   - A4P-python-sdk/src/a4p/errors.py
+  - A4P-python-sdk/src/a4p/__init__.py
   - A4P-python-sdk/src/a4p/http_server.py
   - A4P-python-sdk/tests/integration/test_intent_authorization.py
   - A4P-python-sdk/tests/integration/test_http.py
+  - A4P-python-sdk/tests/unit/test_types_and_keys.py
 designs: []
 design_note: 在既有 Python SDK 授权流程中限制待完成状态的生命周期和容量。
 ---
@@ -25,3 +27,5 @@ design_note: 在既有 Python SDK 授权流程中限制待完成状态的生命�
 以 `upstream/develop` 的 `9e9a8ea` 为基线，在 Python 3.13.9 环境运行 SDK 全量测试，406 项通过。回归覆盖两种过期条件、容量释放、并发 prepare、有效重试、验签期间过期以及真实 HTTP 503 响应。范围为 Python SDK 的进程内服务及 HTTP 入口。
 
 2026-12-08 检视发现，prepare 用去掉首尾空白的 `userId` 查询凭据，但待完成记录保留了原始值，导致 complete 对这类请求验签失败。现在查询凭据、待完成记录、验签和 token 签发共用 prepare 归一化后的 `userId`。新增 Ed25519 签名授权回归，验证带首尾空白的 ID 能完成授权，并用归一化的 ID 校验签发的 token。SDK 全量测试 407 项通过。
+
+2026-12-09 补齐包顶层 `IntentPendingCapacityError` 导入及 `__all__`，使公开 prepare 的容量异常可按现有协议异常约定捕获。容量回归改为从包顶层导入，新增公共导出回归确认顶层类型与错误模块定义一致，并已加入 `__all__`。SDK 全量测试 408 项通过。

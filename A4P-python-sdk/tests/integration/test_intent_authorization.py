@@ -8,8 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from a4p import approve_user_mandate
-from a4p.errors import IntentPendingCapacityError
+from a4p import IntentPendingCapacityError, approve_user_mandate
 from a4p.intent import mandate as intent_mandate
 from a4p.intent import service as intent_service
 from a4p.intent import token as intent_token
