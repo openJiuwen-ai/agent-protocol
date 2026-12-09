@@ -85,9 +85,16 @@ def _operation_mandate_from_payload(payload: Any) -> OperationMandate | None:
 class A4PClient:
     """Small async HTTP client for A4P server endpoints."""
 
-    def __init__(self, *, base_url: str | None = None, timeout: float | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        registration_authorization: str | None = None,
+    ) -> None:
         self.base_url = (base_url or default_a4p_base_url()).rstrip("/")
         self.timeout = timeout if timeout is not None else default_a4p_timeout()
+        self._registration_authorization = registration_authorization
 
     async def prepare_intent_authorization(
         self,
@@ -178,6 +185,8 @@ class A4PClient:
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
+        if path.startswith("/a4p/v1/user-credentials/") and self._registration_authorization:
+            req.add_unredirected_header("Authorization", self._registration_authorization)
         try:
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:

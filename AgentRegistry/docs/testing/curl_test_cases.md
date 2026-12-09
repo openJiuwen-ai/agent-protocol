@@ -104,7 +104,7 @@ curl -X POST http://127.0.0.1:8000/api/images \
 
 > **name / version 校验（宽松）**：两者仍按不透明字符串透传，但会被用作 URL path 段（`DELETE /api/images/{name}/{version}`、`/launch-spec` 等）。为保证创建出来的记录后续一定能被寻址/删除，创建时只做最小校验：单项长度 ≤ 1024 字符；不得含 `/` 或控制字符（`\x00-\x1f`、`\x7f`）；不得为 `.` 或 `..`（HTTP 客户端会归一化）；`name` 额外不得含 `|`——它是 `image_sid` 中 name/version 的分隔符，出现在 name 里会让 `("a|b","c")` 与 `("a","b|c")` 撞同一主键（`version` 里的 `|` 不受限）；`name` + `version` 按最坏情况百分号编码后需能放进常见 8 KB 请求行（约 7 KB 预算，避免长中文名组合把 DELETE URL 撑爆）。其余字符（`:`、中文、空格等）原样接受，不做语义校验。约束为代码内常量，不提供对外配置。
 
-**错误**：`runtime_spec` 缺失 -> `422`（pydantic 校验错误）；`version` 与过渡期 `framework_version` 均缺失 -> `400`；`name` / `version` / `framework_version` 超过 1024 字符、含 `/` 或控制字符、取值为 `.` / `..`，`name` 含 `|`，或 `name` + `version` 编码后超出路径预算 -> `422`。
+**错误**：`runtime_spec` 缺失 -> `422`（pydantic 校验错误）；`version` 与过渡期 `framework_version` 均缺失 -> `400`；`uploaded_by` 为内置行保留身份 `system` -> `400`（防止覆写内置行或伪造不可删除的 system 行）；`name` / `version` / `framework_version` 超过 1024 字符、含 `/` 或控制字符、取值为 `.` / `..`，`name` 含 `|`，或 `name` + `version` 编码后超出路径预算 -> `422`。
 
 **数据库验证**：
 ```bash
@@ -162,6 +162,22 @@ curl 'http://127.0.0.1:8000/api/images?framework=opencode'
 ```
 
 **效果**：扁平数组返回（一条目 = 一个 name 的一个版本），`runtime_spec` 为不透明透传。排序 `name asc, version_key desc`（同 name 新版本在前）。不传参数返回全部；`?name=` 按主键过滤，`?framework=` 按展示字段过滤。支持 `?size` / `?page` 分页。
+
+**分页上限**：`size` 与全量结果数均受 `A2X_REGISTRY_MAX_PAGE_SIZE`（默认 4000）约束，严格大于即 `400`。`size=-1`（默认，返回全部）时若匹配行数 > 上限同样 `400`，需改用分页；等于上限放行。
+
+```bash
+# 单页超过上限 → 400
+curl -i 'http://127.0.0.1:8000/api/images?size=4001'
+# 预期：400，detail 含 "size=4001 exceeds max page size 4000"
+
+# 边界放行（等于上限）
+curl -i 'http://127.0.0.1:8000/api/images?size=4000&page=1'
+# 预期：200（行数不足时返回实际行）
+
+# 默认全量但匹配行数 > 上限 → 400（提示分页）
+curl -i 'http://127.0.0.1:8000/api/images'
+# 预期：镜像版本数 > 4000 时 400，detail 含 "result set (...) exceeds max page size 4000"
+```
 
 **数据库验证**：
 ```bash
@@ -264,6 +280,7 @@ sqlite3 "$A2X_REGISTRY_DB" \
 
 **接口**：`PATCH /api/images/{name}/{version}`
 **场景**：镜像登记后只改部分可变字段（如 `description`），无需整条重注册覆盖。
+**保护**：`uploaded_by="system"` 的内置行不可改写，返回 `400`（内置载体由启动预置维护）。
 
 ```bash
 # 改纯文本字段 + 接入方式数组（未给字段保留旧值）
@@ -339,7 +356,7 @@ curl -X DELETE http://127.0.0.1:8000/api/images/opencode/v0.2.0
 ```
 
 **效果**：先校验无在用实例（**主键关联优先**：实例行带 `image_name` 时按 `image_name + version` 匹配；无 `image_name` 的存量行退回 `framework + framework_version` 匹配，方向保守）-> 删镜像仓文件 -> 删条目（删的是默认版本则把最新版补为默认）。
-**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`。
+**错误**：仍有在用实例 -> `409 {"detail":"image opencode@v0.2.0 still has N in-use instance(s); cannot deregister"}`；`uploaded_by="system"` 的内置行 -> `400`（内置载体不可删除）。
 
 **数据库验证**：
 ```bash
@@ -542,6 +559,18 @@ curl 'http://127.0.0.1:8000/api/instances?node=192.168.0.12&include_unhealthy=tr
 
 **效果**：`status` 为落库字段（`data.status`：运行 / 停止 / 异常，gateway 据元戎 List 经 PATCH 写入，注册中心不派生）；`include_unhealthy=false` 默认只回 `运行`（`停止`/`异常` 均被过滤，SQL 下推 `COALESCE(json_extract(data,'$.status'),'运行')='运行'`）。
 **支持的 filter key**：`include_unhealthy` / `node` / `framework` / `kind` / `user`（白名单）。不在白名单的 key（如 `instance_id`、`foo`）**被忽略、无过滤效果，仍返回 `200` 全集**（`instance_id` 不是查询维度，需求澄清 §1.1；与 OpenAPI 契约一致，未知 query 参数按忽略语义处理）。
+
+**分页上限**：`size` 与全量结果数均受 `A2X_REGISTRY_MAX_PAGE_SIZE`（默认 4000）约束，严格大于即 `400`。`size=-1`（默认）时按当前过滤后的行数判定（`include_unhealthy=false` 只数 `运行` 行，`true` 数全部），超上限 `400`，需改用分页。
+
+```bash
+# 单页超过上限 → 400
+curl -i 'http://127.0.0.1:8000/api/instances?size=4001'
+# 预期：400，detail 含 "size=4001 exceeds max page size 4000"
+
+# 含异常全量但行数 > 上限 → 400（运维诊断也需分页）
+curl -i 'http://127.0.0.1:8000/api/instances?include_unhealthy=true'
+# 预期：实例行数 > 4000 时 400，detail 含 "result set (...) exceeds max page size 4000"
+```
 
 **数据库验证**：
 ```bash

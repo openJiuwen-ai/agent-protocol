@@ -12,7 +12,8 @@ Routes (mounted at app level, prefix ``/api/images``):
 ``name`` is the image primary key (the old ``{framework}`` paths are gone);
 ``framework`` remains a plain display filter. query returns flat rows (not
 grouped by name). Pagination headers (``X-Total-Count`` etc.) are set when
-``size > 0``.
+``size > 0``. ``size`` and the unpaginated result count are bounded by
+``A2X_REGISTRY_MAX_PAGE_SIZE`` (default 4000); exceeding it returns 400.
 
 etcd backend infrastructure failures (``EtcdError``: unreachable / timeout /
 CAS conflict) map to HTTP 502 on every route.
@@ -45,6 +46,7 @@ from .models import (
     SetDefaultResponse,
     UpdateImageRequest,
 )
+from .service import SYSTEM_UPLOADED_BY
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +69,17 @@ def _resolve_service():
 @router.post("", response_model=ImageRegisterResponse)
 async def register_image(req: RegisterImageRequest):
     svc = _resolve_service()
+    # uploaded_by 由调用方自填，system 是内置行的保留身份：HTTP 注册路径
+    # 若接受该值，既可整体覆写内置行，也可伪造出接口无法删除的 system 行。
+    # system 写入能力只保留给种子逻辑（ImageService.ensure_system_image）。
+    if req.uploaded_by == SYSTEM_UPLOADED_BY:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"{SYSTEM_UPLOADED_BY!r} is a reserved uploader identity "
+                "for built-in images"
+            ),
+        )
     # 过渡期兼容：version 缺省时回退 deprecated framework_version。
     version = req.version or req.framework_version
     try:
@@ -113,6 +126,8 @@ async def list_images(
             size=size,
             page=page,
         )
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except EtcdError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     if size > 0:
@@ -188,6 +203,8 @@ async def deregister_image(name: str, version: str):
         return svc.deregister(name, version)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except ImageInUseError as exc:
         # 按 OpenAPI ImageInUseError schema 组装结构化错误体：
         # {code: image_in_use, detail, instances: [service_id, ...]}

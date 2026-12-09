@@ -239,6 +239,42 @@ def test_query_empty_returns_empty(image_svc: ImageService):
     assert total == 0
 
 
+# ── query size 上限（计数前置早拒，阈值经构造注入）─────────────
+
+def test_query_size_over_limit_rejected(table_svc):
+    svc = ImageService(table_svc, max_page_size=3)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _reg(svc, ver=ver)
+    with pytest.raises(ImageValidationError):
+        svc.query(size=4)
+
+
+def test_query_all_over_limit_rejected(table_svc):
+    svc = ImageService(table_svc, max_page_size=3)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _reg(svc, ver=ver)
+    with pytest.raises(ImageValidationError):
+        svc.query(size=-1)
+
+
+def test_query_all_within_limit_ok(table_svc):
+    svc = ImageService(table_svc, max_page_size=3)
+    for ver in ["v0.3.0", "v0.2.0", "v0.1.0"]:
+        _reg(svc, ver=ver)
+    rows, total = svc.query(size=-1)
+    assert total == 3
+    assert len(rows) == 3
+
+
+def test_query_size_at_limit_boundary_ok(table_svc):
+    svc = ImageService(table_svc, max_page_size=3)
+    for ver in ["v0.3.0", "v0.2.0", "v0.1.0"]:
+        _reg(svc, ver=ver)
+    rows, total = svc.query(size=3, page=1)
+    assert total == 3
+    assert len(rows) == 3
+
+
 # ── update_image (§8 partial update) ───────────────────────────
 
 def test_update_single_data_field(image_svc: ImageService):

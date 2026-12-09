@@ -18,7 +18,7 @@
 ## Java 项目（A4P-java-sdk）
 
 - Java 17；javadoc doclint 强制，公共 API 注释需通过 doclint。
-- 序列化/签名遵循 docs/serialization_and_signature_rules.md，与 Python/ArkTS SDK 保持一致。
+- 序列化/签名遵循 A4P-java-sdk/docs/serialization_and_signature_rules.md，与 Python/ArkTS SDK 保持一致。
 
 ## ArkTS 项目（A4P-arkts-sdk）
 

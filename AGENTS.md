@@ -68,6 +68,7 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 - `.agents/skills/jw-dev/SKILL.md`：开发、测试、契约同步及 feature / bugfix 记忆维护。
 - `.agents/skills/jw-review/SKILL.md`：代码检视入口；按 agent-protocol 技术定位、项目 AGENTS/spec 审视工作区、提交或分支差异，核对跨层影响、兼容与回归证据并交接复查，不限定 PR 场景。
 - `.agents/skills/jw-testing/SKILL.md`：独立撰写与维护转测文档，输出暂存本地被忽略的 designs/testing/，不进入设计生命周期或索引。
+- `.agents/skills/jw-docs/SKILL.md`：用户文档维护；代码变更收尾时审视根 README（中英）、各项目 README、根 docs/、项目内 docs 与 examples/ 是否需要同步，中文为权威源、英文对称。
 
 **编码开发必须使用 jw-coding-flow**：凡是实现特性、修复缺陷、重构或补写测试等改动代码的任务，动手前先读取
 `.agents/skills/jw-coding-flow/SKILL.md`，按其阶段路由与强制要求选择 jw-design / jw-dev 等阶段 skill，不得跳过直接改代码。
