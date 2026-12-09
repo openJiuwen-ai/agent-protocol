@@ -24,6 +24,7 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261204_1540_credential_registration_auth](bugfix/A4P-python-sdk/B_20261204_1540_credential_registration_auth.md) | B | A4P HTTP 凭据注册绑定已认证用户 | Yukuan Jia | 无独立 D：落实 A4P 协议 §5.5 的部署层鉴权边界，以 HTTP 层的身份绑定修复既有注册入口。 |
+| [B_20261204_1640_intent_pending_limits](bugfix/A4P-python-sdk/B_20261204_1640_intent_pending_limits.md) | B | 限制 A4P Intent 待完成授权的容量与有效期 | Yukuan Jia | 无独立 D：在既有 Python SDK 授权流程中限制待完成状态的生命周期和容量。 |
 
 <a id="module-unclassified"></a>
 

@@ -6,10 +6,12 @@ import asyncio
 import calendar
 import threading
 import time
+from dataclasses import dataclass
+from time import monotonic
 from typing import Any
 
 from a4p.authorization_common import error_code, mandate_matches_pending, payload
-from a4p.errors import UserCredentialNotRegisteredError
+from a4p.errors import IntentPendingCapacityError, UserCredentialNotRegisteredError
 from a4p.intent.mandate import (
     IntentDisplayTextRenderer,
     create_intent_mandate,
@@ -23,11 +25,28 @@ from a4p.mandate_security import mandate_identifier
 from a4p.types import (
     IntentAuthorizationRequest,
     IntentAuthorizationResponse,
+    IntentMandate,
     TokenVerificationRequest,
     TokenVerificationResponse,
     VerificationResult,
 )
 from a4p.user_signature import A4PUserSignatureMethod
+
+
+MAX_PENDING_INTENT_AUTHORIZATIONS = 128
+MAX_PENDING_INTENT_AGE_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class _PendingIntent:
+    mandate: IntentMandate
+    server: str
+    user_id: str
+    mandate_deadline: int
+    pending_deadline: float
+
+    def is_expired(self, *, now: float, elapsed: float) -> bool:
+        return now >= self.mandate_deadline or elapsed >= self.pending_deadline
 
 
 class IntentAuthorizationService:
@@ -47,13 +66,11 @@ class IntentAuthorizationService:
         self.require_user_signature = require_user_signature
         self.user_signature_method = user_signature_method
         self.token_usage_store = token_usage_store
-        self._pending: dict[str, dict[str, Any]] = {}
-        # Verification now runs in a worker thread, so two concurrent complete
-        # requests for the same mandate could both pass verification and both
-        # mint a token. Reserve the mandate for the duration of one completion
-        # to keep the "one authorization, one token" guarantee.
+        self._pending: dict[str, _PendingIntent] = {}
+        # Lookup, admission, pruning and completion claims share one lock
+        # because completion verifies and consumes pending entries in a worker.
         self._completions_in_flight: set[str] = set()
-        self._completions_lock = threading.Lock()
+        self._pending_lock = threading.Lock()
 
     async def prepare(
         self,
@@ -77,8 +94,10 @@ class IntentAuthorizationService:
                 validity_seconds = validity_raw
             if "executionPolicy" in intent and intent.get("executionPolicy") is None:
                 raise ValueError("executionPolicy must include maxExecutions")
+            server = str(request_payload.get("server") or self.server_id)
+            pending_deadline = monotonic() + MAX_PENDING_INTENT_AGE_SECONDS
             mandate = create_intent_mandate(
-                server=str(request_payload.get("server") or self.server_id),
+                server=server,
                 agent_id=agent_id,
                 actions=intent.get("actions"),
                 execution_policy=intent.get("executionPolicy") if "executionPolicy" in intent else None,
@@ -98,6 +117,9 @@ class IntentAuthorizationService:
                 display_text_renderer=self.display_text_renderer,
             )
             mandate_id = mandate_identifier(mandate)
+            mandate_deadline = calendar.timegm(
+                time.strptime(mandate["validTime"]["end"], "%Y-%m-%dT%H:%M:%SZ")
+            )
             signing_options = (
                 await asyncio.to_thread(
                     self.user_signature_method.signing_options,
@@ -119,7 +141,16 @@ class IntentAuthorizationService:
                 rejectReason=str(exc),
                 verificationResult=VerificationResult.fail(str(exc), "MANDATE_INVALID"),
             )
-        self._pending[mandate_id] = {"request": request_payload, "mandate": mandate}
+        pending = _PendingIntent(mandate, server, user_id, mandate_deadline, pending_deadline)
+        with self._pending_lock:
+            now = time.time()
+            elapsed = monotonic()
+            self._prune_expired(now, elapsed)
+            if pending.is_expired(now=now, elapsed=elapsed):
+                return self._expired_response()
+            if len(self._pending) >= MAX_PENDING_INTENT_AUTHORIZATIONS:
+                raise IntentPendingCapacityError()
+            self._pending[mandate_id] = pending
         return IntentAuthorizationResponse(
             mandate=mandate,
             signingOptions=signing_options,
@@ -142,14 +173,19 @@ class IntentAuthorizationService:
                 rejectReason=str(exc),
                 verificationResult=VerificationResult.fail(str(exc), "MANDATE_INVALID"),
             )
-        pending = self._pending.get(mandate_id)
+        with self._pending_lock:
+            self._prune_expired(time.time(), monotonic())
+            pending = self._pending.get(mandate_id)
+            already_completing = mandate_id in self._completions_in_flight
+            if pending is not None and not already_completing:
+                self._completions_in_flight.add(mandate_id)
         if pending is None:
             return IntentAuthorizationResponse(
                 approved=False,
                 rejectReason=f"No pending intent authorization: {mandate_id}",
                 verificationResult=VerificationResult.fail("No pending intent authorization", "AUTHORIZATION_NOT_PENDING"),
             )
-        if not self._claim_completion(mandate_id):
+        if already_completing:
             # The previous request for this mandate is still verifying: issuing
             # a second token would break the one-authorization-one-token rule.
             return IntentAuthorizationResponse(
@@ -179,32 +215,46 @@ class IntentAuthorizationService:
         mandate_id: str,
         completion: asyncio.Future[Any],
     ) -> None:
-        self._release_completion(mandate_id)
+        with self._pending_lock:
+            self._completions_in_flight.discard(mandate_id)
+            pending = self._pending.get(mandate_id)
+            if pending is not None and pending.is_expired(now=time.time(), elapsed=monotonic()):
+                self._pending.pop(mandate_id)
         if not completion.cancelled():
             # 等待方可能已经取消，取走异常以免留下 "never retrieved" 警告。
             completion.exception()
 
-    def _claim_completion(self, mandate_id: str) -> bool:
-        with self._completions_lock:
-            if mandate_id in self._completions_in_flight:
-                return False
-            self._completions_in_flight.add(mandate_id)
-            return True
+    def _prune_expired(self, now: float, elapsed: float) -> None:
+        """Reclaim expired entries with the pending lock held."""
+        expired = [
+            mandate_id
+            for mandate_id, pending in self._pending.items()
+            if pending.is_expired(now=now, elapsed=elapsed)
+            and mandate_id not in self._completions_in_flight
+        ]
+        for mandate_id in expired:
+            self._pending.pop(mandate_id)
 
-    def _release_completion(self, mandate_id: str) -> None:
-        with self._completions_lock:
-            self._completions_in_flight.discard(mandate_id)
+    @staticmethod
+    def _expired_response() -> IntentAuthorizationResponse:
+        reason = "Pending intent authorization has expired"
+        return IntentAuthorizationResponse(
+            approved=False,
+            rejectReason=reason,
+            verificationResult=VerificationResult.fail(reason, "AUTHORIZATION_NOT_PENDING"),
+        )
 
     def _complete_claimed(
         self,
         mandate_id: str,
         signed_mandate: dict[str, Any],
-        pending: dict[str, Any],
+        pending: _PendingIntent,
     ) -> IntentAuthorizationResponse:
         # 本方法整体在工作线程里执行：验签之后的 commit（摘 pending、签发 token）
         # 必须紧跟着完成，不能在事件循环上另起一段，否则取消会让两者分裂。
-        payload = pending["request"]
-        mandate = pending["mandate"]
+        if pending.is_expired(now=time.time(), elapsed=monotonic()):
+            return self._expired_response()
+        mandate = pending.mandate
         if not mandate_matches_pending(
             signed_mandate,
             mandate,
@@ -222,8 +272,8 @@ class IntentAuthorizationService:
         # event loop precisely so that wait cannot stall other connections.
         valid, reason = verify_intent_mandate(
             signed_mandate,
-            expected_server=str(payload.get("server") or self.server_id),
-            expected_user_id=str(payload.get("userId") or ""),
+            expected_server=pending.server,
+            expected_user_id=pending.user_id,
             require_user_signature=self.require_user_signature,
             user_signature_method=self.user_signature_method,
         )
@@ -234,10 +284,13 @@ class IntentAuthorizationService:
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, error_code(reason, "MANDATE")),
             )
-        self._pending.pop(mandate_id, None)
+        with self._pending_lock:
+            if pending.is_expired(now=time.time(), elapsed=monotonic()):
+                return self._expired_response()
+            self._pending.pop(mandate_id)
         token = issue_intent_token(
             signed_mandate,
-            user_id=str(payload.get("userId") or "user:unknown"),
+            user_id=pending.user_id,
             verified_mandate=True,
         )
         return IntentAuthorizationResponse(
