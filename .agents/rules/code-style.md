@@ -8,7 +8,7 @@
 - 保持修改处的现有风格；一次改动只针对一个项目。
 - 不运行仓库未配置的格式化工具或静态检查，也不在任务中临时引入新工具链。
 
-## Python 项目（A4P-python-sdk / AgentRegistry / intelli_router / openjiuwen-e2a）
+## Python 项目（A4P-python-sdk / AgentRegistry / intelli_router / e2a-python-sdk）
 
 - 遵循 PEP 8，新增公共 API 使用类型注解；版本要求以各项目 pyproject.toml 为准。
 - 库代码不用 `print()`，使用各项目既有 logging 入口。

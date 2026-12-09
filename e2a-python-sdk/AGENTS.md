@@ -1,8 +1,8 @@
 ---
-description: Project instructions for AI coding assistants in openjiuwen-e2a.
+description: Project instructions for AI coding assistants in e2a-python-sdk.
 ---
 
-# openjiuwen-e2a
+# e2a-python-sdk
 
 E2A 信封协议共享数据包：发行名 `openjiuwen-e2a`，导入名 `e2a`，
 是 jiuwenswarm 与 agent-gateway 之间的协议数据契约。
@@ -37,5 +37,5 @@ E2A 信封协议共享数据包：发行名 `openjiuwen-e2a`，导入名 `e2a`�
 ## Docs & Memory
 
 - 协议说明见 `README.md`；行为变化同步 README 与测试。
-- 开发过程资产在仓根 `.agents/agent-docs/`；`modules` 用 `openjiuwen-e2a/<path>`，
-  spec 放 `specs/openjiuwen-e2a/`，bugfix 放 `bugfix/openjiuwen-e2a/`。
+- 开发过程资产在仓根 `.agents/agent-docs/`；`modules` 用 `e2a-python-sdk/<path>`，
+  spec 放 `specs/e2a-python-sdk/`，bugfix 放 `bugfix/e2a-python-sdk/`。

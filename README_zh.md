@@ -73,7 +73,7 @@ agent-protocol/
 ├── A4P-java-sdk/         # A4P Java 支付意图 SDK、规范化 JSON 规则与示例
 ├── A4P-arkts-sdk/        # A4P ArkTS（HarmonyOS）支付意图 HAR 库与端侧测试
 ├── intelli_router/       # IntelliRouter LLM 代理 SDK、测试与示例
-├── openjiuwen-e2a/       # E2A 统一信封协议共享数据包（内部组件，供 jiuwenswarm / agent-gateway 消费）
+├── e2a-python-sdk/       # E2A 统一信封协议共享数据包（发行名 openjiuwen-e2a，内部组件，供 jiuwenswarm / agent-gateway 消费）
 ├── scripts/              # 仓库级 CI 构建/测试入口（build-sdk.sh、run-ut.sh）
 └── docs/                 # 总文档目录（教程、操作指南、参考与架构说明）
 ```

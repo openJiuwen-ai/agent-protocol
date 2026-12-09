@@ -74,7 +74,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 
 ### openjiuwen-e2a (`openjiuwen-e2a`)
 
-[README](../../../openjiuwen-e2a/README.md) (package role, layout, consumption; the full E2A protocol spec lives in the agent-gateway repository at `docs/zh|en/reference/e2a-protocol.md`)
+[README](../../../e2a-python-sdk/README.md) (package role, layout, consumption; the full E2A protocol spec lives in the agent-gateway repository at `docs/zh|en/reference/e2a-protocol.md`)
 
 ---
 
