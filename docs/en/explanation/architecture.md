@@ -16,7 +16,7 @@ agent-protocol/
 │   A4P-python-sdk      verifiable user authorization (Operation / Intent Mandates)
 │   A4P-java-sdk        payment-intent protocol (server side, JVM)
 │   A4P-arkts-sdk       payment-intent protocol (device side, HarmonyOS)
-│   openjiuwen-e2a      the E2A unified envelope (internal shared package)
+│   e2a-python-sdk      the E2A unified envelope (internal shared package)
 ├── Service facilities ────────────────────────────────────────
 │   AgentRegistry/      A2X Registry: service registration, discovery, coordination
 │   intelli_router/     IntelliRouter: LLM deployment pooling and intelligent routing

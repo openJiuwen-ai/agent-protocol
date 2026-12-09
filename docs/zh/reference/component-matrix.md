@@ -74,7 +74,7 @@
 
 ### openjiuwen-e2a（`openjiuwen-e2a`）
 
-[README](../../../openjiuwen-e2a/README.md)（包定位、结构、消费方式；完整 E2A 协议规范位于 agent-gateway 仓库的 `docs/zh|en/reference/e2a-protocol.md`）
+[README](../../../e2a-python-sdk/README.md)（包定位、结构、消费方式；完整 E2A 协议规范位于 agent-gateway 仓库的 `docs/zh|en/reference/e2a-protocol.md`）
 
 ---
 

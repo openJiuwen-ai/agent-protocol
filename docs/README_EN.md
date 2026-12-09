@@ -55,7 +55,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 | A4P Java SDK | [README](../A4P-java-sdk/README.md) · [API reference](../A4P-java-sdk/docs/API.md) · [Canonical JSON and signature rules](../A4P-java-sdk/docs/serialization_and_signature_rules.md) |
 | A4P ArkTS SDK | [README](../A4P-arkts-sdk/README.md) |
 | IntelliRouter | [README](../intelli_router/README.md) · [API reference](../intelli_router/API.md) |
-| openjiuwen-e2a | [README](../openjiuwen-e2a/README.md) |
+| openjiuwen-e2a | [README](../e2a-python-sdk/README.md) |
 
 The full inventory (per-module design docs, testing notes, and deployment guides) is in [Component matrix](en/reference/component-matrix.md) section 4.
 
