@@ -8,6 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from a4p import A4PClient, InMemoryCredentialStore
+from a4p.intent import service as intent_service
 from a4p.user_signature.ed25519 import RegisteredEd25519Method, ed25519_public_jwk
 from a4p.user_signature.webauthn import WebAuthnSignatureMethod
 from a4p.http_server import A4PHTTPServer, a4p_http_port
@@ -32,6 +33,38 @@ async def _authenticate_test_registration(authorization: str) -> str | None:
         "Bearer registration-2": "user-2",
         "Bearer registration-3": "user-3",
     }.get(authorization)
+
+
+def test_http_intent_prepare_returns_503_when_pending_is_full(monkeypatch) -> None:
+    monkeypatch.setattr(intent_service, "MAX_PENDING_INTENT_AUTHORIZATIONS", 1)
+    body = json.dumps({
+        "agentId": "agent-1",
+        "userId": "user-1",
+        "intent": {"actions": [{"name": "read_note", "params": {}}]},
+    }).encode("utf-8")
+    request = (
+        b"POST /a4p/v1/intent-authorizations/prepare HTTP/1.1\r\n"
+        b"Host: localhost\r\n"
+        + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+        + body
+    )
+
+    async def run() -> None:
+        server = A4PHTTPServer(
+            A4PServer(require_user_signature=False), host="127.0.0.1", port=0
+        )
+        await server.start()
+        try:
+            first = await _raw_http_request(server.port, request)
+            assert first.startswith(b"HTTP/1.1 200 OK")
+            second = await _raw_http_request(server.port, request)
+            headers, response = second.split(b"\r\n\r\n", 1)
+            assert headers.startswith(b"HTTP/1.1 503 Service Unavailable")
+            assert json.loads(response)["error"] == "INTENT_PENDING_LIMIT_REACHED"
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
 
 
 def test_dispatch_returns_404_for_unknown_path() -> None:
