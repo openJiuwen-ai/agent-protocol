@@ -22,7 +22,7 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 - `A4P-arkts-sdk/`：A4P 授权协议 HarmonyOS ArkTS SDK（HAR）。
 - `AgentRegistry/`：A2X 注册中心服务（包 `a2x-registry`）与独立客户端子包 `client/`。
 - `intelli_router/`：轻量 LLM 代理路由 SDK（包 `intelli-router`）。
-- `openjiuwen-e2a/`：E2A 信封协议共享数据包（导入名 `e2a`，零运行时依赖）。
+- `e2a-python-sdk/`：E2A 信封协议共享数据包（发行名 `openjiuwen-e2a`，导入名 `e2a`，零运行时依赖）。
 - `scripts/`：仓级构建/测试分发脚本（build-sdk.sh、run-ut.sh）。
 
 ## Instruction Priority
@@ -56,7 +56,7 @@ openJiuwen 生态的 Agent 互操作协议 SDK 与服务注册中心：
 - Git workflow: `.agents/rules/git-workflow.md`
 - 项目级规范：`A2A/AGENTS.md`、`MCP/AGENTS.md`、`A4P-python-sdk/AGENTS.md`、
   `A4P-java-sdk/AGENTS.md`、`A4P-arkts-sdk/AGENTS.md`、`AgentRegistry/AGENTS.md`、
-  `intelli_router/AGENTS.md`、`openjiuwen-e2a/AGENTS.md`
+  `intelli_router/AGENTS.md`、`e2a-python-sdk/AGENTS.md`
 - 检视导航：`.agents/skills/jw-review/references/technical-route.md`
 
 ## AI coding 流程与文档基础设施

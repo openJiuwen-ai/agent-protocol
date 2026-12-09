@@ -10,7 +10,7 @@ reviewers: [] # Actual participants; fill when a review takes place.
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 domain: core # protocol / sdk / registry / routing / security / observability / storage / core / tooling
-modules: [] # Module directories prefixed by project, e.g. [AgentRegistry/a2x_registry, openjiuwen-e2a/e2a].
+modules: [] # Module directories prefixed by project, e.g. [AgentRegistry/a2x_registry, e2a-python-sdk/e2a].
 tags: []
 scope: <涉及模块及设计边界>
 plan: <关联开发计划条目；无则删除此字段>
