@@ -240,11 +240,11 @@ class AsyncA2XRegistryClient:
         for ds, sid in targets:
             try:
                 if permanent:
-                    await self.deregister_agent(ds, sid)
+                    await self._deregister_agent(ds, sid, timeout=timeout)
                 else:
                     await self._transport.request(
                         "DELETE", _i.heartbeat_path(ds, sid),
-                        json={"permanent": False},
+                        json={"permanent": False}, timeout=timeout,
                     )
                 revoked.append((ds, sid))
             except Exception as exc:  # noqa: BLE001
@@ -318,10 +318,15 @@ class AsyncA2XRegistryClient:
         return _i.parse_agent_detail(resp)
 
     async def deregister_agent(self, dataset: str, service_id: str) -> DeregisterResponse:
+        return await self._deregister_agent(dataset, service_id)
+
+    async def _deregister_agent(
+        self, dataset: str, service_id: str, *, timeout: float | None = None,
+    ) -> DeregisterResponse:
         self._assert_owned(dataset, service_id)
         try:
             resp = await self._transport.request(
-                "DELETE", _i.service_path(dataset, service_id)
+                "DELETE", _i.service_path(dataset, service_id), timeout=timeout,
             )
         except NotFoundError:
             await asyncio.to_thread(self._owned.remove, dataset, service_id)  # D3
