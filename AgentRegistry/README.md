@@ -115,8 +115,10 @@ git clone https://github.com/Weizheng96/A2X-registry-demo-data.git database
 ```bash
 a2x-registry                    # http://127.0.0.1:8000，docs 在 /docs
 a2x-registry --port 8080        # 换端口
-a2x-registry --host 0.0.0.0     # 开放到局域网
+A2X_REGISTRY_BIND=192.168.1.10 a2x-registry   # 绑定局域网网卡，供其他机器访问
 ```
+
+> 监听地址由环境变量 `A2X_REGISTRY_BIND` 指定，CLI 没有 `--host` 参数。出于安全考虑 `0.0.0.0` 会被拒绝，请填写本机具体的网卡 IP（如 `192.168.1.10`）；不设置时默认只监听 `127.0.0.1`。绑定具体网卡后回环地址不再监听，本机访问也要用该 IP（如 `http://192.168.1.10:8000`），文中的 `127.0.0.1` / `localhost` 示例仅适用于默认监听。
 
 **方式 B：带前端启动（后端 + 网页 UI，仅源码安装可用）**
 

@@ -30,24 +30,26 @@
 ```bash
 a2x-registry cluster init --node-id A      # --node-id 可选；省略则自动生成 reg-<uuid>
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<A_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<A_IP> a2x-registry --port 8000
 ```
 
 **节点 B**（`<B_IP>`）：
 ```bash
 a2x-registry cluster init --node-id B
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<B_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<B_IP> a2x-registry --port 8000
 ```
 
 **节点 C**（`<C_IP>`）：
 ```bash
 a2x-registry cluster init --node-id C
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<C_IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<C_IP> a2x-registry --port 8000
 ```
 
 > `--node-id` **可选**：省略时自动生成稳定的 `reg-<uuid>`（如 `a2x-registry cluster init`）；本文写 `A`/`B`/`C` 只为示例里好辨认。`A2X_REGISTRY_CLUSTER_ADVERTISE` 必须在**启动 server 前**设好，server 会在启动时读取它，且要填**对端访问得到**的地址（不能是 `127.0.0.1`，同机调试除外）。
+>
+> `a2x-registry` 没有 `--host` 参数，监听地址由 `A2X_REGISTRY_BIND` 指定，填本机对外网卡 IP（`0.0.0.0` 会被启动校验拒绝）；同机多实例调试时各实例绑 `127.0.0.1`、用不同端口即可。
 
 到此三台都已就绪，但还**没有建立连接**。
 
@@ -56,7 +58,7 @@ a2x-registry --host 0.0.0.0 --port 8000
 在**节点 A**上，把 B、C 一次性声明进同一个 cluster——系统据成员名册（roster）**自动建好全连接**，不必逐条手动连：
 
 ```bash
-a2x-registry cluster set add http://<B_IP>:8000 http://<C_IP>:8000
+a2x-registry cluster set add http://<B_IP>:8000 http://<C_IP>:8000 --server http://<A_IP>:8000
 ```
 
 返回 `{"cluster_id": "clu-…", "results": [{"node_id":"B","ok":true}, {"node_id":"C","ok":true}]}` 即成功。
@@ -80,7 +82,7 @@ curl -s http://<A_IP>:8000/api/datasets/default/services
 curl -s http://<B_IP>:8000/api/datasets/default/services
 ```
 
-也可用 `a2x-registry cluster set show --server http://<A_IP>:8000` 看 cluster_id 与名册（A/B/C 都应 `alive`），或 `cluster status` 看会话与副本数。客户端 SDK 的 `list_agents`/`get_agent` 会自动包含这些同步来的副本，无需改代码。
+也可用 `a2x-registry cluster set show --server http://<A_IP>:8000` 看 cluster_id 与名册（A/B/C 都应 `alive`），或 `a2x-registry cluster status --server http://<A_IP>:8000` 看会话与副本数。客户端 SDK 的 `list_agents`/`get_agent` 会自动包含这些同步来的副本，无需改代码。
 
 > 同步来的记录是**只读副本**：要修改 / 注销，须到它的来源节点操作（改动会增量同步回来）。
 > **命名空间要先存在**：某 dataset 只有在它已存在于相关节点上时才会纳入同步（握手时协商）。建 cluster 后新创建的 dataset 需再 `set add` 一次刷新。
@@ -92,7 +94,7 @@ curl -s http://<B_IP>:8000/api/datasets/default/services
 - 若各节点都**没启用鉴权**（未跑 `a2x-registry auth init`）：集群完全开放，上面的步骤无需任何 token。
 - 若被加成员**启用了鉴权**：`set add` 加 `--token <admin token>`（"拉人入群"按 admin 门控，语义同新建临时命名空间）：
   ```bash
-  a2x-registry cluster set add http://<B_IP>:8000 http://<C_IP>:8000 --token a2x_pat_xxx
+  a2x-registry cluster set add http://<B_IP>:8000 http://<C_IP>:8000 --server http://<A_IP>:8000 --token a2x_pat_xxx
   ```
   - 被加成员开鉴权而 token 缺失/非 admin → 该成员被拒绝加入（`results` 里 `ok:false`，不会静默半连接）。
   - 无鉴权成员直接接受。
@@ -102,7 +104,7 @@ curl -s http://<B_IP>:8000/api/datasets/default/services
 
 ## 5. 失活与运维注意
 
-- **主动移除**：`a2x-registry cluster set remove <node_id>` 把成员从 cluster 确定性移除——全网名册立即删除它、该成员退回单机，不依赖失活超时。
+- **主动移除**：`a2x-registry cluster set remove <node_id> --server http://<A_IP>:8000` 把成员从 cluster 确定性移除——全网名册立即删除它、该成员退回单机，不依赖失活超时。
 - **自动失活（兜底非优雅退出）**：某节点漂走/宕机但未 `set remove` 时，其直连 peer 在约 **30 秒**（`hold_timeout`）内收不到保活就断会话并删除它的全部副本。它恢复可达后，反熵自动补齐；该节点的 `cluster_id` 已落盘，**重启即据持久化名册自动重连**（无需再次 `set add`）。
 
   **可人工配置失活时间窗**：失活耗时 ≈ `hold_timeout`，通过环境变量在**启动 server 前**设置（与 `A2X_REGISTRY_CLUSTER_ADVERTISE` 一样，server 启动时读取）。无需改代码；墓碑保留与驱逐后抑制时长（`tombstone_retention = hold_timeout + keepalive_interval`）会自动跟随。
@@ -111,7 +113,7 @@ curl -s http://<B_IP>:8000/api/datasets/default/services
   # 例：把失活窗口从默认 30s 收紧到 ~10s（更快剔除离线节点）
   export A2X_REGISTRY_CLUSTER_HOLD_TIMEOUT=10        # 直链静默多久断会话(秒)，默认 30
   export A2X_REGISTRY_CLUSTER_KEEPALIVE_INTERVAL=5   # 保活周期(秒)，默认 10
-  a2x-registry --host 0.0.0.0 --port 8000
+  A2X_REGISTRY_BIND=<本机对外 IP> a2x-registry --port 8000
   ```
   > Windows PowerShell：`$env:A2X_REGISTRY_CLUSTER_HOLD_TIMEOUT="10"` 等。
 

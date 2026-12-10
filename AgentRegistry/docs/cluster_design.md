@@ -392,11 +392,11 @@ Restart the registry server for the cluster module to load.
 ```bash
 # A 主机
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<A 的IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<A 的IP> a2x-registry --port 8000
 
 # B 主机
 export A2X_REGISTRY_CLUSTER_ADVERTISE=http://<B 的IP>:8000
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<B 的IP> a2x-registry --port 8000
 ```
 
 `A2X_REGISTRY_CLUSTER_ADVERTISE` = 对端回连本实例所用的 base URL；建链后两端互相记下对方地址用于同步。server 启动时会加载 cluster 模块并拉起后台守护线程（反熵 / keepalive）。本机多实例调试时给每个实例不同的 `A2X_REGISTRY_HOME`、`A2X_REGISTRY_CLUSTER_STATE`、端口与 advertise 即可。
@@ -406,7 +406,7 @@ a2x-registry --host 0.0.0.0 --port 8000
 在任一台上声明式地把其它成员加进来，系统自动建好全连接（§5）：
 
 ```bash
-a2x-registry cluster set add http://<B 的IP>:8000 [http://<C 的IP>:8000 ...]
+a2x-registry cluster set add http://<B 的IP>:8000 [http://<C 的IP>:8000 ...] --server http://<A 的IP>:8000
 ```
 
 - 一条命令把列出的成员拉进同一 cluster；首次会自动铸一个 `cluster_id`。
@@ -416,9 +416,9 @@ a2x-registry cluster set add http://<B 的IP>:8000 [http://<C 的IP>:8000 ...]
 ### 3.4 验证
 
 ```bash
-a2x-registry cluster set show      # 看 cluster_id 与 roster（成员都 alive）
-a2x-registry cluster status        # foreign_records > 0
-curl http://127.0.0.1:8000/api/datasets/translators/services
+a2x-registry cluster set show --server http://<A 的IP>:8000   # 看 cluster_id 与 roster（成员都 alive）
+a2x-registry cluster status --server http://<A 的IP>:8000     # foreign_records > 0
+curl http://<A 的IP>:8000/api/datasets/translators/services
 ```
 
 查询结果里 `source=cluster`、带 `origin_id` 的行即对端同步来的**只读副本**（id 形如 `对端node_id:服务id`）。客户端 SDK 的 `list_agents`/`get_agent` 也会自动看到这些副本，无需改代码。要修改某副本须到它的来源实例操作（origin-only），改动会增量同步回来。
@@ -426,7 +426,7 @@ curl http://127.0.0.1:8000/api/datasets/translators/services
 ### 3.5 移除 / 断开
 
 ```bash
-a2x-registry cluster set remove reg-b1c2d3   # 确定性移除：全网名册删除 + 该成员退回单机
+a2x-registry cluster set remove reg-b1c2d3 --server http://<A 的IP>:8000   # 确定性移除：全网名册删除 + 该成员退回单机
 ```
 
 被动断开（成员离开 / 宕机但未 `set remove`）**无需任何操作**：其直连 peer 约 30s（`hold_timeout`）内收不到保活后自动断会话、删除其全部副本（并设抑制冷却防反熵复活）；成员恢复可达后，反熵 + 对账自动补齐。成员的 `cluster_id` 已落盘，重启即据持久化名册自动重连。
