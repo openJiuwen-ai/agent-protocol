@@ -196,28 +196,36 @@ class SearchService:
         Best-effort: ChromaDB clear failures are logged but not raised
         (the caller is mid-delete and shouldn't be blocked by side state).
 
-        Lite-safe: when ``[vector]`` is not installed, returns immediately —
-        there's nothing cached and no chroma collection to clear, so SDK
-        ``delete_dataset`` stays silent (no ImportError log noise).
+        The cached instances are dropped in every install mode: A2X and
+        Traditional are pure-LLM engines and cache in lite installs too, so a
+        deleted dataset must not stay reachable through them. Only the
+        ChromaDB clear is gated on ``[vector]``; a lite install has no vector
+        index, and the best-effort ``try/except`` below only logs a warning
+        if the import or clear fails.
+
+        A2X instances are keyed ``f"{dataset}_{mode}"``; dataset names may
+        contain underscores and may be a prefix of another dataset name
+        (``beta`` vs ``beta_extra``), so drop this dataset's exact
+        ``{dataset}_{mode}`` keys instead of every key sharing the string
+        prefix ``{dataset}_``.
         """
-        if not feature_flags.has("vector"):
-            return
-        # Clear ChromaDB collection (idempotent — collection may not exist)
-        try:
-            from a2x_registry.vector.utils.chroma_store import ChromaStore
-            collection = dataset.lower().replace("-", "_")
-            chroma_dir = str(_require_registry().chroma_dir())
-            ChromaStore(collection, chroma_dir).clear()
-            logger.info("Cleared ChromaDB collection: %s", collection)
-        except Exception as e:
-            logger.warning("Failed to clear ChromaDB for %s: %s", dataset, e)
+        if feature_flags.has("vector"):
+            # Clear ChromaDB collection (idempotent — collection may not exist)
+            try:
+                from a2x_registry.vector.utils.chroma_store import ChromaStore
+                collection = dataset.lower().replace("-", "_")
+                chroma_dir = str(_require_registry().chroma_dir())
+                ChromaStore(collection, chroma_dir).clear()
+                logger.info("Cleared ChromaDB collection: %s", collection)
+            except Exception as e:
+                logger.warning("Failed to clear ChromaDB for %s: %s", dataset, e)
 
         # Drop cached search instances (vector / a2x variants / traditional)
+        from a2x_registry.a2x.search.a2x_search import VALID_MODES
         with self._lock:
             self._vector_instances.pop(dataset, None)
-            for key in list(self._a2x_instances):
-                if key.startswith(f"{dataset}_"):
-                    self._a2x_instances.pop(key, None)
+            for mode in VALID_MODES:
+                self._a2x_instances.pop(f"{dataset}_{mode}", None)
             self._traditional_instances.pop(dataset, None)
 
     # ── Vector sync ──────────────────────────────────────────────────────────
