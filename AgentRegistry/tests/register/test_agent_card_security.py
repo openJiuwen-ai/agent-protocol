@@ -1,0 +1,140 @@
+"""Security tests for Agent Card URL fetching (scheme, SSRF, redirects, size limits)."""
+
+import io
+import json
+import socket
+from email.message import Message
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from a2x_registry.register.agent_card import (
+    _SafeRedirectHandler,
+    _validate_agent_card_url,
+    fetch_agent_card,
+)
+
+
+def _mock_response(payload: bytes, content_type: str = "application/json; charset=utf-8"):
+    headers = Message()
+    headers["Content-Type"] = content_type
+    resp = MagicMock()
+    resp.headers = headers
+    stream = io.BytesIO(payload)
+    resp.read = stream.read
+    resp.__enter__.return_value = resp
+    resp.__exit__.return_value = False
+    return resp
+
+
+class TestValidateAgentCardUrl:
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "",
+            "   ",
+            "file:///etc/passwd",
+            "file:///C:/Windows/win.ini",
+            "ftp://example.com/card.json",
+            "data:application/json,{}",
+            "gopher://127.0.0.1:6379/_INFO",
+            "http:///no-host",
+        ],
+    )
+    def test_rejects_disallowed_schemes_and_empty_host(self, bad_url):
+        with pytest.raises(ValueError):
+            _validate_agent_card_url(bad_url)
+
+    @pytest.mark.parametrize(
+        "restricted_url",
+        [
+            "http://127.0.0.1:8080/card.json",
+            "http://[::1]/card.json",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/card.json",
+            "http://172.16.0.5/card.json",
+            "http://192.168.1.10/card.json",
+            "http://0.0.0.0/card.json",
+            "http://[::ffff:127.0.0.1]/card.json",
+        ],
+    )
+    def test_rejects_private_loopback_and_metadata_ips(self, restricted_url):
+        with pytest.raises(ValueError, match="restricted address"):
+            _validate_agent_card_url(restricted_url)
+
+    def test_rejects_hostname_resolving_to_private_ip(self):
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 80))]
+        with patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr):
+            with pytest.raises(ValueError, match="restricted address"):
+                _validate_agent_card_url("https://internal.example.test/card.json")
+
+    def test_allows_public_ip_and_public_dns(self):
+        assert _validate_agent_card_url("https://93.184.216.34/card.json") == (
+            "https://93.184.216.34/card.json"
+        )
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr):
+            assert _validate_agent_card_url("https://agent.example.com/card.json") == (
+                "https://agent.example.com/card.json"
+            )
+
+    def test_allow_private_networks_opt_in_still_blocks_non_http_schemes(self):
+        assert (
+            _validate_agent_card_url(
+                "http://127.0.0.1:9000/card.json",
+                allow_private_networks=True,
+            )
+            == "http://127.0.0.1:9000/card.json"
+        )
+        with pytest.raises(ValueError, match="Unsupported URL scheme"):
+            _validate_agent_card_url("file:///etc/passwd", allow_private_networks=True)
+
+
+class TestFetchAgentCardHardening:
+    def test_blocks_file_scheme_before_network_or_fs_access(self, tmp_path):
+        local_card = tmp_path / "secret.json"
+        local_card.write_text(json.dumps({"name": "secret", "description": "leaked"}), encoding="utf-8")
+        with pytest.raises(ValueError, match="Unsupported URL scheme"):
+            fetch_agent_card(local_card.as_uri())
+
+    def test_redirect_handler_blocks_redirect_to_restricted_target(self):
+        handler = _SafeRedirectHandler(allow_private_networks=False)
+        req = MagicMock()
+        with pytest.raises(ValueError, match="restricted address"):
+            handler.redirect_request(
+                req, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/"
+            )
+        with pytest.raises(ValueError, match="Unsupported URL scheme"):
+            handler.redirect_request(req, None, 302, "Found", {}, "file:///etc/passwd")
+
+    def test_enforces_max_response_bytes(self):
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        oversized = b"{" + b"a" * 256 + b"}"
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = _mock_response(oversized)
+        with (
+            patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr),
+            patch("a2x_registry.register.agent_card.build_opener", return_value=mock_opener),
+        ):
+            with pytest.raises(ValueError, match="maximum allowed size"):
+                fetch_agent_card("https://agent.example.com/card.json", max_bytes=64)
+
+    def test_fetches_valid_public_agent_card(self):
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        payload = json.dumps(
+            {
+                "name": "WeatherAgent",
+                "description": "Provides weather forecasts",
+                "url": "https://agent.example.com",
+                "version": "1.0.0",
+            }
+        ).encode("utf-8")
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = _mock_response(payload)
+        with (
+            patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr),
+            patch("a2x_registry.register.agent_card.build_opener", return_value=mock_opener),
+        ):
+            card = fetch_agent_card("https://agent.example.com/.well-known/agent.json")
+        assert card.name == "WeatherAgent"
+        assert card.description == "Provides weather forecasts"
