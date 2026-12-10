@@ -13,6 +13,7 @@
 #include "common_type.h"
 #include "mcp_error.h"
 #include "mcp_log.h"
+#include "mcp_session.h"
 #include "mcp_type.h"
 
 namespace Mcp {
@@ -2636,6 +2637,121 @@ InitializeResult::InitializeResult(std::string protocolVersion, ServerCapabiliti
     this->capabilities = std::move(capabilities);
     this->serverInfo = std::move(serverInfo);
     this->instructions = std::move(instructions);
+}
+
+// SessionState: the wire serializers above are reused for the lists and capabilities,
+// serverInfo is written in full because InitializeResult only carries name and version.
+void to_json(json& j, const SessionState& s)
+{
+    j = json::object();
+    j["version"] = SESSION_STATE_FORMAT_VERSION;
+    j["savedAt"] = s.savedAtMs;
+    j["protocolVersion"] = s.protocolVersion;
+    j["sessionId"] = s.sessionId;
+    j["capabilities"] = s.serverCapabilities;
+    j["serverInfo"] = json::object();
+    j["serverInfo"]["name"] = s.serverInfo.name;
+    j["serverInfo"]["version"] = s.serverInfo.version;
+    if (s.serverInfo.title.has_value()) {
+        j["serverInfo"]["title"] = s.serverInfo.title.value();
+    }
+    if (s.serverInfo.websiteUrl.has_value()) {
+        j["serverInfo"]["websiteUrl"] = s.serverInfo.websiteUrl.value();
+    }
+    if (s.serverInfo.icons.has_value()) {
+        j["serverInfo"]["icons"] = s.serverInfo.icons.value();
+    }
+    if (s.instructions.has_value()) {
+        j["instructions"] = s.instructions.value();
+    }
+    j["tools"] = s.tools;
+    j["resources"] = s.resources;
+    j["resourceTemplates"] = s.resourceTemplates;
+    j["prompts"] = s.prompts;
+}
+
+void from_json(const json& j, SessionState& s)
+{
+    if (!j.is_object() || j.value("version", 0) != SESSION_STATE_FORMAT_VERSION) {
+        throw std::runtime_error("Unsupported session state format");
+    }
+    s = SessionState{};
+    s.savedAtMs = j.value("savedAt", int64_t{0});
+    s.protocolVersion = j.value("protocolVersion", std::string{});
+    s.sessionId = j.value("sessionId", std::string{});
+    if (j.contains("capabilities")) {
+        j.at("capabilities").get_to(s.serverCapabilities);
+    }
+    if (j.contains("serverInfo") && j.at("serverInfo").is_object()) {
+        const auto& si = j.at("serverInfo");
+        s.serverInfo.name = si.value("name", std::string{});
+        s.serverInfo.version = si.value("version", std::string{});
+        if (si.contains("title")) {
+            s.serverInfo.title = si.at("title").get<std::string>();
+        }
+        if (si.contains("websiteUrl")) {
+            s.serverInfo.websiteUrl = si.at("websiteUrl").get<std::string>();
+        }
+        if (si.contains("icons")) {
+            s.serverInfo.icons = si.at("icons").get<std::vector<Mcp::Icon>>();
+        }
+    }
+    if (j.contains("instructions")) {
+        s.instructions = j.at("instructions").get<std::string>();
+    }
+    if (j.contains("tools")) {
+        j.at("tools").get_to(s.tools);
+    }
+    if (j.contains("resources")) {
+        j.at("resources").get_to(s.resources);
+    }
+    if (j.contains("resourceTemplates")) {
+        j.at("resourceTemplates").get_to(s.resourceTemplates);
+    }
+    if (j.contains("prompts")) {
+        j.at("prompts").get_to(s.prompts);
+    }
+}
+
+namespace {
+
+template <typename T, typename KeyFn>
+void DiffItems(const std::vector<T>& before, const std::vector<T>& after, KeyFn key, SessionListDiff& diff)
+{
+    std::unordered_map<std::string, const T*> unmatched;
+    for (const auto& item : before) {
+        unmatched.emplace(key(item), &item);
+    }
+    for (const auto& item : after) {
+        std::string k = key(item);
+        auto it = unmatched.find(k);
+        if (it == unmatched.end()) {
+            diff.added.push_back(k);
+            continue;
+        }
+        if (json(*it->second) != json(item)) {
+            diff.changed.push_back(k);
+        }
+        unmatched.erase(it);
+    }
+    for (const auto& entry : unmatched) {
+        diff.removed.push_back(entry.first);
+    }
+}
+} // anonymous namespace
+
+void DiffSessionState(const SessionState& before, const SessionState& after, SessionRecoveryResult& result)
+{
+    result.tools = SessionListDiff{};
+    result.resources = SessionListDiff{};
+    result.resourceTemplates = SessionListDiff{};
+    result.prompts = SessionListDiff{};
+
+    DiffItems(before.tools, after.tools, [](const Tool& t) { return t.name; }, result.tools);
+    DiffItems(before.resources, after.resources, [](const ResourceInfo& r) { return r.uri; }, result.resources);
+    DiffItems(before.resourceTemplates, after.resourceTemplates,
+              [](const ResourceTemplate& t) { return t.uriTemplate; }, result.resourceTemplates);
+    DiffItems(before.prompts, after.prompts, [](const PromptInfo& p) { return p.name; }, result.prompts);
 }
 
 InitializedNotification::InitializedNotification()

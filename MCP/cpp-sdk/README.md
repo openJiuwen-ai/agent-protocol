@@ -21,6 +21,7 @@ MCP C++ SDK 是 [Model Context Protocol](https://modelcontextprotocol.io/) 的 C
 - 构建 MCP 客户端：连接 MCP 服务器，调用 Tool / Resource / Prompt 等
 - 构建 MCP 服务器：注册 Tool / Resource / Prompt，处理协议生命周期
 - 支持鉴权、Sampling、Progress、Roots 等扩展能力（详见示例与 API 文档）
+- 支持客户端会话状态持久化与断线恢复：`FileSessionStore` 落盘，续用会话或回退全量初始化（详见 [Client API](docs/api/client.md)）
 
 ## 文档
 

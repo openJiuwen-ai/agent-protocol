@@ -5,9 +5,11 @@
 #ifndef MCP_STREAMABLE_HTTP_CLIENT_TRANSPORT_INCLUDE_H_
 #define MCP_STREAMABLE_HTTP_CLIENT_TRANSPORT_INCLUDE_H_
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 
@@ -52,6 +54,12 @@ public:
 
     void SetCallback(std::shared_ptr<TransportCallback> callback) override;
 
+    std::string GetSessionId() const override;
+
+    bool SetSessionId(const std::string& sessionId, const std::string& protocolVersion) override;
+
+    void OpenServerMessageStream() override;
+
 private:
     void PrepareRequestHeaders(HttpRequest& httpRequest);
     bool IsInitializationRequest(const JSONRPCMessage& message) const;
@@ -63,6 +71,8 @@ private:
     void HandleUnexpectedContentType(const HttpResponse& response);
     void MayExtractSessionIdFromResponse(const HttpResponse& response);
     void MayExtractProtocolVersionFromMessage(const JSONRPCMessage& message);
+    void NotifyDisconnected(const std::string& reason);
+    bool ReportGetStreamFailure(const HttpResponse& response, const char* what);
     void ReportError(const RequestId& requestId, JsonRpcErrorCode errorCode, const std::string& message,
                      const std::optional<nlohmann::json>& data = std::nullopt);
 
@@ -72,6 +82,9 @@ private:
 
     // SSE stream handling methods
     void StartGetStream();
+    void SendGetStream(uint64_t generation);
+    void CloseServerMessageStream();
+    bool IsCurrentGetStream(uint64_t generation) const;
     bool HandleGetStreamHeader(const HttpResponse& response);
     bool HandleGetStreamBody(const HttpResponse& response);
 
@@ -83,10 +96,23 @@ private:
     std::string sessionId_;
     std::string protocolVersion_;
 
+    // Guards sessionId_ and protocolVersion_: they are written by the I/O thread when the
+    // initialize response arrives, and by the recovery thread when a stored session is resumed.
+    mutable std::mutex sessionMutex_;
+
     std::unique_ptr<Http::HttpClientService> httpClientService_;
     std::shared_ptr<TransportCallback> callback_;
     std::shared_ptr<AuthProvider> authProvider_;
     RequestContext ctx_;
+
+    // One report per outage. Cleared when a new GET stream is started or its header succeeds,
+    // so the same header/body failure is not delivered twice and a later outage still is.
+    std::atomic<bool> disconnectReported_{false};
+    // Set when a GET SSE response is 405. The close aborts the transfer, and that abort
+    // must not be reported as a disconnect. Cleared when the next GET stream starts.
+    std::atomic<bool> ignoreGetStreamAbort_{false};
+    // Callbacks captured with an older value ignore events after a replacement stream starts.
+    std::atomic<uint64_t> getStreamGeneration_{0};
 };
 
 } // namespace Mcp

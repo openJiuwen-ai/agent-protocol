@@ -6,6 +6,7 @@
 
 #include <cstring>
 #include <future>
+#include <mutex>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
@@ -108,6 +109,70 @@ void StreamableHttpClientTransport::SetCallback(std::shared_ptr<TransportCallbac
     callback_ = std::move(callback);
 }
 
+void StreamableHttpClientTransport::NotifyDisconnected(const std::string& reason)
+{
+    if (callback_ == nullptr) {
+        return;
+    }
+    if (disconnectReported_.exchange(true)) {
+        return;
+    }
+    callback_->OnDisconnected(reason);
+}
+
+bool StreamableHttpClientTransport::ReportGetStreamFailure(const HttpResponse& response, const char* what)
+{
+    if (response.success) {
+        return false;
+    }
+    std::string reason = what;
+    if (!response.errorMessage.empty()) {
+        reason += ": ";
+        reason += response.errorMessage;
+    }
+    MCP_LOG(MCP_LOG_LEVEL_ERROR, reason);
+    NotifyDisconnected(reason);
+    return true;
+}
+
+std::string StreamableHttpClientTransport::GetSessionId() const
+{
+    std::lock_guard<std::mutex> lock(sessionMutex_);
+    return sessionId_;
+}
+
+bool StreamableHttpClientTransport::SetSessionId(const std::string& sessionId, const std::string& protocolVersion)
+{
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        sessionId_ = sessionId;
+        protocolVersion_ = protocolVersion;
+    }
+    // A candidate that is only being probed must not leave a GET stream open.
+    // The accepted session opens one from OpenServerMessageStream, or from
+    // notifications/initialized after a fresh handshake.
+    CloseServerMessageStream();
+    return true;
+}
+
+void StreamableHttpClientTransport::OpenServerMessageStream()
+{
+    StartGetStream();
+}
+
+void StreamableHttpClientTransport::CloseServerMessageStream()
+{
+    if (httpClientService_ == nullptr) {
+        return;
+    }
+    httpClientService_->CloseGetStreams();
+}
+
+bool StreamableHttpClientTransport::IsCurrentGetStream(uint64_t generation) const
+{
+    return generation == getStreamGeneration_.load();
+}
+
 void StreamableHttpClientTransport::Connect()
 {
     MCP_LOG(MCP_LOG_LEVEL_INFO, "HTTP client transport initialized");
@@ -117,29 +182,44 @@ void StreamableHttpClientTransport::Connect()
 
 void StreamableHttpClientTransport::StartGetStream()
 {
+    if (GetSessionId().empty()) {
+        MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Session ID is empty while starting get stream");
+        return;
+    }
+    const uint64_t generation = getStreamGeneration_.fetch_add(1) + 1;
+    disconnectReported_.store(false);
+    ignoreGetStreamAbort_.store(false);
+    SendGetStream(generation);
+}
+
+void StreamableHttpClientTransport::SendGetStream(uint64_t generation)
+{
     HttpRequest httpRequest{};
     httpRequest.method = "GET";
     httpRequest.url = url_;
     PrepareRequestHeaders(httpRequest);
     httpRequest.body = "";
 
-    if (sessionId_.empty()) {
-        MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Session ID is empty while starting get stream");
-        return;
-    }
-
-    // Bind response callback to HandleResponseHeader
-    HttpCallback getStreamHeaderCallback = [this](const HttpResponse& response) {
-        return HandleGetStreamHeader(response); // Return bool from HandleGetStreamHeader
+    HttpCallback headerCallback = [this, generation](const HttpResponse& response) {
+        if (!IsCurrentGetStream(generation)) {
+            return true;
+        }
+        return HandleGetStreamHeader(response);
     };
-    HttpCallback getStreamBodyCallback = [this](const HttpResponse& response) {
-        return HandleGetStreamBody(response); // Return bool from HandleGetStreamBody
+    HttpCallback bodyCallback = [this, generation](const HttpResponse& response) {
+        if (!IsCurrentGetStream(generation)) {
+            return true;
+        }
+        return HandleGetStreamBody(response);
     };
 
     UserData userData;
+    const bool replaceExistingGet = true;
+    // Idle gap, not a total-duration cap: a live stream must survive longer than sseReadTimeout_.
+    const bool idleReadTimeout = true;
     try {
-        httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
-            getStreamHeaderCallback, getStreamBodyCallback);
+        httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()), headerCallback,
+            bodyCallback, replaceExistingGet, idleReadTimeout);
     } catch (const std::exception& e) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue HTTP request: ") + e.what());
         throw std::runtime_error(std::string("Failed to enqueue HTTP request: ") + e.what());
@@ -148,26 +228,35 @@ void StreamableHttpClientTransport::StartGetStream()
 
 bool StreamableHttpClientTransport::HandleGetStreamHeader(const HttpResponse& response)
 {
-    if (!response.success) {
-        MCP_LOG(MCP_LOG_LEVEL_ERROR, "SSE header request failed: " + response.errorMessage);
-        return true; // Close connection on failure
+    // Closing a 405 aborts the transfer. That abort is not a lost session.
+    if (!response.success && ignoreGetStreamAbort_.exchange(false)) {
+        return true;
+    }
+    if (ReportGetStreamFailure(response, "SSE header request failed")) {
+        return true;
     }
 
     // Check if status code is 2xx (success) : 100 is used to get the first digit, and the result is compared with 2
     if (response.statusCode / 100 != 2) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "HTTP error status " + std::to_string(response.statusCode));
+        // 405 means this server does not offer a GET SSE stream. An idle client must not reconnect.
+        if (response.statusCode == Http::HTTP_STATUS_METHOD_NOT_ALLOWED) {
+            ignoreGetStreamAbort_.store(true);
+            return true;
+        }
+        NotifyDisconnected("HTTP error status " + std::to_string(response.statusCode));
         return true; // Close connection on status code error
     }
 
+    disconnectReported_.store(false);
     MCP_LOG(MCP_LOG_LEVEL_DEBUG, "GET SSE connection established");
     return false; // Continue processing
 }
 
 bool StreamableHttpClientTransport::HandleGetStreamBody(const HttpResponse& response)
 {
-    if (!response.success) {
-        MCP_LOG(MCP_LOG_LEVEL_ERROR, "SSE body request failed: " + response.errorMessage);
-        return true; // Close connection on failure
+    if (ReportGetStreamFailure(response, "SSE body request failed")) {
+        return true;
     }
 
     HandleSseEvent(response.sseEvent);
@@ -217,6 +306,7 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     };
 
     try {
+        // POST keeps CURLOPT_TIMEOUT_MS as a cap on the whole request.
         httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
             responseHeaderCallback, responseBodyCallback);
     } catch (const std::exception& e) {
@@ -237,6 +327,7 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
             reason += ": " + response.errorMessage;
         }
         ReportError(response.userData.requestId, JsonRpcErrorCode::INTERNAL_ERROR, reason);
+        NotifyDisconnected(reason);
         return true; // Request failed, close connection
     }
 
@@ -251,6 +342,7 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
         MCP_LOG(MCP_LOG_LEVEL_WARN, "Session not found or expired (" +
                 std::to_string(Http::HTTP_STATUS_NOT_FOUND) + ")");
         ReportError(response.userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "Session terminated");
+        NotifyDisconnected("Session terminated");
         return true; // Session terminated, close connection
     }
 
@@ -267,8 +359,9 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
     // Extract session ID from response headers if this is initialization response
     if (isInitialization) {
         MayExtractSessionIdFromResponse(response);
-        if (!sessionId_.empty()) {
-            MCP_LOG(MCP_LOG_LEVEL_INFO, "Extracted session ID: " + sessionId_);
+        const std::string sessionId = GetSessionId();
+        if (!sessionId.empty()) {
+            MCP_LOG(MCP_LOG_LEVEL_INFO, "Extracted session ID: " + sessionId);
         }
     }
 
@@ -314,15 +407,18 @@ void StreamableHttpClientTransport::Terminate()
     }
 
     // Clear session state
-    sessionId_.clear();
-    protocolVersion_.clear();
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        sessionId_.clear();
+        protocolVersion_.clear();
+    }
     callback_ = nullptr;
 }
 
 void StreamableHttpClientTransport::TerminateSession(std::chrono::milliseconds timeout)
 {
     // Check if session ID is set, if not, return early
-    if (sessionId_.empty()) {
+    if (GetSessionId().empty()) {
         MCP_LOG(MCP_LOG_LEVEL_DEBUG, "No session ID set, skipping session termination");
         return;
     }
@@ -385,14 +481,19 @@ void StreamableHttpClientTransport::PrepareRequestHeaders(HttpRequest& httpReque
         authProvider_->Apply(httpRequest.headers);
     }
 
-    // Add MCP session ID if available
-    if (!sessionId_.empty()) {
-        httpRequest.headers[Http::MCP_SESSION_ID_HEADER] = sessionId_;
+    // Add MCP session ID and protocol version if available
+    std::string sessionId;
+    std::string protocolVersion;
+    {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
+        sessionId = sessionId_;
+        protocolVersion = protocolVersion_;
     }
-
-    // Add MCP protocol version if available
-    if (!protocolVersion_.empty()) {
-        httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = protocolVersion_;
+    if (!sessionId.empty()) {
+        httpRequest.headers[Http::MCP_SESSION_ID_HEADER] = sessionId;
+    }
+    if (!protocolVersion.empty()) {
+        httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = protocolVersion;
     }
 }
 
@@ -465,8 +566,13 @@ bool StreamableHttpClientTransport::HandleSseEvent(const Http::ServerSentEvent& 
         // Extract protocol version from initialization response if applicable
         if (isInitialization) {
             MayExtractProtocolVersionFromMessage(message);
-            if (!protocolVersion_.empty()) {
-                MCP_LOG(MCP_LOG_LEVEL_INFO, "Extracted protocol version: " + protocolVersion_);
+            std::string protocolVersion;
+            {
+                std::lock_guard<std::mutex> lock(sessionMutex_);
+                protocolVersion = protocolVersion_;
+            }
+            if (!protocolVersion.empty()) {
+                MCP_LOG(MCP_LOG_LEVEL_INFO, "Extracted protocol version: " + protocolVersion);
             }
         }
     } catch (const std::exception& e) {
@@ -493,6 +599,7 @@ void StreamableHttpClientTransport::MayExtractSessionIdFromResponse(const HttpRe
 {
     auto sessionIdIter = response.headers.find(Http::MCP_SESSION_ID_HEADER);
     if (sessionIdIter != response.headers.end() && !sessionIdIter->second.empty()) {
+        std::lock_guard<std::mutex> lock(sessionMutex_);
         sessionId_ = sessionIdIter->second;
     }
 }
@@ -508,6 +615,7 @@ void StreamableHttpClientTransport::MayExtractProtocolVersionFromMessage(const J
                 if (msg.result_ != nullptr) {
                     auto* initResult = dynamic_cast<InitializeResult*>(msg.result_.get());
                     if (initResult != nullptr) {
+                        std::lock_guard<std::mutex> lock(sessionMutex_);
                         protocolVersion_ = initResult->protocolVersion;
                     }
                 }

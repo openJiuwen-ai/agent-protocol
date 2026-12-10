@@ -9,11 +9,16 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <vector>
 #include <memory>
 #include <thread>
+
+namespace Mcp {
+void SetEventLoopEntryHookForTest(void (*hook)());
+}
 
 using namespace std::chrono_literals;
 
@@ -36,6 +41,109 @@ constexpr int NOTIFY_WAIT_TIMEOUT_MS = 1000;
 constexpr std::size_t EXPECTED_NOTIFY_VALUE_COUNT = 2;
 constexpr int NOTIFIER_HEAD_START_MS = 20;
 constexpr int CLOSE_NOTIFY_RETRY_ATTEMPTS = 100;
+constexpr int EVENT_CALLBACK_POLL_ATTEMPTS = 100;
+constexpr int EVENT_CALLBACK_POLL_SLEEP_MS = 10;
+constexpr int CONCURRENT_STOP_THREAD_COUNT = 2;
+constexpr int CONCURRENT_STOP_SETTLE_MS = 50;
+constexpr uint64_t SINGLE_NOTIFY_INCREMENT = 1;
+constexpr int DISPATCH_ENTRY_HOOK_WAIT_MS = 2000;
+constexpr int DISPATCH_ENTRY_HOOK_POLL_MS = 1;
+constexpr int STOP_JOIN_WAIT_ATTEMPTS = 300;
+constexpr int STOP_JOIN_POLL_MS = 10;
+
+struct ConcurrentStopBarrier {
+    std::atomic<bool> inCallback{false};
+    std::atomic<bool> releaseCallback{false};
+    std::atomic<int> ready{0};
+    std::atomic<int> finished{0};
+    std::exception_ptr firstError;
+    std::exception_ptr secondError;
+};
+
+void BlockCallbackUntilReleased(ConcurrentStopBarrier& barrier, Mcp::EventSystem& eventSystem, int fd)
+{
+    uint64_t value = 0;
+    if (!eventSystem.ReadEventFd(fd, value)) {
+        return;
+    }
+    barrier.inCallback.store(true);
+    while (!barrier.releaseCallback.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(EVENT_CALLBACK_POLL_SLEEP_MS));
+    }
+}
+
+void StopAndRecord(Mcp::EventSystem& eventSystem, ConcurrentStopBarrier& barrier, std::exception_ptr& error)
+{
+    barrier.ready.fetch_add(1);
+    while (barrier.ready.load() < CONCURRENT_STOP_THREAD_COUNT) {
+        std::this_thread::yield();
+    }
+    try {
+        eventSystem.Stop(false);
+    } catch (...) {
+        error = std::current_exception();
+    }
+    barrier.finished.fetch_add(1);
+}
+
+// Parks the loop thread after it has published loopThreadId and passed the
+// running_ check, until Stop has issued a loopbreak. Returning then enters
+// dispatch, which clears that break.
+struct DispatchEntryGate {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> sawBreak{false};
+    event_base* base{nullptr};
+};
+
+DispatchEntryGate& DispatchGate()
+{
+    static DispatchEntryGate gate;
+    return gate;
+}
+
+void ResetDispatchGate()
+{
+    DispatchEntryGate& gate = DispatchGate();
+    gate.entered.store(false);
+    gate.sawBreak.store(false);
+    gate.base = nullptr;
+}
+
+void WaitInDispatchEntryWindow()
+{
+    DispatchEntryGate& gate = DispatchGate();
+    gate.entered.store(true);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(DISPATCH_ENTRY_HOOK_WAIT_MS);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (gate.base != nullptr && event_base_got_break(gate.base) != 0) {
+            gate.sawBreak.store(true);
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(DISPATCH_ENTRY_HOOK_POLL_MS));
+    }
+}
+
+bool WaitUntilFlag(const std::atomic<bool>& flag, int attempts, int sleepMs)
+{
+    for (int attempt = 0; attempt < attempts; ++attempt) {
+        if (flag.load()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(sleepMs));
+    }
+    return flag.load();
+}
+
+void StopFalseAndRecord(Mcp::EventSystem& eventSystem, std::atomic<bool>& stopped, std::exception_ptr& error)
+{
+    try {
+        eventSystem.Stop(false);
+    } catch (...) {
+        error = std::current_exception();
+    }
+    stopped.store(true);
+}
 
 }
 
@@ -418,4 +526,124 @@ TEST(EventSystemTest, NotifyAndCloseNotifyEventIdConcurrentStress)
 
     // Sanity: we should have had at least some successful notifies before close.
     EXPECT_GT(notifyOk.load(), 0);
+}
+
+// Two Stop(false) calls must not both join eventThread. The callback holds the
+// loop thread so both callers are inside Stop at the same time.
+TEST(EventSystemTest, ConcurrentStopFalseHasSingleJoiner)
+{
+    Mcp::EventSystem es(true);
+    ASSERT_TRUE(es.Init());
+
+    auto barrier = std::make_shared<ConcurrentStopBarrier>();
+    Mcp::EventSystem* eventSystem = &es;
+    int eventId = es.CreateNotifyEventId(
+        [barrier, eventSystem](int fd, short, auto*) {
+            BlockCallbackUntilReleased(*barrier, *eventSystem, fd);
+        },
+        nullptr,
+        true);
+    ASSERT_GT(eventId, 0);
+    ASSERT_TRUE(es.NotifyEventId(eventId, SINGLE_NOTIFY_INCREMENT));
+    es.Start(true);
+
+    for (int attempt = 0; attempt < EVENT_CALLBACK_POLL_ATTEMPTS && !barrier->inCallback.load(); ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(EVENT_CALLBACK_POLL_SLEEP_MS));
+    }
+    ASSERT_TRUE(barrier->inCallback.load());
+
+    std::thread first(StopAndRecord, std::ref(es), std::ref(*barrier), std::ref(barrier->firstError));
+    std::thread second(StopAndRecord, std::ref(es), std::ref(*barrier), std::ref(barrier->secondError));
+
+    while (barrier->ready.load() < CONCURRENT_STOP_THREAD_COUNT) {
+        std::this_thread::yield();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(CONCURRENT_STOP_SETTLE_MS));
+    EXPECT_EQ(barrier->finished.load(), 0);
+
+    barrier->releaseCallback.store(true);
+    first.join();
+    second.join();
+    EXPECT_EQ(barrier->finished.load(), CONCURRENT_STOP_THREAD_COUNT);
+    if (barrier->firstError != nullptr) {
+        std::rethrow_exception(barrier->firstError);
+    }
+    if (barrier->secondError != nullptr) {
+        std::rethrow_exception(barrier->secondError);
+    }
+
+    // The previous eventThread was joined, so a new loop can start and stop.
+    EXPECT_NO_THROW(es.Start(true));
+    EXPECT_NO_THROW(es.Stop(false));
+}
+
+TEST(EventSystemTest, StopFromEventThreadDoesNotJoinSelf)
+{
+    Mcp::EventSystem es(true);
+    ASSERT_TRUE(es.Init());
+
+    auto stoppedOnLoop = std::make_shared<std::atomic<bool>>(false);
+    Mcp::EventSystem* eventSystem = &es;
+    int eventId = es.CreateNotifyEventId(
+        [stoppedOnLoop, eventSystem](int fd, short, auto*) {
+            uint64_t value = 0;
+            static_cast<void>(eventSystem->ReadEventFd(fd, value));
+            eventSystem->Stop(false);
+            stoppedOnLoop->store(true);
+        },
+        nullptr,
+        true);
+    ASSERT_GT(eventId, 0);
+    ASSERT_TRUE(es.NotifyEventId(eventId, SINGLE_NOTIFY_INCREMENT));
+    es.Start(true);
+
+    for (int attempt = 0; attempt < EVENT_CALLBACK_POLL_ATTEMPTS && !stoppedOnLoop->load(); ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(EVENT_CALLBACK_POLL_SLEEP_MS));
+    }
+    ASSERT_TRUE(stoppedOnLoop->load());
+    EXPECT_NO_THROW(es.Stop(false));
+}
+
+// The loop thread is past the running_ check and not yet in dispatch when the
+// first loopbreak lands. libevent clears that flag on entry. A persistent
+// event keeps the loop from exiting on its own, so Stop must break again.
+TEST(EventSystemTest, StopFalseRetriesLoopBreakAcrossDispatchEntry)
+{
+    Mcp::EventSystem es(true);
+    ASSERT_TRUE(es.Init());
+    const int eventId = es.CreateNotifyEventId([](int, short, auto*) {}, nullptr, true);
+    ASSERT_GT(eventId, 0);
+
+    ResetDispatchGate();
+    DispatchEntryGate& gate = DispatchGate();
+    gate.base = es.GetEventBase();
+    Mcp::SetEventLoopEntryHookForTest(&WaitInDispatchEntryWindow);
+    struct HookReset {
+        ~HookReset()
+        {
+            Mcp::SetEventLoopEntryHookForTest(nullptr);
+        }
+    } reset;
+
+    es.Start(true);
+    ASSERT_TRUE(WaitUntilFlag(gate.entered, EVENT_CALLBACK_POLL_ATTEMPTS, EVENT_CALLBACK_POLL_SLEEP_MS));
+
+    std::atomic<bool> stopped{false};
+    std::exception_ptr error;
+    std::thread stopper(StopFalseAndRecord, std::ref(es), std::ref(stopped), std::ref(error));
+    const bool finished = WaitUntilFlag(stopped, STOP_JOIN_WAIT_ATTEMPTS, STOP_JOIN_POLL_MS);
+    if (!finished) {
+        event_base_loopbreak(es.GetEventBase());
+    }
+    stopper.join();
+
+    EXPECT_TRUE(finished);
+    EXPECT_TRUE(gate.sawBreak.load());
+    if (error != nullptr) {
+        std::rethrow_exception(error);
+    }
+
+    Mcp::SetEventLoopEntryHookForTest(nullptr);
+    EXPECT_NO_THROW(es.Start(true));
+    EXPECT_NO_THROW(es.Stop(false));
 }

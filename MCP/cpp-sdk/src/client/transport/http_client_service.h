@@ -75,16 +75,23 @@ struct RequestContext {
     std::chrono::steady_clock::time_point startTime;
     struct curl_slist* headers = nullptr; // Store headers for cleanup
     bool shouldClose = false; // Flag to indicate if connection should be closed
+    bool closeExistingGets = false; // On the I/O thread, abort active GET streams before this request
+    bool dropOnly = false; // Close matching streams and do not send this request
+    // When set, timeoutMs is the longest gap with no received bytes, not a cap on the whole transfer.
+    bool idleReadTimeout{false};
+    std::chrono::steady_clock::time_point lastRxTime{};
 
     RequestContext(const HttpRequest& req, HttpCallback responseHeaderCallback, HttpCallback responseBodyCallback,
-        int timeout, UserData& userData)
+        int timeout, UserData& userData, bool useIdleReadTimeout = false)
         : userData(userData),
           request(req),
           responseHeaderCallback(responseHeaderCallback),
           responseBodyCallback(responseBodyCallback),
           timeoutMs(timeout),
           startTime(std::chrono::steady_clock::now()),
-          headers(nullptr)
+          headers(nullptr),
+          idleReadTimeout(useIdleReadTimeout),
+          lastRxTime(startTime)
     {
     }
 
@@ -160,12 +167,22 @@ public:
      * @brief Asynchronously send HTTP request
      * @param request HTTP request structure with URL, method, headers, and body
      * @param userData User data pointer
-     * @param timeoutMs Request timeout in milliseconds
+     * @param timeoutMs Request timeout in milliseconds. Total transfer cap, unless idleReadTimeout is set.
      * @param responseHeaderCallback Response header callback function called on completion
      * @param responseBodyCallback Response body callback function called on completion
+     * @param closeExistingGets Abort active GET streams before this request is sent
+     * @param idleReadTimeout When true, timeoutMs is the maximum gap between received bytes
      */
     void Send(const HttpRequest& request, UserData& userData, int timeoutMs, HttpCallback responseHeaderCallback,
-        HttpCallback responseBodyCallback);
+        HttpCallback responseBodyCallback, bool closeExistingGets = false, bool idleReadTimeout = false);
+
+    /**
+     * @brief Abort active GET streams without invoking their callbacks.
+     *
+     * Used when the session changes, so a stream opened for a previous session
+     * cannot keep receiving server messages.
+     */
+    void CloseGetStreams();
 
 private:
     // Core components
@@ -182,6 +199,7 @@ private:
     std::unordered_map<curl_socket_t, std::shared_ptr<CurlSocketContext>> socketContexts_;
 
     int timerEventId_{-1}; // Timer event ID
+    int idleTimerEventId_{-1}; // One-shot timer that enforces idle read timeouts
     int stopNotifyEventId_{-1}; // Event ID for stopping the service
     std::thread ioThread_; // I/O thread for event processing
     size_t ioThreadIndex_{0};  // Index for naming IO threads
@@ -209,6 +227,13 @@ private:
      * @param request Shared pointer to request context containing all request information
      */
     void HandleRequestInIOThread(const std::shared_ptr<RequestContext>& request);
+
+    // Runs on the I/O thread. Closes active GET streams when requested and reports
+    // whether `request` itself should still be sent.
+    bool HandleStreamControl(const std::shared_ptr<RequestContext>& request);
+
+    // Runs on the I/O thread. Removes active GET transfers without user callbacks.
+    void CloseActiveGetRequests();
 
     /**
      * @brief Handle stop request in I/O thread
@@ -288,6 +313,18 @@ private:
      * @param request Shared pointer to request context containing request data
      */
     void SetupCurlHandle(CURL* easyHandle, const std::shared_ptr<RequestContext>& request);
+
+    // HTTPS-only TLS options for SetupCurlHandle.
+    void ApplyTlsCurlOptions(CURL* easyHandle, const HttpRequest& req);
+
+    // Idle-read requests have no CURLOPT_TIMEOUT_MS cap. A one-shot timer aborts them
+    // only after timeoutMs with no received bytes. POST keeps the total-duration cap.
+    void ArmIdleReadTimer();
+    void DisarmIdleReadTimer();
+    void OnIdleReadCheck();
+    void AbortExpiredIdleReads();
+    void AbortIdleRequest(const std::shared_ptr<RequestContext>& request);
+    int NextIdleWaitMs(std::chrono::steady_clock::time_point now) const;
 
     /**
      * @brief Check for completed HTTP requests and process results

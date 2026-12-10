@@ -133,9 +133,13 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
                 throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
             }
             // Persist server capabilities for users to query later.
-            serverCapabilities_ = initPtr->capabilities;
+            // Both fields move together so a concurrent clear or restore cannot tear them.
+            {
+                std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+                serverCapabilities_ = initPtr->capabilities;
+                initialized_ = true;
+            }
             SendInitializedNotification();
-            initialized_ = true;
             promise->set_value(initPtr);
         } catch (...) {
             promise->set_exception(std::current_exception());
@@ -149,6 +153,7 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
 
 ServerCapabilities ClientSession::GetServerCapabilities() const
 {
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
     if (serverCapabilities_.has_value()) {
         return serverCapabilities_.value();
     }
@@ -180,7 +185,7 @@ std::future<std::shared_ptr<CallToolResult>> ClientSession::CallTool(const std::
             if (callToolPtr == nullptr) {
                 throw std::runtime_error("Result type mismatch: cannot cast to CallToolResult");
             }
-            if (callToolPtr->isError == false && toolOutputSchemas_.find(name) != toolOutputSchemas_.end()) {
+            if (callToolPtr->isError == false) {
                 ValidateToolResult(name, *callToolPtr);
             }
             promise->set_value(callToolPtr);
@@ -221,7 +226,7 @@ std::future<std::shared_ptr<ListToolsResult>> ClientSession::ListTools(const std
                     throw std::runtime_error("Result type mismatch: cannot cast to ListToolsResult");
                 }
             }
-            CacheToolSchemas(*listToolPtr);
+            CacheToolSchemas(listToolPtr->tools);
             promise->set_value(listToolPtr);
         } catch (...) {
             promise->set_exception(std::current_exception());
@@ -242,6 +247,36 @@ void ClientSession::SendInitializedNotification()
     // Delegate to BaseSession notification sending. Related request id is
     // not associated for this simple notification.
     SendNotification(std::move(notification), std::nullopt);
+}
+
+void ClientSession::ClearSessionCache()
+{
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    serverCapabilities_.reset();
+    toolOutputSchemas_.clear();
+    initialized_ = false;
+}
+
+void ClientSession::RestoreSessionCache(const ServerCapabilities& capabilities, const std::vector<Tool>& tools)
+{
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    serverCapabilities_ = capabilities;
+    toolOutputSchemas_.clear();
+    StoreToolSchemas(tools);
+    initialized_ = true;
+}
+
+void ClientSession::SetDisconnectedCallback(std::function<void(const std::string& reason)> cb)
+{
+    disconnectedCallback_ = std::move(cb);
+}
+
+void ClientSession::OnTransportDisconnected(const std::string& reason)
+{
+    MCP_LOG(MCP_LOG_LEVEL_WARN, "Client session disconnected: " + reason);
+    if (disconnectedCallback_) {
+        disconnectedCallback_(reason);
+    }
 }
 
 // send_notification implementation
@@ -410,12 +445,24 @@ void ClientSession::ReceivedRequest(const RequestId& requestId, const Request& r
     SendMethodNotFound(requestId, method, ctx);
 }
 
-void ClientSession::CacheToolSchemas(const ListToolsResult& r)
+void ClientSession::CacheToolSchemas(const std::vector<Tool>& tools)
 {
-    for (const auto& tool : r.tools) {
-        if (tool.outputSchema.has_value()) {
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    StoreToolSchemas(tools);
+}
+
+void ClientSession::StoreToolSchemas(const std::vector<Tool>& tools)
+{
+    for (const auto& tool : tools) {
+        if (!tool.outputSchema.has_value()) {
+            continue;
+        }
+        try {
             auto schemaJson = nlohmann::json::parse(tool.outputSchema.value());
             toolOutputSchemas_[tool.name] = schemaJson;
+        } catch (const std::exception& e) {
+            MCP_LOG(MCP_LOG_LEVEL_WARN,
+                    "Ignoring invalid outputSchema for tool " + tool.name + ": " + e.what());
         }
     }
 }
@@ -425,9 +472,14 @@ void ClientSession::ValidateToolResult(const std::string& name, const CallToolRe
     if (result.structuredContent.has_value() == false) {
         return;
     }
-    auto it = toolOutputSchemas_.find(name);
-    if (it == toolOutputSchemas_.end()) {
-        return;
+    JsonValue schema;
+    {
+        std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+        auto it = toolOutputSchemas_.find(name);
+        if (it == toolOutputSchemas_.end()) {
+            return;
+        }
+        schema = it->second;
     }
 
     try {
@@ -436,7 +488,7 @@ void ClientSession::ValidateToolResult(const std::string& name, const CallToolRe
             throw std::runtime_error("structuredContent must be a JSON object");
         }
         nlohmann::json_schema::json_validator validator;
-        validator.set_root_schema(it->second);
+        validator.set_root_schema(schema);
         validator.validate(data);
     } catch (const std::exception& e) {
         throw std::runtime_error(std::string("Invalid structured content for tool ") + name + ": " + e.what());
