@@ -330,9 +330,24 @@ class RegistryStore:
             staging_dir.mkdir(parents=True, exist_ok=False)
             staging_root = staging_dir.resolve()
             try:
+                max_entries = 1000
+                max_file_bytes = 10 * 1024 * 1024
+                max_total_bytes = 50 * 1024 * 1024
+                chunk_size = 64 * 1024
+                entry_count = 0
+                total_bytes = 0
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
+                    entry_count += 1
+                    if entry_count > max_entries:
+                        raise ValueError(
+                            f"ZIP archive exceeds maximum entry limit ({max_entries})"
+                        )
+                    if info.file_size > max_file_bytes:
+                        raise ValueError(
+                            f"ZIP entry {info.filename!r} exceeds maximum file size ({max_file_bytes} bytes)"
+                        )
                     # Strip prefix if SKILL.md was inside a subdirectory.
                     # ``orig_filename`` (not ``filename``) is the name that was
                     # validated above — never extract from a name the checks
@@ -352,8 +367,23 @@ class RegistryStore:
                             f"Unsafe path in ZIP: {info.filename!r} escapes the skill directory"
                         )
                     dest.parent.mkdir(parents=True, exist_ok=True)
+                    file_written = 0
                     with zf.open(info) as src, open(dest, "wb") as dst:
-                        dst.write(src.read())
+                        while True:
+                            chunk = src.read(chunk_size)
+                            if not chunk:
+                                break
+                            file_written += len(chunk)
+                            total_bytes += len(chunk)
+                            if file_written > max_file_bytes:
+                                raise ValueError(
+                                    f"ZIP entry {info.filename!r} exceeds maximum file size ({max_file_bytes} bytes)"
+                                )
+                            if total_bytes > max_total_bytes:
+                                raise ValueError(
+                                    f"ZIP archive exceeds maximum total uncompressed size ({max_total_bytes} bytes)"
+                                )
+                            dst.write(chunk)
 
                 # Swap the complete new tree in. rename() cannot replace a
                 # non-empty directory (POSIX and Windows alike), so the old
