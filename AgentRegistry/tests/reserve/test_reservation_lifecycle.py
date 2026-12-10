@@ -46,3 +46,26 @@ def test_reservation_lifecycle(lite_app, dataset, agent_card):
 
     r = lite_app.delete(f"/api/datasets/{dataset}/reservations/{holder}")
     assert r.status_code == 200
+
+
+def test_reserve_zero_claims_nothing(lite_app, dataset):
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/services/generic",
+        json={"name": "only-service", "description": "d"},
+    )
+    assert r.status_code == 200, r.text
+
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations",
+        json={"filters": {}, "n": 0, "ttl_seconds": 60, "holder_id": "h0"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["reservations"] == []
+
+    # n=0 不得静默锁住服务：另一个 holder 应能立刻拿到同一个服务。
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations",
+        json={"filters": {}, "n": 1, "ttl_seconds": 60, "holder_id": "h1"},
+    )
+    assert r.status_code == 200, r.text
+    assert len(r.json()["reservations"]) == 1
