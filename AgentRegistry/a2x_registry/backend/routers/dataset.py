@@ -798,15 +798,18 @@ async def release_reservation_one(
     return {"released": released}
 
 
+class ExtendReservationRequest(BaseModel):
+    ttl_seconds: int = 30
+
+
 @router.post("/{dataset}/reservations/{holder_id}/extend")
 async def extend_reservation(
-    dataset: str, holder_id: str, body: dict,
+    dataset: str, holder_id: str, req: ExtendReservationRequest,
     ctx: Optional[AuthContext] = Depends(authorize),
 ):
     """Extend all of holder's leases by ``ttl_seconds``. 404 if none held."""
-    ttl = int(body.get("ttl_seconds", 30))
     svc = get_registry_service()
-    new_expires_at = await _run(svc.extend_reservation, dataset, holder_id, ttl, ctx)
+    new_expires_at = await _run(svc.extend_reservation, dataset, holder_id, req.ttl_seconds, ctx)
     return {"expires_at_unix": new_expires_at}
 
 
