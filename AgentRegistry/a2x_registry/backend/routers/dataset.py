@@ -798,13 +798,29 @@ async def release_reservation_one(
     return {"released": released}
 
 
+def _parse_ttl_seconds(raw: object) -> int:
+    """Parse the wire ``ttl_seconds`` value, rejecting non-integer JSON types.
+
+    ``int()`` raises on a string / null / float before the endpoint reaches
+    ``_run``, so the exception would surface as an unmapped 500. The
+    ``>= 1`` range check stays in the service layer; this guard only covers
+    the wire type. Numeric strings are accepted for client convenience.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        raise HTTPException(status_code=400, detail="ttl_seconds must be an integer")
+    try:
+        return int(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="ttl_seconds must be an integer") from None
+
+
 @router.post("/{dataset}/reservations/{holder_id}/extend")
 async def extend_reservation(
     dataset: str, holder_id: str, body: dict,
     ctx: Optional[AuthContext] = Depends(authorize),
 ):
     """Extend all of holder's leases by ``ttl_seconds``. 404 if none held."""
-    ttl = int(body.get("ttl_seconds", 30))
+    ttl = _parse_ttl_seconds(body.get("ttl_seconds", 30))
     svc = get_registry_service()
     new_expires_at = await _run(svc.extend_reservation, dataset, holder_id, ttl, ctx)
     return {"expires_at_unix": new_expires_at}
