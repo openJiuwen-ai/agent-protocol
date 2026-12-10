@@ -110,6 +110,25 @@ bool ReadPagedList(ClientSession& session, std::vector<T>& out, std::vector<T> P
     }
 }
 
+// Candidates are already the states stored under the caller's key. The same
+// server is the same protocol version, server name and server version. A
+// different version is a different catalog and must not be reused.
+bool IsSameStoredServer(const SessionState& stored, const SessionState& live)
+{
+    return stored.protocolVersion == live.protocolVersion && stored.serverInfo.name == live.serverInfo.name &&
+           stored.serverInfo.version == live.serverInfo.version;
+}
+
+const SessionState* FindPreviousServerState(const std::vector<SessionState>& candidates, const SessionState& live)
+{
+    for (const auto& candidate : candidates) {
+        if (IsSameStoredServer(candidate, live)) {
+            return &candidate;
+        }
+    }
+    return nullptr;
+}
+
 // Reads an unpaginated list into `out`. Returns false when it could not be read.
 template <typename Page, typename T>
 bool ReadList(ClientSession& session, std::vector<T>& out, std::vector<T> Page::*items,
@@ -202,14 +221,8 @@ std::shared_ptr<InitializeResult> SessionRecovery::Reinitialize(const std::vecto
     live.instructions = init->instructions;
     live.sessionId = transport_->GetSessionId();
 
-    // The stored state of the same server tells what changed since the last run.
-    const SessionState* previous = nullptr;
-    for (const auto& candidate : candidates) {
-        if (candidate.serverInfo.name == live.serverInfo.name) {
-            previous = &candidate;
-            break;
-        }
-    }
+    // Name alone is not identity. Another instance or version must not donate its catalog.
+    const SessionState* previous = FindPreviousServerState(candidates, live);
     result.status = SessionRecoveryStatus::Reinitialized;
     RefreshLists(live, previous, result);
     Save(live);

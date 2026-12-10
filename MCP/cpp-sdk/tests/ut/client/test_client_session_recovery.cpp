@@ -98,6 +98,10 @@ constexpr int FSYNC_PROBE_OPEN_FLAGS = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
 constexpr std::size_t PERCENT_ESCAPE_TAIL = 2;
 constexpr int CONNECTS_AFTER_CALLBACK_DISCONNECT = 2;
 constexpr char HTTP_SERVER_NAME[] = "sse-server";
+constexpr char OTHER_SERVER_VERSION[] = "9.9.9";
+constexpr char FRESH_TOOL_NAME[] = "fresh";
+constexpr char REPLACE_FAILURE_MARKER[] = "keep.txt";
+constexpr char REPLACE_FAILURE_MARKER_TEXT[] = "keep\n";
 constexpr int ACCEPT_POLL_MS = 50;
 constexpr int HOLD_POLL_MS = 20;
 constexpr std::size_t MAX_HTTP_HEADER_BYTES = 64 * 1024;
@@ -1004,6 +1008,32 @@ TEST_F(FileSessionStoreTest, SaveFsyncsTempFileThenRenames)
     EXPECT_EQ(json(loaded[0]), json(saved));
 }
 
+// rename(2) onto a directory fails. The temporary file is removed and the
+// existing directory, including its contents, stays where it was.
+TEST_F(FileSessionStoreTest, FailedReplaceRemovesTempAndLeavesTarget)
+{
+    const auto target = std::filesystem::path(dir_) / STORE_FILE;
+    std::filesystem::create_directories(target);
+    const auto marker = target / REPLACE_FAILURE_MARKER;
+    {
+        std::ofstream out(marker);
+        out << REPLACE_FAILURE_MARKER_TEXT;
+    }
+
+    FileSessionStore store(dir_);
+    bool threw = false;
+    try {
+        store.Save(STORE_KEY, FullState());
+    } catch (const std::runtime_error& ex) {
+        threw = true;
+        EXPECT_NE(std::string(ex.what()).find("Cannot replace"), std::string::npos);
+    }
+    EXPECT_TRUE(threw);
+    EXPECT_TRUE(std::filesystem::is_directory(target));
+    EXPECT_EQ(ReadWholeFile(marker), REPLACE_FAILURE_MARKER_TEXT);
+    EXPECT_EQ(FilenamesIn(dir_), std::set<std::string>{STORE_FILE});
+}
+
 TEST_F(FileSessionStoreTest, FsyncFdPersistsRegularFileContents)
 {
     std::filesystem::create_directories(dir_);
@@ -1719,6 +1749,89 @@ TEST_F(SessionRecoveryTest, ReinitializeKeepsPreviousListsWhenRereadFails)
     EXPECT_EQ(stored.resources[0].uri, before.resources[0].uri);
     EXPECT_EQ(stored.prompts.size(), before.prompts.size());
     EXPECT_EQ(stored.resourceTemplates.size(), before.resourceTemplates.size());
+}
+
+// Same name, different server version: do not diff or reuse the old catalog.
+TEST_F(SessionRecoveryTest, ReinitializeSkipsPreviousWhenServerVersionDiffers)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    const SessionState before = store_->Load(STORE_KEY)[0];
+    ASSERT_FALSE(before.tools.empty());
+
+    server_->Restart();
+    server_->serverVersion = OTHER_SERVER_VERSION;
+    server_->tools = json::array({ToolJson(FRESH_TOOL_NAME, "new server")});
+    server_->toolsPageSize = 0;
+
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Reinitialized);
+    ExpectNoDiff(result.tools);
+    ExpectNoDiff(result.resources);
+    ExpectNoDiff(result.resourceTemplates);
+    ExpectNoDiff(result.prompts);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    EXPECT_EQ(stored.serverInfo.version, OTHER_SERVER_VERSION);
+    EXPECT_EQ(stored.serverInfo.name, before.serverInfo.name);
+    ASSERT_EQ(stored.tools.size(), 1u);
+    EXPECT_EQ(stored.tools[0].name, FRESH_TOOL_NAME);
+}
+
+// Same name and version, different protocol: same rule, empty diff.
+TEST_F(SessionRecoveryTest, ReinitializeSkipsPreviousWhenProtocolVersionDiffers)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+
+    server_->Restart();
+    server_->protocolVersion = DEFAULT_PROTOCOL_VERSION;
+    server_->tools = json::array({ToolJson(FRESH_TOOL_NAME, "other protocol")});
+    server_->toolsPageSize = 0;
+
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Reinitialized);
+    ExpectNoDiff(result.tools);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    EXPECT_EQ(stored.protocolVersion, DEFAULT_PROTOCOL_VERSION);
+    ASSERT_EQ(stored.tools.size(), 1u);
+    EXPECT_EQ(stored.tools[0].name, FRESH_TOOL_NAME);
+}
+
+// Version mismatch plus a failed reread must not keep the previous tool list.
+TEST_F(SessionRecoveryTest, VersionMismatchDoesNotKeepOldListsWhenRereadFails)
+{
+    RecoveryLog log;
+    CreateClient(MakeRecovery(store_), log).Initialize().get();
+    ASSERT_EQ(log.WaitFor(1), true) << "recovery callback not invoked";
+    client_.reset();
+    ASSERT_FALSE(store_->Load(STORE_KEY)[0].tools.empty());
+
+    server_->Restart();
+    server_->serverVersion = OTHER_SERVER_VERSION;
+    server_->FailNextCalls("tools/list", ONE_FAILED_LIST_READ);
+
+    RecoveryLog secondLog;
+    CreateClient(MakeRecovery(store_), secondLog).Initialize().get();
+    ASSERT_EQ(secondLog.WaitFor(1), true) << "recovery callback not invoked";
+    const auto result = secondLog.Results()[0];
+    EXPECT_EQ(result.status, SessionRecoveryStatus::Reinitialized);
+    ExpectNoDiff(result.tools);
+
+    const SessionState stored = store_->Load(STORE_KEY)[0];
+    EXPECT_EQ(stored.serverInfo.version, OTHER_SERVER_VERSION);
+    EXPECT_TRUE(stored.tools.empty());
 }
 
 TEST_F(SessionRecoveryTest, RepeatedPaginationCursorStopsAndKeepsStoredTools)

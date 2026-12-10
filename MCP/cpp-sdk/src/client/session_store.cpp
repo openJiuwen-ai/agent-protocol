@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -228,6 +229,20 @@ void FsyncDirectory(const std::string& dir)
         throw std::runtime_error("Cannot fsync session state directory: " + dir);
     }
 }
+
+// POSIX rename(2) replaces an existing file in the same directory atomically.
+// This SDK is Linux/macOS only, so there is no MoveFileExW path. On failure
+// the destination is left as it was; the caller removes the temporary file.
+bool ReplaceSessionFile(const std::string& from, const std::string& to, std::error_code& ec)
+{
+    if (::rename(from.c_str(), to.c_str()) != 0) {
+        const int savedErrno = errno;
+        ec = std::error_code(savedErrno, std::generic_category());
+        return false;
+    }
+    ec.clear();
+    return true;
+}
 } // anonymous namespace
 
 FileSessionStore::FileSessionStore(std::string dir) : dir_(std::move(dir))
@@ -276,8 +291,7 @@ void FileSessionStore::Save(const std::string& key, const SessionState& state)
 
     WriteExclusiveTempFile(tempPath, nlohmann::json(state).dump() + "\n");
 
-    std::filesystem::rename(tempPath, path, ec);
-    if (!ec) {
+    if (ReplaceSessionFile(tempPath, path, ec)) {
         RestrictPathPermissions(path, SESSION_FILE_PERMS);
         FsyncDirectory(dir_);
         return;

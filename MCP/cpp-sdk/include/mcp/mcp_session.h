@@ -82,10 +82,13 @@ public:
  * percent-encoded so distinct keys cannot share a file. A name that would exceed
  * NAME_MAX once the temporary suffix is included is stored as a truncated prefix
  * plus a 128-bit FNV-1a of the whole key. The file is written to a unique temporary
- * name first (created 0600, exclusive), fsync'd, closed, and then renamed, so a
- * reader never sees a half-written state. After a successful Save the file contents
- * and the directory entry have been fsync'd (F_FULLFSYNC on macOS), so a process
- * crash or power loss cannot leave a truncated JSON file in place of a complete one.
+ * name first (created 0600, exclusive), fsync'd, closed, and then replaced with
+ * rename(2), which atomically replaces an existing file in the same directory.
+ * A failed replace deletes the temporary file and throws; the previous file is
+ * left in place. A reader never sees a half-written state. After a successful
+ * Save the file contents and the directory entry have been fsync'd
+ * (F_FULLFSYNC on macOS), so a crash or power loss cannot leave a truncated
+ * JSON file in place of a complete one.
  * The store directory is tightened to 0700. The file is plain text, including the
  * stored session identifier.
  */

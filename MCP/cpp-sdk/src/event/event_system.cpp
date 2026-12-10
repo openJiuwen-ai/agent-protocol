@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -28,7 +29,31 @@ using EventMask = std::underlying_type_t<EventType>;
 
 constexpr long MS_PER_SECOND = 1000;
 constexpr long US_PER_MS = 1000;
+// Stop(false) repeats loopbreak until the loop thread clears loopThreadId.
+// The gap is the window where libevent clears a break issued before dispatch.
+constexpr int LOOPBREAK_RETRY_INTERVAL_MS = 2;
+constexpr int LOOPBREAK_RETRY_BUDGET_MS = 2000;
 
+namespace {
+using LoopEntryHook = void (*)();
+std::atomic<LoopEntryHook> loopEntryHook{nullptr};
+
+void InvokeLoopEntryHook()
+{
+    const LoopEntryHook hook = loopEntryHook.load(std::memory_order_acquire);
+    if (hook == nullptr) {
+        return;
+    }
+    hook();
+}
+} // namespace
+
+// Test seam. Production leaves the hook null. The unit test parks the loop
+// thread after the running_ check and before event_base_dispatch.
+void SetEventLoopEntryHookForTest(void (*hook)())
+{
+    loopEntryHook.store(hook, std::memory_order_release);
+}
 
 // Translate the internal EventType bitmask into libevent flags.
 short ToLibeventFlags(EventType events)
@@ -125,11 +150,33 @@ std::thread TakeEventThreadForJoin(const std::shared_ptr<EventThreadControl>& co
     return std::move(control->thread);
 }
 
-void JoinClaimedThread(const std::shared_ptr<EventThreadControl>& control, std::thread worker)
+// A break issued after the running_ check and before event_base_dispatch is
+// cleared on loop entry. Keep signalling while loopThreadId is still published.
+void BreakLoopUntilThreadExits(event_base* base, const std::shared_ptr<EventThreadControl>& control)
+{
+    if (base == nullptr || control == nullptr) {
+        return;
+    }
+    const auto self = std::this_thread::get_id();
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(LOOPBREAK_RETRY_BUDGET_MS);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto loopId = control->loopThreadId.load();
+        if (loopId == std::thread::id{} || loopId == self) {
+            return;
+        }
+        event_base_loopbreak(base);
+        std::this_thread::sleep_for(std::chrono::milliseconds(LOOPBREAK_RETRY_INTERVAL_MS));
+    }
+}
+
+void JoinClaimedThread(const std::shared_ptr<EventThreadControl>& control, std::thread worker, event_base* base)
 {
     if (!worker.joinable()) {
         return;
     }
+    // Whoever joins (Stop or a later Start) must wake a loop that missed the first break.
+    BreakLoopUntilThreadExits(base, control);
     try {
         worker.join();
     } catch (...) {
@@ -207,7 +254,8 @@ EventSystem::Impl::~Impl()
     }
     // The loop thread cannot join itself. Destroying EventSystem on that thread
     // is already forbidden: Stop() leaves the thread for another caller.
-    JoinClaimedThread(threadControl, TakeEventThreadForJoin(threadControl));
+    // Stop() already retried loopbreak and joined. Do not touch the freed base here.
+    JoinClaimedThread(threadControl, TakeEventThreadForJoin(threadControl), nullptr);
 }
 
 EventSystem::EventSystem(bool enableThreadSupport, int eventThreadIndex)
@@ -508,6 +556,8 @@ void EventSystem::RunEventLoop()
         return;
     }
 
+    // The hook sits in the window Stop must cover: id is published, dispatch has not started.
+    InvokeLoopEntryHook();
     SetCurrentThreadName("MCP-Event-" + std::to_string(eventThreadIndex_));
     event_base_dispatch(event_base_);
     running_.store(false);
@@ -525,7 +575,7 @@ void EventSystem::StartBackgroundLoop()
     // Claim the previous thread with the same mutex Stop uses, join it, then
     // publish the new one. A concurrent Stop waits for that join instead of
     // calling join() on eventThread as well.
-    JoinClaimedThread(control, TakeEventThreadForJoin(control));
+    JoinClaimedThread(control, TakeEventThreadForJoin(control), event_base_);
 
     std::unique_lock<std::mutex> lock(control->mutex);
     while (control->joinInProgress) {
@@ -545,7 +595,7 @@ void EventSystem::JoinEventThread()
     std::shared_ptr<EventThreadControl> control = impl_->threadControl;
     // Called from the loop thread (callback or Stop(false) on that thread):
     // do not join ourselves. Another thread's Stop(false) performs the join.
-    JoinClaimedThread(control, TakeEventThreadForJoin(control));
+    JoinClaimedThread(control, TakeEventThreadForJoin(control), event_base_);
 }
 
 void EventSystem::Stop(bool runInCallback)

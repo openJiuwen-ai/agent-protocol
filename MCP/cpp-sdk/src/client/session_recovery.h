@@ -53,7 +53,9 @@ private:
     // Tries to resume `candidate`. Returns the live InitializeResult, or nullptr to try the next one.
     std::shared_ptr<InitializeResult> TryResume(const SessionState& candidate, SessionRecoveryResult& result);
 
-    // Full initialize handshake, then refresh lists against a previous state of the same server if any.
+    // Full initialize handshake, then refresh lists against a previous state of the same
+    // server if any. Same server means the same store key plus protocol version,
+    // serverInfo.name and serverInfo.version. A mismatch leaves the diff empty.
     std::shared_ptr<InitializeResult> Reinitialize(const std::vector<SessionState>& candidates,
                                                    SessionRecoveryResult& result);
 
