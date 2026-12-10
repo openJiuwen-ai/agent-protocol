@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "mcp_log.h"
+#include "platform_compat.h"
 
 namespace Mcp {
 
@@ -172,19 +173,59 @@ bool WriteAll(int fd, const std::string& content)
     return true;
 }
 
+bool RetryFsync(int fd)
+{
+    int rc = -1;
+    do {
+        rc = Platform::FsyncFd(fd);
+    } while (rc != 0 && errno == EINTR);
+    return rc == 0;
+}
+
+void RemoveTempQuietly(const std::string& tempPath)
+{
+    std::error_code ignoreEc;
+    std::filesystem::remove(tempPath, ignoreEc);
+}
+
+void AbortTempFile(int fd, const std::string& tempPath, const char* what)
+{
+    if (fd >= 0) {
+        ::close(fd);
+    }
+    RemoveTempQuietly(tempPath);
+    throw std::runtime_error(std::string(what) + tempPath);
+}
+
 // Create the temp file 0600 and exclusive so it is never world-readable, even briefly.
+// fsync before close so rename cannot expose a file whose data is still in the page cache.
 void WriteExclusiveTempFile(const std::string& tempPath, const std::string& content)
 {
     const int fd = ::open(tempPath.c_str(), SESSION_TEMP_OPEN_FLAGS, SESSION_FILE_MODE);
     if (fd < 0) {
         throw std::runtime_error("Cannot open session state file for writing: " + tempPath);
     }
-    const bool written = WriteAll(fd, content);
+    if (!WriteAll(fd, content)) {
+        AbortTempFile(fd, tempPath, "Cannot write session state file: ");
+    }
+    if (!RetryFsync(fd)) {
+        AbortTempFile(fd, tempPath, "Cannot fsync session state file: ");
+    }
+    if (::close(fd) != 0) {
+        AbortTempFile(-1, tempPath, "Cannot write session state file: ");
+    }
+}
+
+void FsyncDirectory(const std::string& dir)
+{
+    const int fd = Platform::OpenDirectoryFd(dir.c_str());
+    if (fd < 0) {
+        throw std::runtime_error("Cannot open session state directory for fsync: " + dir);
+    }
+    const bool synced = RetryFsync(fd);
     const int closed = ::close(fd);
-    if (!written || closed != 0) {
-        std::error_code ignoreEc;
-        std::filesystem::remove(tempPath, ignoreEc);
-        throw std::runtime_error("Cannot write session state file: " + tempPath);
+    if (!synced || closed != 0) {
+        throw std::runtime_error("Cannot fsync session state directory: " + dir);
     }
 }
 } // anonymous namespace
@@ -238,10 +279,10 @@ void FileSessionStore::Save(const std::string& key, const SessionState& state)
     std::filesystem::rename(tempPath, path, ec);
     if (!ec) {
         RestrictPathPermissions(path, SESSION_FILE_PERMS);
+        FsyncDirectory(dir_);
         return;
     }
-    std::error_code ignoreEc;
-    std::filesystem::remove(tempPath, ignoreEc);
+    RemoveTempQuietly(tempPath);
     const std::string message = "Cannot replace session state file " + path + ": " + ec.message();
     MCP_LOG(MCP_LOG_LEVEL_ERROR, message);
     throw std::runtime_error(message);

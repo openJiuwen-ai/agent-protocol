@@ -4,9 +4,11 @@
 #include <gtest/gtest.h>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -19,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -38,6 +41,7 @@
 #include "mcp_error.h"
 #include "mcp_session.h"
 #include "mcp_type.h"
+#include "platform_compat.h"
 #include "shared/common_type.h"
 #include "shared/http_common.h"
 #include "shared/jsonrpc.h"
@@ -88,6 +92,9 @@ constexpr int HEX_NIBBLE_SHIFT = 4;
 constexpr std::size_t LONG_ENDPOINT_SLASH_RUN = 80;
 constexpr std::size_t FILE_NAME_LIMIT = 255;
 constexpr std::size_t JSON_SUFFIX_LENGTH = 5;
+constexpr char FSYNC_PROBE_NAME[] = "fsync-probe";
+constexpr char FSYNC_PROBE_PAYLOAD[] = "ok\n";
+constexpr int FSYNC_PROBE_OPEN_FLAGS = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
 constexpr std::size_t PERCENT_ESCAPE_TAIL = 2;
 constexpr int CONNECTS_AFTER_CALLBACK_DISCONNECT = 2;
 constexpr char HTTP_SERVER_NAME[] = "sse-server";
@@ -843,6 +850,12 @@ std::set<std::string> FilenamesIn(const std::string& dir)
     return names;
 }
 
+std::string ReadWholeFile(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
 TEST_F(FileSessionStoreTest, ShortKeyKeepsPercentEncodedFilename)
 {
     FileSessionStore store(dir_);
@@ -965,6 +978,43 @@ TEST_F(FileSessionStoreTest, SaveRestrictsDirectoryAndFilePermissions)
     const auto filePerms =
         std::filesystem::status(std::filesystem::path(dir_) / STORE_FILE).permissions() & std::filesystem::perms::all;
     EXPECT_EQ(filePerms, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+}
+
+// Save fsyncs the temp file, closes it, then renames. After it returns the
+// on-disk JSON is already complete and no .tmp leftover remains.
+TEST_F(FileSessionStoreTest, SaveFsyncsTempFileThenRenames)
+{
+    FileSessionStore store(dir_);
+    const SessionState saved = FullState();
+    store.Save(STORE_KEY, saved);
+
+    EXPECT_EQ(FilenamesIn(dir_), std::set<std::string>{STORE_FILE});
+
+    const auto path = std::filesystem::path(dir_) / STORE_FILE;
+    const std::string content = ReadWholeFile(path);
+    EXPECT_EQ(content, json(saved).dump() + "\n");
+
+    const int dirFd = Platform::OpenDirectoryFd(dir_.c_str());
+    ASSERT_GE(dirFd, 0);
+    EXPECT_EQ(Platform::FsyncFd(dirFd), 0);
+    EXPECT_EQ(::close(dirFd), 0);
+
+    auto loaded = store.Load(STORE_KEY);
+    ASSERT_EQ(loaded.size(), 1u);
+    EXPECT_EQ(json(loaded[0]), json(saved));
+}
+
+TEST_F(FileSessionStoreTest, FsyncFdPersistsRegularFileContents)
+{
+    std::filesystem::create_directories(dir_);
+    const auto path = std::filesystem::path(dir_) / FSYNC_PROBE_NAME;
+    const int fd = ::open(path.c_str(), FSYNC_PROBE_OPEN_FLAGS, S_IRUSR | S_IWUSR);
+    ASSERT_GE(fd, 0);
+    const std::size_t payloadLen = std::char_traits<char>::length(FSYNC_PROBE_PAYLOAD);
+    ASSERT_EQ(::write(fd, FSYNC_PROBE_PAYLOAD, payloadLen), static_cast<ssize_t>(payloadLen));
+    EXPECT_EQ(Platform::FsyncFd(fd), 0);
+    EXPECT_EQ(::close(fd), 0);
+    EXPECT_EQ(ReadWholeFile(path), FSYNC_PROBE_PAYLOAD);
 }
 
 class SessionRecoveryTest : public ::testing::Test {
