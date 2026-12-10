@@ -573,7 +573,7 @@ with client.reserve_blank_agents("workers", n=1, extra_filters={"role":"image-en
 **`drain(dataset, service_id, *, reason="drain")`** — 置 `status=offline` 停止接流量，但**保留注册**。用于 K8s preStop / 优雅退出：先 drain 停新活、做完在途请求，再调 `shutdown()` 彻底摘除。返回 `PatchResponse`。（`reason` 预留给审计日志，当前服务端未使用。）
 
 **`shutdown(*, sids=None, dataset=None, permanent=False, reason="explicit", timeout=2.0, raise_on_error=False)`** — 批量撤销租约（默认）或彻底注销（`permanent=True`）。选择范围：`sids=[(ds, sid), ...]` 显式列表 / `dataset="x"` 该数据集下全部自有 sid / 都不传则全部自有 sid。
-**best-effort**：单次调用受 `timeout` 限制，失败只打 warning，除非 `raise_on_error=True`；心跳 TTL 是最终兜底。返回 `{"ok": [...], "failed": [...]}`。
+同步和异步客户端都对每个撤销或注销请求使用 `timeout`（秒）。默认记录 warning 并继续处理后续目标，返回 `{"revoked": [(dataset, service_id)], "errors": [(dataset, service_id, message)]}`。设置 `raise_on_error=True` 时抛出首个错误。心跳 TTL 是最终兜底。
 
 ---
 

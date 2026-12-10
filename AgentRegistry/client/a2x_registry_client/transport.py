@@ -113,9 +113,11 @@ class HTTPTransport:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> httpx.Response:
+        options = {} if timeout is None else {"timeout": timeout}
         try:
-            resp = self._client.request(method, path, json=json, params=params)
+            resp = self._client.request(method, path, json=json, params=params, **options)
         except httpx.HTTPError as exc:
             raise _wrap_transport_error(exc) from exc
         if resp.status_code >= 400:
@@ -150,9 +152,11 @@ class AsyncHTTPTransport:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> httpx.Response:
+        options = {} if timeout is None else {"timeout": timeout}
         try:
-            resp = await self._client.request(method, path, json=json, params=params)
+            resp = await self._client.request(method, path, json=json, params=params, **options)
         except httpx.HTTPError as exc:
             raise _wrap_transport_error(exc) from exc
         if resp.status_code >= 400:
