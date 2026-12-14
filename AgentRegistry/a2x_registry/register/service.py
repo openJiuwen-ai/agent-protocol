@@ -895,29 +895,36 @@ class RegistryService:
             return self._taxonomy_states.get(dataset)
 
     def check_taxonomy_state(self, dataset: str) -> Optional[TaxonomyState]:
-        """Return taxonomy state, resolving STALE by re-checking the hash.
+        """Return taxonomy state, re-checking STALE and NONEXISTENT states.
 
         Returns None for datasets not managed by this registry instance.
         Datasets registered after startup never went through the startup
         state pass, so a managed dataset with no cached state is resolved
         lazily here instead of being reported as unmanaged.
+
+        NONEXISTENT is re-derived on every call: ``a2x-build`` and other
+        external builders write the tree without going through this process,
+        so a cached NONEXISTENT would otherwise block search until restart.
         """
         with self._lock:
-            state = self._taxonomy_states.get(dataset)
             managed = dataset in self._entries
+            state = self._taxonomy_states.get(dataset)
+        if not managed:
+            # Pre-built datasets are validated by the search side's file
+            # checks; never report a cached state for them.
+            return None
         if state is None:
-            if not managed:
-                return None
             state = self._compute_taxonomy_state(dataset)
             with self._lock:
                 self._taxonomy_states[dataset] = state
             logger.info("Dataset '%s': taxonomy state resolved, state=%s",
                         dataset, state.value)
             return state
-        if state != TaxonomyState.STALE:
+        if state not in (TaxonomyState.STALE, TaxonomyState.NONEXISTENT):
             return state
 
-        # Stale → recompute
+        # Stale (services changed) or NONEXISTENT (an external build may have
+        # written the tree since) → recompute from the files on disk.
         new_state = self._compute_taxonomy_state(dataset)
         with self._lock:
             self._taxonomy_states[dataset] = new_state
@@ -929,9 +936,16 @@ class RegistryService:
 
         Called from the build runner on success so a cached NONEXISTENT /
         UNAVAILABLE state does not outlive the build that fixed it. Returns
-        None for datasets that do not exist.
+        None for datasets that do not exist and for datasets this registry
+        does not manage: ``_output_cache`` has no service list for those, so
+        hashing it would never match build_config.json and would pin a freshly
+        built pre-built dataset as UNAVAILABLE.
         """
-        if not self.dataset_exists(dataset):
+        with self._lock:
+            managed = dataset in self._entries
+            if not managed:
+                self._taxonomy_states.pop(dataset, None)
+        if not managed or not self.dataset_exists(dataset):
             return None
         state = self._compute_taxonomy_state(dataset)
         with self._lock:

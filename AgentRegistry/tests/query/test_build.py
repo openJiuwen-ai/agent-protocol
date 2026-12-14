@@ -56,8 +56,10 @@ def test_build_success_invalidates_cached_a2x(lite_app, dataset, monkeypatch):
     )
     assert r.status_code == 200, r.text
 
-    stale_key = f"{dataset}_a2x_get_all"
+    stale_key = f"{dataset}_get_all"
+    prefix_sibling_key = f"{dataset}_extra_get_all"
     search_service._a2x_instances[stale_key] = object()
+    search_service._a2x_instances[prefix_sibling_key] = object()
     try:
         class _FakeBuilder:
             def __init__(self, *args, **kwargs):
@@ -81,6 +83,8 @@ def test_build_success_invalidates_cached_a2x(lite_app, dataset, monkeypatch):
         build_router._run_taxonomy_build(dataset, "no", {}, threading.Event())
 
         assert stale_key not in search_service._a2x_instances
+        assert prefix_sibling_key in search_service._a2x_instances
         assert build_router._build_jobs[dataset]["status"] == "done"
     finally:
         search_service._a2x_instances.pop(stale_key, None)
+        search_service._a2x_instances.pop(prefix_sibling_key, None)

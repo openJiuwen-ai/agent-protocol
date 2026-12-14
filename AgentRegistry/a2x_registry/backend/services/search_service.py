@@ -216,14 +216,17 @@ class SearchService:
 
         A2X instances are keyed ``f"{dataset}_{mode}"`` and load the taxonomy
         tree at construction time, so a successful build must invalidate them
-        or the next search silently serves the old tree. Only keys for this
-        dataset are dropped; other datasets (and the shared LLM client) stay.
+        or the next search silently serves the old tree. Dataset names may
+        contain underscores and may be a prefix of another dataset name
+        (``alpha`` vs ``alpha_beta``), so drop the exact ``{dataset}_{mode}``
+        keys of this dataset's modes rather than every key with the string
+        prefix ``{dataset}_``; other datasets (and the shared LLM client)
+        stay.
         """
-        prefix = f"{dataset}_"
+        from a2x_registry.a2x.search.a2x_search import VALID_MODES
         with self._lock:
-            for key in list(self._a2x_instances):
-                if key.startswith(prefix):
-                    self._a2x_instances.pop(key, None)
+            for mode in VALID_MODES:
+                self._a2x_instances.pop(f"{dataset}_{mode}", None)
 
     def purge_dataset(self, dataset: str) -> None:
         """Drop all search-side state for a dataset (cached instances + Chroma).
