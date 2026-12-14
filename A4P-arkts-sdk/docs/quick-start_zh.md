@@ -15,6 +15,9 @@
 
 说明：本 SDK 是 HarmonyOS 上的 A4P 支付意图协议实现（HAR 模块名 `a4p`），协议报文版本 `1.0`，与 Java SDK 共用 L1/L2/L3 签名链、规范化 JSON 规则、错误码表与报文字段名。SDK 本身无三方运行时依赖。
 
+
+
+
 ## 2. 构建 HAR 与测试 HAP
 
 ```bash
