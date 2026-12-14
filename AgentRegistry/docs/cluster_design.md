@@ -339,7 +339,7 @@ a2x-registry cluster rm-peer reg-b1c2d3
 **`GET /api/datasets/{ds}/services`** —— 普通查询，集群启用后自动合并对端副本（客户端无需改动）。
 
 ```bash
-curl http://127.0.0.1:8000/api/datasets/translators/services
+curl http://<本机IP>:8000/api/datasets/translators/services
 ```
 ```json
 [
@@ -348,6 +348,8 @@ curl http://127.0.0.1:8000/api/datasets/translators/services
     "origin_id": "reg-b1c2d3", "source": "cluster" }
 ]
 ```
+
+> 服务端用 `uvicorn.run(host=cfg.bind)` 只监听 `A2X_REGISTRY_BIND` 指定的那一个地址；绑定具体网卡后回环地址不再监听，**本机访问也必须用该网卡 IP**。文中 `127.0.0.1` / `localhost` 示例仅适用于默认监听（未设置 `A2X_REGISTRY_BIND`）的情况。
 
 > 带 `origin_id` 且 `source=cluster` 的是对端同步来的**只读副本**，id 形如 `对端node_id:服务id`，可直接传给 `GET /api/datasets/{ds}/services/{id}` 取详情。要修改它须到来源实例操作（origin-only）。
 
