@@ -46,7 +46,9 @@ def _json_safe(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, Enum):
-        return value.value
+        # Enum values can themselves be floats (including NaN/Infinity), so
+        # the value must take the same recursive path as any other payload.
+        return _json_safe(value.value)
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
