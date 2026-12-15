@@ -70,7 +70,13 @@ int main(int argc, char** argv)
     if (!list || std::none_of(list->tools.begin(), list->tools.end(), [](const Tool& t) { return t.name == "echo"; })) {
         return 4;
     }
-    auto result = client->CallTool("echo", R"({"user_query":"matrix"})", 10).get();
+    constexpr auto TOOL_TIMEOUT = std::chrono::seconds(10);
+    auto pending = client->CallTool("echo", R"({"user_query":"matrix"})");
+    if (pending.wait_for(TOOL_TIMEOUT) != std::future_status::ready) {
+        client->CloseGracefully();
+        return 5;
+    }
+    auto result = pending.get();
     client->CloseGracefully();
     return result && result->content.size() == 1 && std::get<TextContent>(result->content.front()).text == "matrix" ? 0 : 5;
 }

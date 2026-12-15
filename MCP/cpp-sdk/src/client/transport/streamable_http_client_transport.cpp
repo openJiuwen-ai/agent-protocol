@@ -194,7 +194,14 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
         httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = *rpc->request_->protocolVersion;
         httpRequest.headers["mcp-method"] = rpc->method_;
         if (rpc->method_ == "tools/call") {
-            httpRequest.headers["mcp-name"] = nlohmann::json::parse(httpRequest.body).at("params").at("name");
+            const auto* params = dynamic_cast<const CallToolParams*>(rpc->request_->params_.get());
+            constexpr size_t MAX_TOOL_NAME = 128;
+            if (!params || params->name.empty() || params->name.size() > MAX_TOOL_NAME ||
+                params->name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+                    != std::string::npos) {
+                throw std::invalid_argument("Invalid MCP tool name");
+            }
+            httpRequest.headers["mcp-name"] = params->name;
         }
     }
 

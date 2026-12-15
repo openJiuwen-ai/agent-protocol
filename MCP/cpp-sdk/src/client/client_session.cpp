@@ -107,6 +107,29 @@ void ClientSession::SetSamplingCreateMessageCallback(McpClient::SamplingCreateMe
     samplingCapability_ = capability;
 }
 
+void ClientSession::CancelDiscovery()
+{
+    FinishDiscovery(nullptr, std::make_exception_ptr(std::runtime_error("Discovery cancelled")));
+}
+
+void ClientSession::FinishDiscovery(std::shared_ptr<InitializeResult> result, std::exception_ptr error)
+{
+    std::lock_guard<std::mutex> lock(discoveryMutex_);
+    if (discovered_ || discoveryError_) {
+        return;
+    }
+    discovered_ = result;
+    discoveryError_ = error;
+    for (const auto& waiter : waiters_) {
+        if (error) {
+            waiter->set_exception(error);
+        } else {
+            waiter->set_value(result);
+        }
+    }
+    waiters_.clear();
+}
+
 // Initialize implementation
 std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
 {
@@ -118,6 +141,21 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
     auto promise = std::make_shared<std::promise<std::shared_ptr<InitializeResult>>>();
     auto future = promise->get_future();
 
+    if (clientConfig_.protocolMode != ProtocolMode::Legacy) {
+        std::lock_guard<std::mutex> lock(discoveryMutex_);
+        if (discoveryError_) {
+            promise->set_exception(discoveryError_);
+            return future;
+        }
+        if (discovered_) {
+            promise->set_value(discovered_);
+            return future;
+        }
+        waiters_.push_back(promise);
+        if (waiters_.size() > 1) {
+            return future;
+        }
+    }
     auto completion = [this, promise](std::shared_ptr<Result> resultPtr) {
         try {
             auto err = std::dynamic_pointer_cast<ErrorResult>(resultPtr);
@@ -141,9 +179,17 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
                 SendInitializedNotification();
             }
             initialized_ = true;
-            promise->set_value(initPtr);
+            if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+                promise->set_value(initPtr);
+            } else {
+                FinishDiscovery(initPtr, nullptr);
+            }
         } catch (...) {
-            promise->set_exception(std::current_exception());
+            if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+                promise->set_exception(std::current_exception());
+            } else {
+                FinishDiscovery(nullptr, std::current_exception());
+            }
         }
     };
 
@@ -153,14 +199,16 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
         auto discover = std::make_unique<Request>();
         discover->method_ = "server/discover";
         discover->protocolVersion = DISCOVERY_VERSION;
-        SendRequest(std::move(discover), [this, completion, promise](std::shared_ptr<Result> result) {
+        discoveryCapabilities_ = BuildClientCapabilities();
+        discover->advertisedCapabilities = discoveryCapabilities_;
+        SendRequest(std::move(discover), [this, completion](std::shared_ptr<Result> result) {
             auto error = std::dynamic_pointer_cast<ErrorResult>(result);
             if (error && error->code == -32601 && clientConfig_.protocolMode == ProtocolMode::Auto) {
                 try {
                     SendRequest(std::make_unique<InitializeRequest>(clientConfig_.name, clientConfig_.version,
                         BuildClientCapabilities()), completion);
                 } catch (...) {
-                    promise->set_exception(std::current_exception());
+                    FinishDiscovery(nullptr, std::current_exception());
                 }
                 return;
             }

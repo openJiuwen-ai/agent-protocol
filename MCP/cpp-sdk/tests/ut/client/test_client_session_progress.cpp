@@ -176,6 +176,21 @@ TEST_F(ClientSessionProgressTest, SendProgressNotification_WithInt64Token_SendsN
     EXPECT_FALSE(j.at("params").contains("message"));
 }
 
+TEST(DiscoveryTest, ClosingCompletesAllPendingWaiters)
+{
+    auto transport = std::make_shared<ProgressTestTransport>();
+    ClientConfig config;
+    config.protocolMode = ProtocolMode::RequireDiscovery;
+    McpClientImplement client(config, transport);
+    auto first = client.Initialize();
+    auto second = client.Initialize();
+    client.CloseGracefully();
+    EXPECT_EQ(first.wait_for(std::chrono::seconds(0)), std::future_status::ready);
+    EXPECT_THROW(first.get(), std::runtime_error);
+    EXPECT_THROW(second.get(), std::runtime_error);
+    EXPECT_EQ(transport->sendCount, 1);
+}
+
 TEST(DiscoveryTest, ConcurrentWaitersShareFailureAndBlockBusinessCalls)
 {
     auto transport = std::make_shared<ProgressTestTransport>();

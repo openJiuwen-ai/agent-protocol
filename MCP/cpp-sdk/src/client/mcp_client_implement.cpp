@@ -40,7 +40,7 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
 {
     std::lock_guard<std::mutex> lock(initializationMutex_);
     if (discovery_.valid()) {
-        return std::async(std::launch::async, [result = discovery_] { return result.get(); });
+        return session_->Initialize();
     }
     if (!transport_) {
         throw std::runtime_error("Client is closed");
@@ -74,7 +74,7 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
         return session_->Initialize();
     }
     discovery_ = session_->Initialize().share();
-    return std::async(std::launch::async, [result = discovery_] { return result.get(); });
+    return session_->Initialize();
 }
 
 std::future<std::shared_ptr<ListToolsResult>> McpClientImplement::ListTools(
@@ -176,6 +176,9 @@ void McpClientImplement::CloseGracefully()
     std::lock_guard<std::mutex> lock(initializationMutex_);
     if (!initialized_) {
         return;
+    }
+    if (discovery_.valid()) {
+        session_->CancelDiscovery();
     }
     discovery_ = {};
     try {

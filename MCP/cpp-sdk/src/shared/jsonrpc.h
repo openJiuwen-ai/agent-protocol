@@ -39,6 +39,7 @@ struct RequestParams {
 };
 
 struct Request : public MCPBaseType {
+    ClientCapabilities advertisedCapabilities{};
     std::optional<std::string> protocolVersion;
     std::string method_;
     std::unique_ptr<RequestParams> params_;

@@ -174,6 +174,7 @@ protected:
     void ProcessIncomingNotification(const JSONRPCNotification& notification);
 
     std::shared_ptr<ClientTransport> clientTransport_;
+    ClientCapabilities discoveryCapabilities_{};
     std::atomic<bool> discoveryEnabled_{false};
     std::shared_ptr<ServerTransport> serverTransport_;
 

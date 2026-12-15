@@ -2863,7 +2863,7 @@ std::string JSONRPCRequest::Serialize() const
 
     if (request_ && request_->protocolVersion) {
         j["params"]["_meta"][VERSION_META] = *request_->protocolVersion;
-        j["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"] = json::object();
+        j["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"] = request_->advertisedCapabilities;
     }
     return j.dump();
 }
@@ -2964,6 +2964,9 @@ int JSONRPCRequest::Deserialize(const std::string& jsonStr)
         const auto& meta = j["params"]["_meta"];
         if (meta.contains(VERSION_META)) {
             request_->protocolVersion = meta.at(VERSION_META).get<std::string>();
+            if (meta.contains("io.modelcontextprotocol/clientCapabilities")) {
+                meta.at("io.modelcontextprotocol/clientCapabilities").get_to(request_->advertisedCapabilities);
+            }
         }
     }
     return 0;

@@ -51,6 +51,7 @@ void BaseSession::SendRequest(std::unique_ptr<Request> request, std::function<vo
     jsonrpcRequest.method_ = request->method_;
     if (discoveryEnabled_ && request->method_ != "initialize") {
         request->protocolVersion = DISCOVERY_VERSION;
+        request->advertisedCapabilities = discoveryCapabilities_;
     }
     jsonrpcRequest.request_ = std::move(request);
 

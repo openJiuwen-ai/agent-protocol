@@ -221,6 +221,8 @@ void ServerSession::ReceivedRequest(const RequestId& requestId, const Request& r
         Implementation info{};
         info.name = serverConfig_.name;
         info.version = serverConfig_.version;
+        clientCapabilities_ = request.advertisedCapabilities;
+        isInitialized_ = true;
         SendResponse(requestId, std::make_shared<InitializeResult>(DISCOVERY_VERSION, capabilities_, info), ctx);
     } else if (request.method_ == "initialize") {
         const auto* initParams = dynamic_cast<const InitializeRequestParams*>(request.params_.get());
