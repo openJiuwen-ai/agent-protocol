@@ -173,6 +173,15 @@ class TestMarkdownOutputParser:
         assert all(cb["language"] != "inline" for cb in md.code_blocks)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("marker,info", [("```", "c++"), ("~~~", "objective-c sample")])
+    async def test_fences_preserve_visible_prefix_and_hide_examples(self, marker, info):
+        text = f"- item {marker}{info}\n# hidden\n[link](url) ![a](img)\n- hidden\n| x |\n{marker}\n- next"
+        md = await MarkdownOutputParser().parse(text)
+        assert md.lists == ["- item", "- next"]
+        assert not (md.headers or md.links or md.images or md.tables)
+        assert len(md.code_blocks) == 1
+
+    @pytest.mark.asyncio
     async def test_fenced_lists_and_tables_are_not_document_structures(self):
         parser = MarkdownOutputParser()
         text = (
