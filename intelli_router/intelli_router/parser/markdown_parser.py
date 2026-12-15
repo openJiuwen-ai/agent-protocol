@@ -126,7 +126,8 @@ class MarkdownOutputParser(BaseOutputParser):
 
         # Code blocks（记录区间，供行内 code 扫描时剔除）
         code_spans = []
-        for m in re.finditer(r'(?P<fence>`{3,}|~{3,})([^\n]*)\n(.*?)\n(?P=fence)', text, re.DOTALL):
+        fence_pattern = r'(?P<fence>`{3,}|~{3,})([^\r\n]*)\r?\n(.*?)(?:\r?\n(?P=fence)|\Z)'
+        for m in re.finditer(fence_pattern, text, re.DOTALL):
             elements.append(MarkdownElement(
                 type=MarkdownElementType.CODE_BLOCK,
                 content={"language": m.group(2).strip() or "text", "code": m.group(3)},

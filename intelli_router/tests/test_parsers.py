@@ -182,6 +182,19 @@ class TestMarkdownOutputParser:
         assert len(md.code_blocks) == 1
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
+    async def test_partial_stream_fence_hides_example_structures(self, newline):
+        async def stream():
+            for line in ["```text"] + ["- item | example |"] * 9 + ["```", "- visible"]:
+                yield AssistantMessageChunk(content=line + newline)
+
+        frames = [frame async for frame in MarkdownOutputParser().stream_parse(stream())]
+        assert len(frames) == 2
+        assert not frames[0].lists
+        assert all(not frame.tables for frame in frames)
+        assert frames[-1].lists == ["- visible"]
+
+    @pytest.mark.asyncio
     async def test_fenced_lists_and_tables_are_not_document_structures(self):
         parser = MarkdownOutputParser()
         text = (
