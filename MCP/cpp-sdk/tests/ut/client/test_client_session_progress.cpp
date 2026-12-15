@@ -214,9 +214,11 @@ TEST(DiscoveryTest, ConcurrentWaitersShareFailureAndBlockBusinessCalls)
     EXPECT_THROW(client.Initialize(), std::runtime_error);
 }
 
-TEST(DiscoveryTest, OnlyMissingMethodAllowsLegacyHandshake)
+TEST(DiscoveryTest, LegacyHandshakeOnlyForUnsupportedDiscovery)
 {
-    for (int code : {-32601, -32022, -32602}) {
+    for (const auto& [code, message] : std::vector<std::pair<int, std::string>>{
+        {-32601, ""}, {-32022, ""}, {-32602, ""}, {-32600, "HTTP error: 400"},
+        {-32600, "HTTP error: 401"}, {-32600, "Invalid request"}}) {
         auto transport = std::make_shared<ProgressTestTransport>();
         ClientConfig config;
         config.protocolMode = ProtocolMode::Auto;
@@ -226,8 +228,9 @@ TEST(DiscoveryTest, OnlyMissingMethodAllowsLegacyHandshake)
         JSONRPCError error;
         error.id_ = request.at("id").get<int64_t>();
         error.code_ = code;
+        error.message_ = message;
         transport->EmitNotification(error);
-        if (code != -32601) {
+        if (code != -32601 && message != "HTTP error: 400") {
             EXPECT_ANY_THROW(pending.get());
             EXPECT_EQ(transport->sendCount, 1);
             continue;

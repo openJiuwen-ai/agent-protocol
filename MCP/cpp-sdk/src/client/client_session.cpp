@@ -203,7 +203,11 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
         discover->advertisedCapabilities = discoveryCapabilities_;
         SendRequest(std::move(discover), [this, completion](std::shared_ptr<Result> result) {
             auto error = std::dynamic_pointer_cast<ErrorResult>(result);
-            if (error && error->code == -32601 && clientConfig_.protocolMode == ProtocolMode::Auto) {
+            // Older HTTP servers can reject the version header before dispatching discovery.
+            const bool unsupported = error && (error->code == -32601 ||
+                (error->code == static_cast<int>(JsonRpcErrorCode::INVALID_REQUEST) &&
+                 error->message == "HTTP error: 400"));
+            if (unsupported && clientConfig_.protocolMode == ProtocolMode::Auto) {
                 try {
                     SendRequest(std::make_unique<InitializeRequest>(clientConfig_.name, clientConfig_.version,
                         BuildClientCapabilities()), completion);
