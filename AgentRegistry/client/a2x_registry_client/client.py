@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 import warnings
 
+import httpx
+
 from . import _internal as _i
 from .auth import resolve_credentials
 from .errors import (
@@ -44,6 +46,7 @@ class A2XRegistryClient:
         timeout: float = 30.0,
         api_key: str | None = None,
         ownership_file: Path | str | Literal[False] | None = None,
+        *, transport: httpx.BaseTransport | None = None,
     ) -> None:
         # Resolve credentials per the SDK's two-tier rule (see auth.py):
         # explicit args > cli_token.json. ``base_url=None`` causes the
@@ -56,6 +59,7 @@ class A2XRegistryClient:
         self._transport = HTTPTransport(
             base_url=self._base_url,
             timeout=timeout,
+            transport=transport,
             headers=_i.build_default_headers(api_key),
         )
         self._owned = OwnershipStore(

@@ -23,20 +23,16 @@ def client_with_handler(request):
     @asynccontextmanager
     async def open_client(handler):
         transport = httpx.MockTransport(handler)
-        options = dict(base_url=BASE_URL, timeout=CLIENT_TIMEOUT)
+        options = dict(base_url=BASE_URL, timeout=CLIENT_TIMEOUT, transport=transport)
         if request.param:
             async with AsyncA2XRegistryClient(
                 **options, api_key="test-key", ownership_file=False,
             ) as client:
-                await client._transport._client.aclose()
-                client._transport._client = httpx.AsyncClient(**options, transport=transport)
                 yield client
         else:
             with A2XRegistryClient(
                 **options, api_key="test-key", ownership_file=False,
             ) as client:
-                client._transport._client.close()
-                client._transport._client = httpx.Client(**options, transport=transport)
                 yield client
 
     return open_client

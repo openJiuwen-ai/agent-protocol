@@ -103,8 +103,9 @@ class HTTPTransport:
         base_url: str,
         timeout: float = 30.0,
         headers: dict[str, str] | None = None,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout, headers=headers)
+        self._client = httpx.Client(base_url=base_url, timeout=timeout, headers=headers, transport=transport)
 
     def request(
         self,
@@ -115,6 +116,7 @@ class HTTPTransport:
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> httpx.Response:
+        # Passing None explicitly disables httpx timeouts; omit it to inherit the client default.
         options = {} if timeout is None else {"timeout": timeout}
         try:
             resp = self._client.request(method, path, json=json, params=params, **options)
@@ -142,8 +144,9 @@ class AsyncHTTPTransport:
         base_url: str,
         timeout: float = 30.0,
         headers: dict[str, str] | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout, headers=headers)
+        self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout, headers=headers, transport=transport)
 
     async def request(
         self,
@@ -154,6 +157,7 @@ class AsyncHTTPTransport:
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> httpx.Response:
+        # Passing None explicitly disables httpx timeouts; omit it to inherit the client default.
         options = {} if timeout is None else {"timeout": timeout}
         try:
             resp = await self._client.request(method, path, json=json, params=params, **options)

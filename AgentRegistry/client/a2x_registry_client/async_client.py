@@ -14,6 +14,8 @@ import warnings
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
+
 from . import _internal as _i
 from .auth import resolve_credentials
 from .errors import (
@@ -45,6 +47,7 @@ class AsyncA2XRegistryClient:
         timeout: float = 30.0,
         api_key: str | None = None,
         ownership_file: Path | str | Literal[False] | None = None,
+        *, transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         # Same credential resolution as the sync client — see
         # ``A2XRegistryClient.__init__`` for the two-tier precedence rule.
@@ -55,6 +58,7 @@ class AsyncA2XRegistryClient:
         self._transport = AsyncHTTPTransport(
             base_url=self._base_url,
             timeout=timeout,
+            transport=transport,
             headers=_i.build_default_headers(api_key),
         )
         self._owned = OwnershipStore(
