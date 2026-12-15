@@ -120,6 +120,70 @@ void StreamableHttpClientTransport::NotifyDisconnected(const std::string& reason
     callback_->OnDisconnected(reason);
 }
 
+void StreamableHttpClientTransport::BeginSessionProbe()
+{
+    std::lock_guard<std::mutex> lock(probeMutex_);
+    sessionProbeActive_ = true;
+}
+
+void StreamableHttpClientTransport::EndSessionProbe()
+{
+    std::lock_guard<std::mutex> lock(probeMutex_);
+    // Responses can arrive after the probe returns. They are recognized by request id.
+    sessionProbeActive_ = false;
+}
+
+UserData StreamableHttpClientTransport::UserDataFromMessage(const JSONRPCMessage& message)
+{
+    UserData userData{};
+    constexpr int64_t unsetRequestId = 0;
+    userData.requestId = unsetRequestId;
+    std::visit(
+        [&userData](const auto& msg) {
+            using T = std::decay_t<decltype(msg)>;
+            if constexpr (std::is_same_v<T, JSONRPCRequest>) {
+                userData.requestId = msg.id_;
+                userData.method = msg.method_;
+            }
+        },
+        message);
+    NoteProbeRequest(userData.requestId);
+    return userData;
+}
+
+void StreamableHttpClientTransport::NoteProbeRequest(const RequestId& requestId)
+{
+    constexpr int64_t unsetRequestId = 0;
+    if (std::holds_alternative<int64_t>(requestId) && std::get<int64_t>(requestId) == unsetRequestId) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(probeMutex_);
+    if (!sessionProbeActive_) {
+        return;
+    }
+    probeRequestIds_.insert(requestId);
+}
+
+bool StreamableHttpClientTransport::HoldsProbeRequest(const RequestId& requestId)
+{
+    std::lock_guard<std::mutex> lock(probeMutex_);
+    return probeRequestIds_.find(requestId) != probeRequestIds_.end();
+}
+
+void StreamableHttpClientTransport::ReleaseProbeRequest(const RequestId& requestId)
+{
+    std::lock_guard<std::mutex> lock(probeMutex_);
+    probeRequestIds_.erase(requestId);
+}
+
+void StreamableHttpClientTransport::NotifyDisconnectedUnlessProbe(const RequestId& requestId, const std::string& reason)
+{
+    if (HoldsProbeRequest(requestId)) {
+        return;
+    }
+    NotifyDisconnected(reason);
+}
+
 bool StreamableHttpClientTransport::ReportGetStreamFailure(const HttpResponse& response, const char* what)
 {
     if (response.success) {
@@ -284,18 +348,7 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     }
 
     // Build user data from JSON-RPC message (only requests have id/method)
-    UserData userData{};
-    userData.requestId = int64_t(0);
-    std::visit(
-        [&userData](const auto& msg) {
-            using T = std::decay_t<decltype(msg)>;
-            if constexpr (std::is_same_v<T, JSONRPCRequest>) {
-                // Directly use the RequestId from JSON-RPC message
-                userData.requestId = msg.id_;
-                userData.method = msg.method_;
-            }
-        },
-        message);
+    UserData userData = UserDataFromMessage(message);
 
     // Bind response callback to HandleResponseHeader
     HttpCallback responseHeaderCallback = [this](const HttpResponse& response) {
@@ -310,16 +363,14 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
         httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
             responseHeaderCallback, responseBodyCallback);
     } catch (const std::exception& e) {
+        ReleaseProbeRequest(userData.requestId);
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue HTTP request: ") + e.what());
         throw std::runtime_error(std::string("Failed to enqueue HTTP request: ") + e.what());
     }
 }
 
-bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& response)
+bool StreamableHttpClientTransport::ReportPostFailure(const HttpResponse& response)
 {
-    MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Received HTTP status " + std::to_string(response.statusCode));
-
-    // Check low-level HTTP client success flag first
     if (!response.success) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "HTTP request failed: " + response.errorMessage);
         std::string reason = "HTTP request failed";
@@ -327,23 +378,36 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
             reason += ": " + response.errorMessage;
         }
         ReportError(response.userData.requestId, JsonRpcErrorCode::INTERNAL_ERROR, reason);
-        NotifyDisconnected(reason);
-        return true; // Request failed, close connection
+        NotifyDisconnectedUnlessProbe(response.userData.requestId, reason);
+        // Last callback for this request, including the abort that follows a 404.
+        ReleaseProbeRequest(response.userData.requestId);
+        return true;
+    }
+
+    if (response.statusCode != Http::HTTP_STATUS_NOT_FOUND) {
+        return false;
+    }
+
+    MCP_LOG(MCP_LOG_LEVEL_WARN, "Session not found or expired (" + std::to_string(Http::HTTP_STATUS_NOT_FOUND) + ")");
+    ReportError(response.userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "Session terminated");
+    // Closing the 404 aborts the transfer and reports HTTP request failed for this same id.
+    NotifyDisconnectedUnlessProbe(response.userData.requestId, "Session terminated");
+    return true;
+}
+
+bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& response)
+{
+    MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Received HTTP status " + std::to_string(response.statusCode));
+
+    if (ReportPostFailure(response)) {
+        return true;
     }
 
     // Check status code
     if (response.statusCode == Http::HTTP_STATUS_ACCEPTED) {
         MCP_LOG(MCP_LOG_LEVEL_INFO, "Received " + std::to_string(Http::HTTP_STATUS_ACCEPTED) + " Accepted");
+        ReleaseProbeRequest(response.userData.requestId);
         return false; // Continue processing
-    }
-
-    // Handle 404 Not Found response (session not found or expired)
-    if (response.statusCode == Http::HTTP_STATUS_NOT_FOUND) {
-        MCP_LOG(MCP_LOG_LEVEL_WARN, "Session not found or expired (" +
-                std::to_string(Http::HTTP_STATUS_NOT_FOUND) + ")");
-        ReportError(response.userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "Session terminated");
-        NotifyDisconnected("Session terminated");
-        return true; // Session terminated, close connection
     }
 
     // Check if status code is 2xx (success): 100 is used to get the first digit, and the result is compared with 2
@@ -353,6 +417,8 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
                     "HTTP error: " + std::to_string(response.statusCode));
         return true; // Close connection on status code error
     }
+
+    ReleaseProbeRequest(response.userData.requestId);
 
     // Determine if this response corresponds to an initialization request
     bool isInitialization = (response.userData.method == "initialize");

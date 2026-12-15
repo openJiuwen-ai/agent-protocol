@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "http_client_service.h"
 #include "mcp_auth.h"
@@ -60,6 +61,10 @@ public:
 
     void OpenServerMessageStream() override;
 
+    void BeginSessionProbe() override;
+
+    void EndSessionProbe() override;
+
 private:
     void PrepareRequestHeaders(HttpRequest& httpRequest);
     bool IsInitializationRequest(const JSONRPCMessage& message) const;
@@ -72,6 +77,15 @@ private:
     void MayExtractSessionIdFromResponse(const HttpResponse& response);
     void MayExtractProtocolVersionFromMessage(const JSONRPCMessage& message);
     void NotifyDisconnected(const std::string& reason);
+    UserData UserDataFromMessage(const JSONRPCMessage& message);
+    void NoteProbeRequest(const RequestId& requestId);
+    bool HoldsProbeRequest(const RequestId& requestId);
+    void ReleaseProbeRequest(const RequestId& requestId);
+    void NotifyDisconnectedUnlessProbe(const RequestId& requestId, const std::string& reason);
+    // True when a failed POST or HTTP 404 has been handled. A probe request does not
+    // report a disconnect; the mark is kept across a 404 so the abort that follows
+    // is recognized as the same probe.
+    bool ReportPostFailure(const HttpResponse& response);
     bool ReportGetStreamFailure(const HttpResponse& response, const char* what);
     void ReportError(const RequestId& requestId, JsonRpcErrorCode errorCode, const std::string& message,
                      const std::optional<nlohmann::json>& data = std::nullopt);
@@ -113,6 +127,13 @@ private:
     std::atomic<bool> ignoreGetStreamAbort_{false};
     // Callbacks captured with an older value ignore events after a replacement stream starts.
     std::atomic<uint64_t> getStreamGeneration_{0};
+
+    // POST requests sent between BeginSessionProbe and EndSessionProbe. Recorded at send
+    // time, so a late 404 or transport failure is still the probe being rejected.
+    // Guarded by probeMutex_, including sessionProbeActive_.
+    bool sessionProbeActive_{false};
+    std::unordered_set<RequestId> probeRequestIds_;
+    std::mutex probeMutex_;
 };
 
 } // namespace Mcp

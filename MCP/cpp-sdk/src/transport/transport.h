@@ -110,6 +110,26 @@ public:
     virtual void OpenServerMessageStream()
     {
     }
+
+    /**
+     * @brief Treat requests sent until EndSessionProbe as a stored-session probe.
+     *
+     * A probe the server rejects must not be reported as a transport disconnect.
+     * The request is marked when it is sent, so a response that arrives after
+     * EndSessionProbe is still recognized. Transports without sessions do nothing.
+     */
+    virtual void BeginSessionProbe()
+    {
+    }
+
+    /**
+     * @brief Stop marking newly sent requests as a stored-session probe.
+     *
+     * Requests already sent stay marked until their response is handled.
+     */
+    virtual void EndSessionProbe()
+    {
+    }
 };
 
 /**

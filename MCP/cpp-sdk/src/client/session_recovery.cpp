@@ -129,6 +129,26 @@ const SessionState* FindPreviousServerState(const std::vector<SessionState>& can
     return nullptr;
 }
 
+// Marks every request sent while it is alive as a stored-session probe.
+class SessionProbeGuard {
+public:
+    explicit SessionProbeGuard(ClientTransport& transport) : transport_(transport)
+    {
+        transport_.BeginSessionProbe();
+    }
+
+    ~SessionProbeGuard()
+    {
+        transport_.EndSessionProbe();
+    }
+
+    SessionProbeGuard(const SessionProbeGuard&) = delete;
+    SessionProbeGuard& operator=(const SessionProbeGuard&) = delete;
+
+private:
+    ClientTransport& transport_;
+};
+
 // Reads an unpaginated list into `out`. Returns false when it could not be read.
 template <typename Page, typename T>
 bool ReadList(ClientSession& session, std::vector<T>& out, std::vector<T> Page::*items,
@@ -178,12 +198,20 @@ std::shared_ptr<InitializeResult> SessionRecovery::TryResume(const SessionState&
                 "Stored session uses unsupported protocol version " + candidate.protocolVersion);
         return nullptr;
     }
-    if (candidate.sessionId.empty() || !transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion)) {
+    if (candidate.sessionId.empty()) {
         MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
         return nullptr;
     }
-    if (!ProbeSession()) {
-        return nullptr;
+    {
+        // Ends before the accepted session opens its GET stream or sends later requests.
+        [[maybe_unused]] SessionProbeGuard probe(*transport_);
+        if (!transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion)) {
+            MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
+            return nullptr;
+        }
+        if (!ProbeSession()) {
+            return nullptr;
+        }
     }
 
     SessionState live = candidate;

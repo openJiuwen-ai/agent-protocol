@@ -98,6 +98,9 @@ constexpr int FSYNC_PROBE_OPEN_FLAGS = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
 constexpr std::size_t PERCENT_ESCAPE_TAIL = 2;
 constexpr int CONNECTS_AFTER_CALLBACK_DISCONNECT = 2;
 constexpr char HTTP_SERVER_NAME[] = "sse-server";
+constexpr char EXPIRED_SESSION_ID[] = "expired-session";
+constexpr int EXPIRED_SESSION_HANDSHAKE_CALLS = 1;
+constexpr auto EXPIRED_SESSION_QUIET_PERIOD = 1s;
 constexpr char OTHER_SERVER_VERSION[] = "9.9.9";
 constexpr char FRESH_TOOL_NAME[] = "fresh";
 constexpr char REPLACE_FAILURE_MARKER[] = "keep.txt";
@@ -2043,6 +2046,8 @@ public:
     void Stop();
     std::string Endpoint() const;
     void FailHeldGets();
+    // POST requests that carry this Mcp-Session-Id are answered with HTTP 404.
+    void RejectPostsForSession(const std::string& sessionId);
     int CountMethod(const std::string& method);
     int TotalGets() const
     {
@@ -2067,9 +2072,11 @@ private:
     void Track(int fd);
     void Untrack(int fd);
     void NoteMethod(const std::string& method);
+    bool PostsRejected(const ParsedHttpRequest& request);
 
     GetBehavior behavior_;
     int rejectStatus_;
+    std::string rejectedSessionId_;
     std::atomic<bool> running_{false};
     std::atomic<int> dropEpoch_{0};
     std::atomic<int> totalGets_{0};
@@ -2091,6 +2098,26 @@ std::string LocalMcpServer::Endpoint() const
 void LocalMcpServer::FailHeldGets()
 {
     dropEpoch_.fetch_add(1);
+}
+
+void LocalMcpServer::RejectPostsForSession(const std::string& sessionId)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    rejectedSessionId_ = sessionId;
+}
+
+bool LocalMcpServer::PostsRejected(const ParsedHttpRequest& request)
+{
+    std::string rejected;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        rejected = rejectedSessionId_;
+    }
+    if (rejected.empty()) {
+        return false;
+    }
+    const auto header = request.headers.find(Http::MCP_SESSION_ID_HEADER);
+    return header != request.headers.end() && header->second == rejected;
 }
 
 int LocalMcpServer::CountMethod(const std::string& method)
@@ -2361,6 +2388,11 @@ void LocalMcpServer::HandlePost(int fd, const ParsedHttpRequest& request)
     }
     const std::string method = body.value("method", "");
     NoteMethod(method);
+    if (PostsRejected(request)) {
+        SendAll(fd, HttpMessage(Http::HTTP_STATUS_NOT_FOUND, "Not Found", Http::CONTENT_TYPE_TEXT_PLAIN, "",
+                                CloseHeader()));
+        return;
+    }
     if (!body.contains("id")) {
         SendAll(fd, HttpMessage(Http::HTTP_STATUS_ACCEPTED, "Accepted", Http::CONTENT_TYPE_JSON, "", CloseHeader()));
         return;
@@ -2496,6 +2528,33 @@ TEST_F(SessionRecoveryTest, SseStreamResetStartsRecovery)
     ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_RECONNECT)) << "SSE reset did not start recovery";
     EXPECT_EQ(log.Results()[1].status, SessionRecoveryStatus::Resumed);
     EXPECT_GE(server.CountMethod("ping"), 1);
+    client.reset();
+}
+
+// The probe ping for a session the server has already dropped is an HTTP 404. That 404 is the
+// candidate being rejected, not a dropped connection: after the handshake succeeds the client
+// must not run another recovery round.
+TEST_F(SessionRecoveryTest, ExpiredStoredSessionDoesNotReconnectAfterReinitialize)
+{
+    SessionState expired;
+    expired.protocolVersion = LATEST_PROTOCOL_VERSION;
+    expired.sessionId = EXPIRED_SESSION_ID;
+    store_->Save(STORE_KEY, expired);
+
+    LocalMcpServer server(LocalMcpServer::GetBehavior::HOLD_UNTIL_DROPPED);
+    server.RejectPostsForSession(EXPIRED_SESSION_ID);
+    ASSERT_TRUE(server.Start());
+
+    RecoveryLog log;
+    auto client = StartRecoveringHttpClient(server, store_, log, HELD_GET_TIMEOUT);
+    ASSERT_NO_THROW(client->Initialize().get());
+    ASSERT_TRUE(log.WaitFor(CALLBACKS_AFTER_INITIAL_RECOVERY)) << "recovery callback not invoked";
+    EXPECT_EQ(log.Results()[0].status, SessionRecoveryStatus::Reinitialized);
+
+    std::this_thread::sleep_for(EXPIRED_SESSION_QUIET_PERIOD);
+    EXPECT_EQ(log.Results().size(), CALLBACKS_AFTER_INITIAL_RECOVERY);
+    EXPECT_EQ(server.CountMethod("initialize"), EXPIRED_SESSION_HANDSHAKE_CALLS);
+    EXPECT_EQ(server.CountMethod("ping"), EXPIRED_SESSION_HANDSHAKE_CALLS);
     client.reset();
 }
 
