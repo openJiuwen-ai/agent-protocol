@@ -69,7 +69,49 @@ client->CloseGracefully();
 | `GetServerCapabilities()` | 获取服务端能力 |
 | `SendProgressNotification(...)` | 发送进度通知 |
 | `SendRootsListChanged()` | 通知 roots 列表变更 |
+| `SetSessionRecovery(config)` | 开启会话状态持久化与断线恢复（见下文） |
+| `SetSessionRecoveryCallback(cb)` | 接收恢复结果（`Resumed` / `Reinitialized` / `Failed` 及列表差异） |
 | `CloseGracefully()` | 关闭连接 |
+
+## 会话状态持久化与断线恢复
+
+默认情况下客户端的会话状态只在内存里，进程重启或断线后只能重新 `Initialize()`。配置 `SessionStore` 后，客户端会把会话状态落盘，并在重启或断线后尝试续用：
+
+```cpp
+#include "mcp_session.h"
+
+Mcp::SessionRecoveryConfig recovery;
+recovery.store = std::make_shared<Mcp::FileSessionStore>("/var/lib/myapp/mcp-sessions");
+recovery.key = httpConfig.endpoint;            // 同一存储内区分不同服务端
+recovery.autoReconnect = true;                 // 断线后自动重连（默认）
+recovery.maxReconnectAttempts = 3;             // 放弃前的尝试次数；0 表示断线后不重试，默认 3
+recovery.reconnectInterval = std::chrono::milliseconds(1000);
+
+client->SetSessionRecoveryCallback([](const Mcp::SessionRecoveryResult& r) {
+    // r.status：Resumed / Reinitialized / Failed
+    // r.tools / r.resources / r.resourceTemplates / r.prompts：added / removed / changed
+});
+client->SetSessionRecovery(recovery);          // 必须在 Initialize() 之前
+auto init = client->Initialize().get();
+```
+
+恢复流程：
+
+1. `Initialize()` 先从存储读取候选状态（`SessionStore::Load`，按保存时间新到旧）。
+2. 候选状态的协议版本受支持、且传输层能携带会话标识（Streamable HTTP 的 `Mcp-Session-Id`）时，用该会话标识发送 `ping` 探测。
+3. 服务端接受 → **续用会话**（`Resumed`）：不再发送 `initialize`。探测成功后才打开承载服务端消息的 SSE 流；探测失败的候选不会留下这条流。然后重新读取 tools / resources / resource templates / prompts，与本地缓存比对并上报差异。
+4. 服务端拒绝（如 HTTP 404）或没有可用候选 → **回退全量初始化**（`Reinitialized`）：正常握手并重新读取全部列表。候选已经是当前存储 key 下的状态；只有协议版本、`serverInfo.name` 和 `serverInfo.version` 都与这次握手一致，才把该状态当作上一份目录并给出差异。名字相同但版本或协议不同则不复用，差异按空对比。
+5. 两种结果都会把最新状态写回存储（`SessionStore::Save`）。
+
+断线处理：传输层上报断线后（HTTP 请求连接失败、返回 404，或 SSE 长连接失败、读超时；stdio 对端退出），客户端按 `reconnectInterval` 间隔重试，每次重试走上述恢复流程；重试 `maxReconnectAttempts` 次仍失败则上报 `Failed`。`maxReconnectAttempts` 为 0 时断线后不重试，直接上报 `Failed`（默认 3）。回调在恢复线程上调用，不要在回调里阻塞等待客户端请求，`CloseGracefully()` 会停止并等待该线程。
+
+`SessionState`（`mcp_session.h`）保存握手结果（协议版本、capabilities、serverInfo、instructions）、会话标识以及四个列表；`FileSessionStore` 以 JSON 文件存储，key 中除字母数字、`-`、`_`、`.` 以外的字符做百分号编码，避免不同 key 落到同一文件。过长的 key 用截断前缀加完整 key 的定长哈希作为文件名，保证不超过文件系统单段名称上限。写入时先写到唯一临时文件并 `fsync`（macOS 上为 `F_FULLFSYNC`），再在同目录用 `rename(2)` 原子替换正式路径（已存在的文件会被换掉；失败则删除临时文件并抛错，原文件保持不变），然后 `fsync` 目录；`Save` 成功返回后，进程崩溃或断电也能读到完整会话状态。需要对接 Redis / 数据库时实现 `SessionStore` 接口即可（`Load` 可返回多个候选）。
+
+注意：
+
+- 未配置 `store` 时行为与之前完全一致（不多发 `ping`，不读取列表）。
+- 持久化状态里包含服务端颁发的会话标识，`FileSessionStore` 为明文 JSON，请放在受保护目录；`AuthProvider` 持有的凭据不会被持久化，重启后由调用方重新提供。
+- 列表比对通过 `tools/list` 等接口重新读取（含分页），差异通过回调上报；MCP 协议本身没有服务端增量接口。某一列表读失败、游标重复或页数超过上限时，沿用上一轮已保存的目录，不把空目录写入存储。
 
 ## 回调注册
 
@@ -121,4 +163,4 @@ auto client = Mcp::McpClientFactory::CreateStreamableHttpClient(config, httpConf
 
 - [server.md](server.md)
 - [protocol-mapping.md](protocol-mapping.md)
-- 头文件：`include/mcp/mcp_client.h`
+- 头文件：`include/mcp/mcp_client.h`、`include/mcp/mcp_session.h`
