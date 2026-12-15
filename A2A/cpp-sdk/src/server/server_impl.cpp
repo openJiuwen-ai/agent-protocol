@@ -155,6 +155,11 @@ void ServerImpl::HandleStreamingRequest(const nlohmann::json& req, const std::st
         id = req.value(JSON_FIELD_ID, json{});
         std::function<void(const StreamEvent&)> streamEmit;
         CreateStreamEmitter(req, streamEmit, emitter, true);
+        auto context = MakeTaskCallContext(emitter->GetTaskScope());
+        if (config_.resolveTaskScope && !context) {
+            throw A2AServerError("Task access requires a trusted scope",
+                static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+        }
 
         if (!agentCard_->capabilities.streaming.value_or(false)) {
             throw A2AServerError("Streaming is not supported by the agent",
@@ -163,9 +168,9 @@ void ServerImpl::HandleStreamingRequest(const nlohmann::json& req, const std::st
 
         // Directly call JSONRPCHandler's streaming methods
         if (method == METHOD_MESSAGE_STREAM) {
-            jsonRpcHandler_->OnMessageSendStreaming(req, streamEmit);
+            jsonRpcHandler_->OnMessageSendStreaming(req, streamEmit, context);
         } else if (method == METHOD_TASK_RESUBSCRIBE) {
-            jsonRpcHandler_->OnResubscribeToTask(req, streamEmit);
+            jsonRpcHandler_->OnResubscribeToTask(req, streamEmit, context);
         } else {
             json error = MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_METHOD_NOT_FOUND),
                 "Unsupported streaming method: " + method);
@@ -187,13 +192,13 @@ void ServerImpl::HandleStreamingRequest(const nlohmann::json& req, const std::st
 void ServerImpl::CreateStreamEmitter(const nlohmann::json& req, std::function<void(const StreamEvent&)>& streamEmit,
     const std::shared_ptr<Transport::TransportEmitter>& emitter, const bool streaming)
 {
-    std::optional<std::string> id = req.value(JSON_FIELD_ID, "");
+    const auto id = req.value(JSON_FIELD_ID, json{});
     if (streaming) {
         streamEmit = [emitter, id](const StreamEvent& event) {
             SendStreamingMessageSuccessResponse response;
-            response.id = id;
             response.result = event;
             json j = response;
+            j[JSON_FIELD_ID] = id;
             emitter->WriteStreamingData(j.dump());
 
             // Http SSE需要发送结束标志位
@@ -204,13 +209,13 @@ void ServerImpl::CreateStreamEmitter(const nlohmann::json& req, std::function<vo
     } else {
         streamEmit = [emitter, id](const StreamEvent& event) {
             SendMessageSuccessResponse response;
-            response.id = id;
             if (std::holds_alternative<Task>(event)) {
                 response.result = std::get<Task>(event);
             } else {
                 response.result = std::get<Message>(event);
             }
             json j = response;
+            j[JSON_FIELD_ID] = id;
             emitter->WriteNonStreamingData(j.dump());
         };
     }
@@ -234,27 +239,37 @@ void ServerImpl::HandleNonStreamingRequest(const nlohmann::json& req, const std:
 void ServerImpl::ProcessStandardJsonRpc(const nlohmann::json& req, std::string& respBody, const std::string& method,
     const std::shared_ptr<Transport::TransportEmitter>& emitter)
 {
+    const auto scope = emitter ? emitter->GetTaskScope() : std::nullopt;
+    auto context = MakeTaskCallContext(scope);
+    if (config_.resolveTaskScope && !context && method != METHOD_AGENT_CARD_GET && method != METHOD_TASK_LIST) {
+        const auto id = req.value(JSON_FIELD_ID, json{});
+        respBody = MakeError(id, static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION),
+            "Task access requires a trusted scope").dump();
+        return;
+    }
     if (method == METHOD_AGENT_CARD_GET) {
         respBody = jsonRpcHandler_->OnGetAgentCard(req).dump();
     } else if (method == METHOD_MESSAGE_SEND) {
         std::function<void(const StreamEvent&)> nonStreamEmit;
         CreateStreamEmitter(req, nonStreamEmit, emitter, false);
-        const auto jsonResp = jsonRpcHandler_->OnMessageSend(req, std::move(nonStreamEmit), method);
+        const auto jsonResp = jsonRpcHandler_->OnMessageSend(req, std::move(nonStreamEmit), method, context);
         if (jsonResp.contains("error")) {
             respBody = jsonResp.dump();
         }
     } else if (method == METHOD_TASK_GET) {
-        respBody = jsonRpcHandler_->OnGetTask(req).dump();
+        respBody = jsonRpcHandler_->OnGetTask(req, context).dump();
+    } else if (method == METHOD_TASK_LIST) {
+        respBody = jsonRpcHandler_->OnListTasks(req, scope).dump();
     } else if (method == METHOD_TASK_CANCEL) {
-        respBody = jsonRpcHandler_->OnCancelTask(req).dump();
+        respBody = jsonRpcHandler_->OnCancelTask(req, context).dump();
     } else if (method == METHOD_TASK_PUSH_NOTIFICATION_CONFIG_SET) {
-        respBody = jsonRpcHandler_->OnSetPushNotificationConfig(req).dump();
+        respBody = jsonRpcHandler_->OnSetPushNotificationConfig(req, context).dump();
     } else if (method == METHOD_TASK_PUSH_NOTIFICATION_CONFIG_GET) {
-        respBody = jsonRpcHandler_->OnGetPushNotificationConfig(req).dump();
+        respBody = jsonRpcHandler_->OnGetPushNotificationConfig(req, context).dump();
     } else if (method == METHOD_TASK_PUSH_NOTIFICATION_CONFIG_LIST) {
-        respBody = jsonRpcHandler_->OnListPushNotificationConfig(req).dump();
+        respBody = jsonRpcHandler_->OnListPushNotificationConfig(req, context).dump();
     } else if (method == METHOD_TASK_PUSH_NOTIFICATION_CONFIG_DELETE) {
-        respBody = jsonRpcHandler_->OnDeletePushNotificationConfig(req).dump();
+        respBody = jsonRpcHandler_->OnDeletePushNotificationConfig(req, context).dump();
     } else {
         A2A_LOG(A2A_LOG_LEVEL::ERROR, "Method not found");
         auto err = json{{JSON_FIELD_JSONRPC, JSON_VERSION},

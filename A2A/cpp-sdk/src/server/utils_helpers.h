@@ -36,7 +36,7 @@ bool IsInterrupted(const TaskState& state);
 
 bool IsFinalOrInterrupted(const TaskState& state);
 
-nlohmann::json MakeError(const std::string& id, int code, const std::string& msg);
+nlohmann::json MakeError(const nlohmann::json& id, int code, const std::string& msg);
 
 } // namespace A2A::Server
 

@@ -5,6 +5,8 @@
 #ifndef A2A_JSONRPC_TRANSPORT
 #define A2A_JSONRPC_TRANSPORT
 
+#include <future>
+
 #include <memory>
 #include <vector>
 
@@ -76,6 +78,10 @@ public:
      */
     void GetTask(const std::string& requestId, const TaskQueryParams& params,
         const ClientCallContext* context, int timeout) override;
+
+    /** @brief Send a ListTasks request and complete the future with its result or error. */
+    std::future<ListTasksResponse> ListTasks(const ListTasksRequest& params,
+        const ClientCallContext* context = nullptr, int timeout = 0);
 
     /**
      * @brief Send a tasks/cancel JSON-RPC request.

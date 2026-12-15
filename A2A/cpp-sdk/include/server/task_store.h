@@ -44,6 +44,14 @@ struct TaskStore {
     virtual void Delete(const std::string& taskId, std::shared_ptr<ServerCallContext> context) = 0;
 };
 
+/** @brief Optional task enumeration capability for TaskStore implementations. */
+struct TaskQueryStore {
+    virtual ~TaskQueryStore() = default;
+
+    /** @brief Apply the trusted scope before counting, filtering, or paginating. */
+    virtual ListTasksResponse ListTasks(const ListTasksRequest& request, const TaskListScope& scope) = 0;
+};
+
 } // namespace A2A::Server
 
 #endif

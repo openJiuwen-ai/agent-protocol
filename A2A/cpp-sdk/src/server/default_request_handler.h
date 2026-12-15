@@ -58,6 +58,8 @@ public:
     */
     Task OnGetTask(const TaskQueryParams& params, const std::shared_ptr<ServerCallContext> ctx) override;
 
+    ListTasksResponse OnListTasks(const ListTasksRequest& request, const std::optional<TaskListScope>& scope) override;
+
     /**
     * @brief cancel a task by task id params
     *

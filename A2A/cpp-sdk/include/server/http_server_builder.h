@@ -5,7 +5,9 @@
 #ifndef A2A_HTTP_SERVER_BUILDER
 #define A2A_HTTP_SERVER_BUILDER
 
+#include <functional>
 #include <memory>
+#include <unordered_map>
 #include <types.h>
 
 #include "task_store.h"
@@ -44,6 +46,10 @@ struct HttpConfig {
      * written), so it only bounds handlers that never finish. 0 disables it.
      */
     unsigned int requestTimeoutSeconds = 1800;
+    /** @brief Authenticates request headers and returns the caller's trusted scope. */
+    std::function<std::optional<TaskListScope>(const std::unordered_map<std::string, std::string>&)> resolveTaskScope;
+    /** @brief Explicit public scope for a single-tenant endpoint with no scope resolver. */
+    std::optional<TaskListScope> publicTaskScope;
 };
 
 /**

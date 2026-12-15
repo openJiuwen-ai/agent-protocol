@@ -6,7 +6,9 @@
 #define A2A_TYPES_SERIALIZATION_H
 
 #include <nlohmann/json.hpp>
+#include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
@@ -798,6 +800,124 @@ namespace nlohmann {
         }
     };
 
+    template<>
+    struct adl_serializer<A2A::ListTasksRequest> {
+        static void to_json(json& j, const A2A::ListTasksRequest& request)
+        {
+            ValidateLimits(request);
+            j = json::object();
+            Write(j, "tenant", request.tenant);
+            Write(j, "contextId", request.contextId);
+            if (request.status) {
+                const json status = A2A::TaskStatus{std::nullopt, *request.status, std::nullopt};
+                j["status"] = status.at("state");
+            }
+            Write(j, "pageSize", request.pageSize);
+            Write(j, "pageToken", request.pageToken);
+            Write(j, "historyLength", request.historyLength);
+            Write(j, "statusTimestampAfter", request.statusTimestampAfter);
+            Write(j, "includeArtifacts", request.includeArtifacts);
+        }
+
+        static void from_json(const json& j, A2A::ListTasksRequest& request)
+        {
+            if (!j.is_object()) {
+                throw std::invalid_argument("ListTasks parameters must be an object");
+            }
+            request = {};
+            Read(j, "tenant", request.tenant);
+            Read(j, "contextId", request.contextId);
+            Read(j, "pageToken", request.pageToken);
+            Read(j, "statusTimestampAfter", request.statusTimestampAfter);
+            Read(j, "includeArtifacts", request.includeArtifacts);
+            request.pageSize = ReadInteger(j, "pageSize");
+            request.historyLength = ReadInteger(j, "historyLength");
+            if (j.contains("status")) {
+                const json status = {{"state", j.at("status").get<std::string>()}};
+                const auto parsed = status.get<A2A::TaskStatus>();
+                const json canonical = parsed;
+                if (canonical.at("state") != status.at("state")) {
+                    throw std::invalid_argument("Unrecognized ListTasks status");
+                }
+                request.status = parsed.state;
+            }
+            ValidateLimits(request);
+        }
+
+    private:
+        template<typename T>
+        static void Write(json& j, const char* key, const std::optional<T>& field)
+        {
+            if (field) {
+                j[key] = *field;
+            }
+        }
+
+        template<typename T>
+        static void Read(const json& j, const char* key, std::optional<T>& field)
+        {
+            if (j.contains(key)) {
+                field = j.at(key).get<T>();
+            }
+        }
+
+        static std::optional<int> ReadInteger(const json& j, const char* key)
+        {
+            if (!j.contains(key)) {
+                return std::nullopt;
+            }
+            const auto& value = j.at(key);
+            if (!value.is_number_integer() ||
+                (value.is_number_unsigned() && value.get<uint64_t>() > INT32_MAX)) {
+                throw std::invalid_argument(std::string(key) + " must be an int32");
+            }
+            const auto integer = value.get<int64_t>();
+            if (integer < INT32_MIN || integer > INT32_MAX) {
+                throw std::invalid_argument(std::string(key) + " must be an int32");
+            }
+            return static_cast<int>(integer);
+        }
+
+        static void ValidateLimits(const A2A::ListTasksRequest& request)
+        {
+            if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
+                throw std::invalid_argument("pageSize must be between 1 and 100");
+            }
+            if (request.historyLength && *request.historyLength < 0) {
+                throw std::invalid_argument("historyLength must be non-negative");
+            }
+        }
+    };
+
+    template<>
+    struct adl_serializer<A2A::ListTasksResponse> {
+        static void to_json(json& j, const A2A::ListTasksResponse& response)
+        {
+            j = {{"tasks", response.tasks}, {"nextPageToken", response.nextPageToken},
+                 {"pageSize", response.pageSize}, {"totalSize", response.totalSize}};
+        }
+
+        static void from_json(const json& j, A2A::ListTasksResponse& response)
+        {
+            if (!j.at("tasks").is_array()) {
+                throw std::invalid_argument("ListTasks tasks must be an array");
+            }
+            j.at("tasks").get_to(response.tasks);
+            j.at("nextPageToken").get_to(response.nextPageToken);
+            response.pageSize = ReadCount(j.at("pageSize"));
+            response.totalSize = ReadCount(j.at("totalSize"));
+        }
+
+    private:
+        static int ReadCount(const json& value)
+        {
+            if (!value.is_number_integer() || value < 0 || value > std::numeric_limits<int>::max()) {
+                throw std::invalid_argument("Invalid ListTasks count");
+            }
+            return value.get<int>();
+        }
+    };
+
     // TaskPushNotificationConfig serializers
     template<>
     struct adl_serializer<A2A::TaskPushNotificationConfig> {
@@ -960,7 +1080,8 @@ namespace nlohmann {
         {
             e.code = j.at("code").get<int>();
             if (j.contains("data")) {
-                e.data = j.at("data");
+                const auto& detail = j.at("data");
+                e.data = detail.is_string() ? detail.get<std::string>() : detail.dump();
             }
             if (j.contains(A2A::JSON_FIELD_MESSAGE)) {
                 e.message = j.at(A2A::JSON_FIELD_MESSAGE).get<std::string>();

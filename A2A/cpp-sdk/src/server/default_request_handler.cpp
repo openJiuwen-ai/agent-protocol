@@ -201,6 +201,21 @@ void DefaultRequestHandler::SendPushNotificationIfNeeded(const std::string& task
     }
 }
 
+ListTasksResponse DefaultRequestHandler::OnListTasks(const ListTasksRequest& request,
+    const std::optional<TaskListScope>& scope)
+{
+    if (!scope || scope->principal.empty() || (request.tenant && *request.tenant != scope->tenant)) {
+        throw A2AServerError("Task listing is unavailable for this scope",
+            static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+    }
+    auto queryStore = std::dynamic_pointer_cast<TaskQueryStore>(taskStore_);
+    if (!queryStore) {
+        throw A2AServerError("Task store does not support listing",
+            static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+    }
+    return queryStore->ListTasks(request, *scope);
+}
+
 Task DefaultRequestHandler::OnGetTask(const TaskQueryParams& params, const std::shared_ptr<ServerCallContext> ctx)
 {
     const auto taskOpt = taskStore_->Get(params.id, ctx);
@@ -249,6 +264,14 @@ Task DefaultRequestHandler::OnCancelTask(const TaskIdParams& params, const std::
 
         // Update task status
         taskManager_->CancelTask(taskPtr);
+        if (std::dynamic_pointer_cast<InMemoryTaskStore>(taskStore_)) {
+            auto saved = taskStore_->Get(taskPtr->id, ctx);
+            if (saved && IsFinal(saved->status.state)) {
+                taskPtr = std::move(saved);
+            } else {
+                taskStore_->Save(*taskPtr, ctx);
+            }
+        }
         A2A_LOG(A2A_LOG_LEVEL::DEBUG, "Task canceled, task id: " + taskPtr->id);
     } else {
         taskPtr->status.state = TaskState::CANCELED;

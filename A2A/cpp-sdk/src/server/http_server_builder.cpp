@@ -76,14 +76,8 @@ std::shared_ptr<Server> HttpServerBuilder::Build(const HttpConfig& config,
     }
     
     // Create config with endpoint
-    HttpConfig configWithEndpoint;
-    configWithEndpoint.ip = config.ip;
-    configWithEndpoint.port = config.port;
-    configWithEndpoint.ioThreadNum = config.ioThreadNum;
+    HttpConfig configWithEndpoint = config;
     configWithEndpoint.endpoint = endpoint;
-    configWithEndpoint.connectionTimeoutSeconds = config.connectionTimeoutSeconds;
-    configWithEndpoint.connectionSweepIntervalSeconds = config.connectionSweepIntervalSeconds;
-    configWithEndpoint.requestTimeoutSeconds = config.requestTimeoutSeconds;
     
     ServerConfig serverConfig = configWithEndpoint;
     

@@ -849,6 +849,42 @@ TEST_F(TypesSerializationTest, TaskQueryParamsSerialization)
 // TaskPushNotificationConfig 相关序列化测试
 // ===========================================================================
 
+TEST_F(TypesSerializationTest, ListTasksRequestRoundTripsFilters)
+{
+    const nlohmann::json wire = {
+        {"tenant", "tenant-a"}, {"contextId", "context-a"}, {"status", "TASK_STATE_WORKING"},
+        {"pageSize", 1}, {"pageToken", "opaque"}, {"historyLength", 0},
+        {"statusTimestampAfter", "2026-12-09T00:00:00Z"}, {"includeArtifacts", false}
+    };
+    const auto request = wire.get<A2A::ListTasksRequest>();
+    EXPECT_EQ(nlohmann::json(request), wire);
+    EXPECT_EQ(nlohmann::json(A2A::ListTasksRequest{}), nlohmann::json::object());
+}
+
+TEST_F(TypesSerializationTest, ListTasksRequestRejectsInvalidFieldValues)
+{
+    const std::vector<nlohmann::json> invalid = {
+        nlohmann::json::array(), {{"pageSize", 0}}, {{"pageSize", 101}}, {{"pageSize", 1.5}},
+        {{"pageSize", 4294967297ULL}}, {{"historyLength", -1}}, {{"includeArtifacts", 1}},
+        {{"tenant", nullptr}}, {{"status", "working"}}
+    };
+    for (const auto& wire : invalid) {
+        SCOPED_TRACE(wire.dump());
+        EXPECT_THROW(wire.get<A2A::ListTasksRequest>(), std::exception);
+    }
+}
+
+TEST_F(TypesSerializationTest, ListTasksResponseRoundTripsEmptyPage)
+{
+    const nlohmann::json wire = {
+        {"tasks", nlohmann::json::array()}, {"nextPageToken", ""}, {"pageSize", 50}, {"totalSize", 0}
+    };
+    const auto response = wire.get<A2A::ListTasksResponse>();
+    EXPECT_TRUE(response.tasks.empty());
+    EXPECT_TRUE(response.nextPageToken.empty());
+    EXPECT_EQ(nlohmann::json(response), wire);
+}
+
 TEST_F(TypesSerializationTest, TaskPushNotificationConfigSerialization)
 {
     A2A::TaskPushNotificationConfig config;

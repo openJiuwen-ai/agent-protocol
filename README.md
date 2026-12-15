@@ -16,7 +16,7 @@ The Model Context Protocol (MCP) C++ SDK provides both client and server capabil
 
 ### Agent communication with A2A
 
-The Agent2Agent (A2A) C++ SDK implements agent communication over **HTTP and JSON-RPC**. Clients can discover Agent Cards, send messages, query or cancel tasks, and receive streaming events. Servers can register an `AgentExecutor`, manage task lifecycles, and expose JSON-RPC endpoints, with extension points such as request interceptors and custom task stores.
+The Agent2Agent (A2A) C++ SDK implements agent communication over **HTTP and JSON-RPC**. Clients can discover Agent Cards, send messages, list visible tasks, query or cancel tasks, and receive streaming events. Servers can register an `AgentExecutor`, manage task lifecycles, and expose JSON-RPC endpoints, with extension points such as request interceptors and custom task stores.
 
 ### Service registration and discovery with A2X
 
