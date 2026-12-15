@@ -545,7 +545,7 @@ JSON 输出解析器 - 从 LLM 输出中提取 JSON。
 ```python
 class JsonOutputParser(BaseOutputParser):
     async def parse(self, llm_output: Union[str, AssistantMessage]) -> Any
-    async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Optional[dict]]
+    async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Any]
 ```
 
 **解析规则**:
@@ -554,6 +554,8 @@ class JsonOutputParser(BaseOutputParser):
   换行，如 `` ```json {...}``` ``），亦支持无语言标记的裸 `` ``` `` 块；
   其他语言标记（如 `` ```python ``）的块不会被解析为 JSON
 - 解析失败返回 `None`
+- 流式解析会按顺序产出已完整接收的对象、数组和围栏 JSON 值，即使同一分片含有多个结果。
+  裸标量等到流结束后解析；未完成的尾部不产出结果。
 
 ---
 
