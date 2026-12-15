@@ -34,15 +34,13 @@ AGENTS = [{"service_id": "agent-1"}, {"service_id": "agent-2"}]
 def exercise(request, monkeypatch):
     """Run a scenario through the SDK and match every outgoing HTTP request."""
     pending = deque()
-    unexpected = []
 
     def expect(method, path, *, body=None, response=None, status=200):
         pending.append((method, path, body, response, status))
 
     def respond(req):
         if not pending:
-            unexpected.append((req.method, str(req.url)))
-            return httpx.Response(500)
+            raise AssertionError(f"Unexpected request {req.method} {req.url}; remaining: {list(pending)}")
         method, path, body, response, status = pending.popleft()
         assert req.method == method
         assert req.url.raw_path == path.encode("ascii")
@@ -82,7 +80,6 @@ def exercise(request, monkeypatch):
 
         asyncio.run(run_async() if request.param == "async" else run_sync())
         assert not pending, f"requests not sent: {list(pending)}"
-        assert not unexpected, f"unexpected requests: {unexpected}"
 
     return run
 
