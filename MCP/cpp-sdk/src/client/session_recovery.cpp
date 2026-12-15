@@ -129,26 +129,6 @@ const SessionState* FindPreviousServerState(const std::vector<SessionState>& can
     return nullptr;
 }
 
-// Marks every request sent while it is alive as a stored-session probe.
-class SessionProbeGuard {
-public:
-    explicit SessionProbeGuard(ClientTransport& transport) : transport_(transport)
-    {
-        transport_.BeginSessionProbe();
-    }
-
-    ~SessionProbeGuard()
-    {
-        transport_.EndSessionProbe();
-    }
-
-    SessionProbeGuard(const SessionProbeGuard&) = delete;
-    SessionProbeGuard& operator=(const SessionProbeGuard&) = delete;
-
-private:
-    ClientTransport& transport_;
-};
-
 // Reads an unpaginated list into `out`. Returns false when it could not be read.
 template <typename Page, typename T>
 bool ReadList(ClientSession& session, std::vector<T>& out, std::vector<T> Page::*items,
@@ -202,16 +182,28 @@ std::shared_ptr<InitializeResult> SessionRecovery::TryResume(const SessionState&
         MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
         return nullptr;
     }
-    {
-        // Ends before the accepted session opens its GET stream or sends later requests.
-        [[maybe_unused]] SessionProbeGuard probe(*transport_);
-        if (!transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion)) {
-            MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
-            return nullptr;
+    // Requests sent from here until EndSessionProbe are the probe itself. Their own
+    // failure or 404 is the candidate being rejected, not a lost connection.
+    // The probe ends before the accepted session opens its GET stream.
+    transport_->BeginSessionProbe();
+    bool usable = false;
+    bool accepted = false;
+    try {
+        usable = transport_->SetSessionId(candidate.sessionId, candidate.protocolVersion);
+        if (usable) {
+            accepted = ProbeSession();
         }
-        if (!ProbeSession()) {
-            return nullptr;
-        }
+    } catch (...) {
+        transport_->EndSessionProbe();
+        throw;
+    }
+    transport_->EndSessionProbe();
+    if (!usable) {
+        MCP_LOG(MCP_LOG_LEVEL_INFO, "Stored session cannot be resumed on this transport");
+        return nullptr;
+    }
+    if (!accepted) {
+        return nullptr;
     }
 
     SessionState live = candidate;
