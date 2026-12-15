@@ -142,6 +142,7 @@ private:
 
     // Build client capabilities for initialize request.
     using InitPromise = std::promise<std::shared_ptr<InitializeResult>>;
+    void CompleteInitialization(const std::shared_ptr<InitPromise>& promise, const std::shared_ptr<Result>& resultPtr);
     void FinishDiscovery(std::shared_ptr<InitializeResult> result, std::exception_ptr error);
     std::mutex discoveryMutex_;
     std::vector<std::shared_ptr<InitPromise>> waiters_;

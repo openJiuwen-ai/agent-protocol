@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ */
+
 #include <algorithm>
 #include <fstream>
 #include <thread>
@@ -5,6 +9,14 @@
 #include "mcp_server.h"
 
 using namespace Mcp;
+constexpr int SERVER_ARGUMENTS = 3;
+constexpr int CLIENT_ARGUMENTS = 4;
+constexpr int COMMAND_INDEX = 3;
+constexpr int USAGE_ERROR = 2;
+constexpr int VERSION_ERROR = 3;
+constexpr int LIST_ERROR = 4;
+constexpr int TOOL_ERROR = 5;
+constexpr auto POLL_INTERVAL = std::chrono::milliseconds(50);
 constexpr auto ENDPOINT = "http://127.0.0.1:18764/mcp";
 
 int Serve(bool usePipe)
@@ -32,7 +44,7 @@ int Serve(bool usePipe)
         return 1;
     }
     while (server->IsRunning()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(POLL_INTERVAL);
     }
     server->Stop();
     return 0;
@@ -40,15 +52,15 @@ int Serve(bool usePipe)
 
 int main(int argc, char** argv)
 {
-    if (argc < 3) {
-        return 2;
+    if (argc < SERVER_ARGUMENTS) {
+        return USAGE_ERROR;
     }
     bool usePipe = std::string(argv[2]) == "stdio";
     if (std::string(argv[1]) == "serve") {
         return Serve(usePipe);
     }
-    if (argc != 4) {
-        return 2;
+    if (argc != CLIENT_ARGUMENTS) {
+        return USAGE_ERROR;
     }
     ClientConfig config;
     config.name = "interop";
@@ -56,7 +68,7 @@ int main(int argc, char** argv)
     bool modern = std::string(argv[1]) == "modern";
     config.protocolMode = modern ? ProtocolMode::RequireDiscovery : ProtocolMode::Legacy;
     StdioClientConfig pipeConfig;
-    pipeConfig.command = argv[3];
+    pipeConfig.command = argv[COMMAND_INDEX];
     pipeConfig.args = {"matrix.py", "serve", "stdio"};
     StreamableHttpClientConfig http;
     http.endpoint = ENDPOINT;
@@ -64,19 +76,20 @@ int main(int argc, char** argv)
         McpClientFactory::CreateStreamableHttpClient(config, http, nullptr);
     auto info = client->Initialize().get();
     if (!info || info->protocolVersion != (modern ? "2026-07-28" : "2025-06-18")) {
-        return 3;
+        return VERSION_ERROR;
     }
     auto list = client->ListTools().get();
     if (!list || std::none_of(list->tools.begin(), list->tools.end(), [](const Tool& t) { return t.name == "echo"; })) {
-        return 4;
+        return LIST_ERROR;
     }
     constexpr auto TOOL_TIMEOUT = std::chrono::seconds(10);
     auto pending = client->CallTool("echo", R"({"user_query":"matrix"})");
     if (pending.wait_for(TOOL_TIMEOUT) != std::future_status::ready) {
         client->CloseGracefully();
-        return 5;
+        return TOOL_ERROR;
     }
     auto result = pending.get();
     client->CloseGracefully();
-    return result && result->content.size() == 1 && std::get<TextContent>(result->content.front()).text == "matrix" ? 0 : 5;
+    return result && result->content.size() == 1 &&
+        std::get<TextContent>(result->content.front()).text == "matrix" ? 0 : TOOL_ERROR;
 }

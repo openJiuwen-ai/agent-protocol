@@ -203,7 +203,8 @@ void ServerSession::ReceivedRequest(const RequestId& requestId, const Request& r
         (!request.protocolVersion && request.method_ == "server/discover")) {
         JSONRPCError error;
         error.id_ = requestId;
-        error.code_ = -32602;
+        constexpr int invalidEnvelope = -32602;
+        error.code_ = invalidEnvelope;
         error.message_ = "Invalid protocol envelope";
         SendResponse(requestId, error, ctx);
         return;
@@ -211,7 +212,8 @@ void ServerSession::ReceivedRequest(const RequestId& requestId, const Request& r
     if (request.protocolVersion && *request.protocolVersion != DISCOVERY_VERSION) {
         JSONRPCError error;
         error.id_ = requestId;
-        error.code_ = -32022;
+        constexpr int unsupportedVersion = -32022;
+        error.code_ = unsupportedVersion;
         error.data_ = nlohmann::json{{"supportedVersions", {DISCOVERY_VERSION}}};
         error.message_ = "Unsupported protocol version";
         SendResponse(requestId, error, ctx);

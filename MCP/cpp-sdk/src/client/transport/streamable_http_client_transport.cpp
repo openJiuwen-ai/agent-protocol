@@ -174,6 +174,25 @@ bool StreamableHttpClientTransport::HandleGetStreamBody(const HttpResponse& resp
     return false; // Continue processing
 }
 
+static void SetDiscoveryHeaders(const JSONRPCMessage& message, HttpRequest& httpRequest)
+{
+    const auto* rpc = std::get_if<JSONRPCRequest>(&message);
+    if (rpc && rpc->request_ && rpc->request_->protocolVersion) {
+        httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = *rpc->request_->protocolVersion;
+        httpRequest.headers["mcp-method"] = rpc->method_;
+        if (rpc->method_ == "tools/call") {
+            const auto* params = dynamic_cast<const CallToolParams*>(rpc->request_->params_.get());
+            constexpr size_t maxToolName = 128;
+            constexpr auto allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-";
+            if (!params || params->name.empty() || params->name.size() > maxToolName ||
+                params->name.find_first_not_of(allowed) != std::string::npos) {
+                throw std::invalid_argument("Invalid MCP tool name");
+            }
+            httpRequest.headers["mcp-name"] = params->name;
+        }
+    }
+}
+
 void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, std::optional<std::string> method)
 {
     if (IsInitializedNotification(message)) {
@@ -189,21 +208,7 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     httpRequest.url = url_;
     httpRequest.body = std::move(messageBody);
     PrepareRequestHeaders(httpRequest);
-    const auto* rpc = std::get_if<JSONRPCRequest>(&message);
-    if (rpc && rpc->request_ && rpc->request_->protocolVersion) {
-        httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = *rpc->request_->protocolVersion;
-        httpRequest.headers["mcp-method"] = rpc->method_;
-        if (rpc->method_ == "tools/call") {
-            const auto* params = dynamic_cast<const CallToolParams*>(rpc->request_->params_.get());
-            constexpr size_t MAX_TOOL_NAME = 128;
-            if (!params || params->name.empty() || params->name.size() > MAX_TOOL_NAME ||
-                params->name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
-                    != std::string::npos) {
-                throw std::invalid_argument("Invalid MCP tool name");
-            }
-            httpRequest.headers["mcp-name"] = params->name;
-        }
-    }
+    SetDiscoveryHeaders(message, httpRequest);
 
     if (httpClientService_ == nullptr || !httpClientService_->IsRunning()) {
         throw std::runtime_error("HttpClientService is not running");

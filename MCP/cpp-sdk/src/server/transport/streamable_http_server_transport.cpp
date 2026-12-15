@@ -303,7 +303,8 @@ void StreamableHttpServerTransport::HandlePostRequest(RequestContext& ctx, const
     const auto versionHeader = request.headers.find(Http::MCP_PROTOCOL_VERSION_HEADER);
     const bool discovery = versionHeader != request.headers.end() && versionHeader->second == DISCOVERY_VERSION;
     const auto versionPath = nlohmann::json::json_pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion");
-    if (discovery || messageJson.contains(versionPath) || (messageJson.contains("method") && messageJson.at("method") == "server/discover")) {
+    if (discovery || messageJson.contains(versionPath) ||
+        (messageJson.contains("method") && messageJson.at("method") == "server/discover")) {
         if (!discovery || !messageJson.contains(versionPath) || messageJson.at(versionPath) != DISCOVERY_VERSION) {
             auto response = CreateErrorResponse("Protocol version mismatch", Http::HTTP_STATUS_BAD_REQUEST, -32020);
             ctx.httpSendFunc(response, ctx);

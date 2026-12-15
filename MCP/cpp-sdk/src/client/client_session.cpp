@@ -130,6 +130,45 @@ void ClientSession::FinishDiscovery(std::shared_ptr<InitializeResult> result, st
     waiters_.clear();
 }
 
+void ClientSession::CompleteInitialization(const std::shared_ptr<InitPromise>& promise,
+    const std::shared_ptr<Result>& resultPtr)
+{
+    try {
+        auto err = std::dynamic_pointer_cast<ErrorResult>(resultPtr);
+        if (err != nullptr) {
+            throw MCPError(*err);
+        }
+        auto initPtr = std::dynamic_pointer_cast<InitializeResult>(resultPtr);
+        if (initPtr == nullptr) {
+            throw std::runtime_error("Result type mismatch: cannot cast to InitializeResult");
+        }
+        if (initPtr->protocolVersion == DISCOVERY_VERSION &&
+            clientConfig_.protocolMode != ProtocolMode::Legacy) {
+            discoveryEnabled_ = true;
+        } else if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
+                initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
+            throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
+        }
+        // Persist server capabilities for users to query later.
+        serverCapabilities_ = initPtr->capabilities;
+        if (!discoveryEnabled_) {
+            SendInitializedNotification();
+        }
+        initialized_ = true;
+        if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+            promise->set_value(initPtr);
+        } else {
+            FinishDiscovery(initPtr, nullptr);
+        }
+    } catch (...) {
+        if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+            promise->set_exception(std::current_exception());
+        } else {
+            FinishDiscovery(nullptr, std::current_exception());
+        }
+    }
+}
+
 // Initialize implementation
 std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
 {
@@ -156,41 +195,8 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
             return future;
         }
     }
-    auto completion = [this, promise](std::shared_ptr<Result> resultPtr) {
-        try {
-            auto err = std::dynamic_pointer_cast<ErrorResult>(resultPtr);
-            if (err != nullptr) {
-                throw MCPError(*err);
-            }
-            auto initPtr = std::dynamic_pointer_cast<InitializeResult>(resultPtr);
-            if (initPtr == nullptr) {
-                throw std::runtime_error("Result type mismatch: cannot cast to InitializeResult");
-            }
-            if (initPtr->protocolVersion == DISCOVERY_VERSION &&
-                clientConfig_.protocolMode != ProtocolMode::Legacy) {
-                discoveryEnabled_ = true;
-            } else if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
-                          initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
-                throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
-            }
-            // Persist server capabilities for users to query later.
-            serverCapabilities_ = initPtr->capabilities;
-            if (!discoveryEnabled_) {
-                SendInitializedNotification();
-            }
-            initialized_ = true;
-            if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
-                promise->set_value(initPtr);
-            } else {
-                FinishDiscovery(initPtr, nullptr);
-            }
-        } catch (...) {
-            if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
-                promise->set_exception(std::current_exception());
-            } else {
-                FinishDiscovery(nullptr, std::current_exception());
-            }
-        }
+    auto completion = [this, promise](std::shared_ptr<Result> result) {
+        CompleteInitialization(promise, result);
     };
 
     if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
