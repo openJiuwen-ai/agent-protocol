@@ -283,6 +283,53 @@ class RegistryStore:
                 logger.warning("Skipping invalid skill '%s': %s", child.name, e)
         return entries
 
+    _MAX_ZIP_ENTRIES = 1000
+    _MAX_ZIP_FILE_BYTES = 10 * 1024 * 1024
+    _MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024
+    _ZIP_READ_CHUNK_BYTES = 64 * 1024
+
+    @classmethod
+    def _validate_zip_limits(cls, zf: zipfile.ZipFile) -> None:
+        """Validate entry count and declared uncompressed sizes before reading or extracting."""
+        entry_count = 0
+        declared_total = 0
+        for info in zf.infolist():
+            _validate_zip_entry(info.orig_filename)
+            if info.is_dir():
+                continue
+            entry_count += 1
+            if entry_count > cls._MAX_ZIP_ENTRIES:
+                raise ValueError(
+                    f"ZIP archive exceeds maximum entry limit ({cls._MAX_ZIP_ENTRIES})"
+                )
+            if info.file_size > cls._MAX_ZIP_FILE_BYTES:
+                raise ValueError(
+                    f"ZIP entry {info.filename!r} exceeds maximum file size ({cls._MAX_ZIP_FILE_BYTES} bytes)"
+                )
+            declared_total += info.file_size
+            if declared_total > cls._MAX_ZIP_TOTAL_BYTES:
+                raise ValueError(
+                    f"ZIP archive exceeds maximum total uncompressed size ({cls._MAX_ZIP_TOTAL_BYTES} bytes)"
+                )
+
+    @classmethod
+    def _read_zip_entry_bounded(cls, zf: zipfile.ZipFile, entry_name: str) -> bytes:
+        """Read a single ZIP entry in chunks, rejecting streams larger than _MAX_ZIP_FILE_BYTES."""
+        chunks: list[bytes] = []
+        total = 0
+        with zf.open(entry_name) as src:
+            while True:
+                chunk = src.read(cls._ZIP_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cls._MAX_ZIP_FILE_BYTES:
+                    raise ValueError(
+                        f"ZIP entry {entry_name!r} exceeds maximum file size ({cls._MAX_ZIP_FILE_BYTES} bytes)"
+                    )
+                chunks.append(chunk)
+        return b"".join(chunks)
+
     def peek_skill_name(self, zip_bytes: bytes) -> str:
         """Validate a skill ZIP and return its frontmatter name — no writes.
 
@@ -294,10 +341,9 @@ class RegistryStore:
         rejected there too.
         """
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-            for info in zf.infolist():
-                _validate_zip_entry(info.orig_filename)
+            self._validate_zip_limits(zf)
             skill_md_path, _ = _locate_skill_md(zf)
-            skill_md_content = zf.read(skill_md_path).decode("utf-8")
+            skill_md_content = self._read_zip_entry_bounded(zf, skill_md_path).decode("utf-8")
         meta = parse_skill_md_content(skill_md_content)
         return validate_skill_name(meta["name"])
 
@@ -305,17 +351,15 @@ class RegistryStore:
         """Extract a skill ZIP, validate SKILL.md, save to skills/{name}/. Returns SkillData."""
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
             # Security: every entry must be a relative POSIX path without any
-            # parent reference, backslash, drive prefix or NUL — see
-            # _validate_zip_entry for why each of those is needed. Validated on
-            # ``orig_filename``: ``filename`` is truncated at the first NUL.
-            for info in zf.infolist():
-                _validate_zip_entry(info.orig_filename)
+            # parent reference, backslash, drive prefix or NUL, and archive
+            # entry/size metadata must stay within configured bounds.
+            self._validate_zip_limits(zf)
 
             # Find SKILL.md — at root or inside a single top-level directory
             skill_md_path, strip_prefix = _locate_skill_md(zf)
 
-            # Parse frontmatter
-            skill_md_content = zf.read(skill_md_path).decode("utf-8")
+            # Parse frontmatter using bounded streaming read to prevent SKILL.md zip bombs
+            skill_md_content = self._read_zip_entry_bounded(zf, skill_md_path).decode("utf-8")
             meta = parse_skill_md_content(skill_md_content)
             name = validate_skill_name(meta["name"])
 
@@ -330,24 +374,13 @@ class RegistryStore:
             staging_dir.mkdir(parents=True, exist_ok=False)
             staging_root = staging_dir.resolve()
             try:
-                max_entries = 1000
-                max_file_bytes = 10 * 1024 * 1024
-                max_total_bytes = 50 * 1024 * 1024
-                chunk_size = 64 * 1024
-                entry_count = 0
+                max_file_bytes = self._MAX_ZIP_FILE_BYTES
+                max_total_bytes = self._MAX_ZIP_TOTAL_BYTES
+                chunk_size = self._ZIP_READ_CHUNK_BYTES
                 total_bytes = 0
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
-                    entry_count += 1
-                    if entry_count > max_entries:
-                        raise ValueError(
-                            f"ZIP archive exceeds maximum entry limit ({max_entries})"
-                        )
-                    if info.file_size > max_file_bytes:
-                        raise ValueError(
-                            f"ZIP entry {info.filename!r} exceeds maximum file size ({max_file_bytes} bytes)"
-                        )
                     # Strip prefix if SKILL.md was inside a subdirectory.
                     # ``orig_filename`` (not ``filename``) is the name that was
                     # validated above — never extract from a name the checks
