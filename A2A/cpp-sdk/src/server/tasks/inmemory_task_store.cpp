@@ -15,6 +15,8 @@
 #include "jsonrpc.h"
 #include "uuid.h"
 
+#include "utils_helpers.h"
+
 namespace A2A::Server {
 namespace {
 
@@ -137,6 +139,23 @@ std::shared_ptr<Task> InMemoryTaskStore::Get(const std::string& taskId,
     return std::make_shared<Task>(it->second.task);
 }
 
+std::shared_ptr<Task> InMemoryTaskStore::CancelIfActive(const std::string& id,
+    std::shared_ptr<ServerCallContext> context)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = tasks_.find(id);
+    const auto scope = GetTaskScope(context.get());
+    if (it == tasks_.end() || (scope && (!it->second.scope || !SameScope(*scope, *it->second.scope)))) {
+        return nullptr;
+    }
+    auto& task = it->second.task;
+    if (!IsFinal(task.status.state)) {
+        task.status.state = TaskState::CANCELED;
+        task.status.timestamp = CurrentTimestamp();
+    }
+    return std::make_shared<Task>(task);
+}
+
 void InMemoryTaskStore::Delete(const std::string& taskId,
     [[maybe_unused]] const std::shared_ptr<ServerCallContext> context)
 {
@@ -148,6 +167,9 @@ ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, 
 {
     if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
         throw std::invalid_argument("Invalid ListTasks scope");
+    }
+    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
+        throw std::invalid_argument("pageSize must be between 1 and 100");
     }
     constexpr int DEFAULT_PAGE_SIZE = 50;
     constexpr size_t MAX_CURSORS = 1024;

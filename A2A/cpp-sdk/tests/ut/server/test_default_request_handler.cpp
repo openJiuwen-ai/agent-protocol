@@ -295,6 +295,7 @@ TEST_F(DefaultRequestHandlerTest, OnCancelTask_NoQueueOrExecutor_MarksCanceled)
     Task stored = MakeTask("task-1", "ctx-1", TaskState::WORKING);
 
     EXPECT_CALL(*taskStore_, Get("task-1", _))
+        .WillOnce(Return(std::make_shared<Task>(stored)))
         .WillOnce(Return(std::make_shared<Task>(stored)));
 
     TaskIdParams params;
@@ -438,6 +439,7 @@ TEST_F(DefaultRequestHandlerTest, OnCancelTask_WithQueueAndExecutor_CallsCancelA
     Task stored = MakeTask("task-1", "ctx-1", TaskState::WORKING);
 
     EXPECT_CALL(*taskStore_, Get("task-1", _))
+        .WillOnce(Return(std::make_shared<Task>(stored)))
         .WillOnce(Return(std::make_shared<Task>(stored)));
 
     EXPECT_CALL(*executor_, Cancel(_, _))

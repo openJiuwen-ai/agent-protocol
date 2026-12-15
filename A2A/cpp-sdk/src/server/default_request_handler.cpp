@@ -154,6 +154,7 @@ void DefaultRequestHandler::ExecuteAgentAndGetResult(
             if (std::holds_alternative<Message>(event)) {
                 // 收到Message，视为任务结束，尝试发送
                 task->status.state = TaskState::COMPLETED;
+                taskManager_->SaveTask(*task);
                 if (!taskManager_->ExchangeMessageSent(taskId, true)) {
                     emit(event);
                 }
@@ -171,6 +172,7 @@ void DefaultRequestHandler::ExecuteAgentAndGetResult(
                 auto task = taskManager_->GetTask(taskId);
                 if (task != nullptr) {
                     task->status.state = TaskState::FAILED;
+                    taskManager_->SaveTask(*task);
                 }
             }
         }
@@ -262,24 +264,24 @@ Task DefaultRequestHandler::OnCancelTask(const TaskIdParams& params, const std::
         // Execute the cancel agent
         executor_->Cancel(std::move(requestContext), taskUpdater);
 
-        // Update task status
-        taskManager_->CancelTask(taskPtr);
-        if (std::dynamic_pointer_cast<InMemoryTaskStore>(taskStore_)) {
-            auto saved = taskStore_->Get(taskPtr->id, ctx);
-            if (saved && IsFinal(saved->status.state)) {
-                taskPtr = std::move(saved);
-            } else {
-                taskStore_->Save(*taskPtr, ctx);
-            }
-        }
-        A2A_LOG(A2A_LOG_LEVEL::DEBUG, "Task canceled, task id: " + taskPtr->id);
-    } else {
-        taskPtr->status.state = TaskState::CANCELED;
-        taskStore_->Save(*taskPtr, ctx);
-        A2A_LOG(A2A_LOG_LEVEL::WARN,
-            "Agent executor not available, task state set to canceled, task id: " + taskPtr->id);
     }
 
+    // The executor may have published a newer snapshot during cancellation.
+    if (auto atomicStore = std::dynamic_pointer_cast<TaskCancellationStore>(taskStore_)) {
+        taskPtr = atomicStore->CancelIfActive(params.id, ctx);
+    } else {
+        taskPtr = taskStore_->Get(params.id, ctx);
+        if (taskPtr && !IsFinal(taskPtr->status.state)) {
+            taskPtr->status.state = TaskState::CANCELED;
+            taskStore_->Save(*taskPtr, ctx);
+        }
+    }
+    if (!taskPtr) {
+        throw A2AServerError("Task id not found", static_cast<int>(A2AErrorCode::TASK_NOT_FOUND));
+    }
+    if (taskPtr->status.state == TaskState::CANCELED) {
+        taskManager_->CancelTask(taskPtr);
+    }
     return *taskPtr;
 }
 
@@ -446,6 +448,7 @@ void DefaultRequestHandler::SetupAndExecuteStreamingAgent(
                 auto task = taskManager_->GetTask(taskId);
                 if (task != nullptr) {
                     task->status.state = TaskState::FAILED;
+                    taskManager_->SaveTask(*task);
                 }
             }
         }

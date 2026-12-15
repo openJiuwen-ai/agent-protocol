@@ -899,13 +899,13 @@ namespace nlohmann {
 
         static void from_json(const json& j, A2A::ListTasksResponse& response)
         {
-            if (!j.at("tasks").is_array()) {
+            if (!j.is_object() || (j.contains("tasks") && !j.at("tasks").is_array())) {
                 throw std::invalid_argument("ListTasks tasks must be an array");
             }
-            j.at("tasks").get_to(response.tasks);
-            j.at("nextPageToken").get_to(response.nextPageToken);
-            response.pageSize = ReadCount(j.at("pageSize"));
-            response.totalSize = ReadCount(j.at("totalSize"));
+            response.tasks = j.value("tasks", std::vector<A2A::Task>{});
+            response.nextPageToken = j.value("nextPageToken", std::string{});
+            response.pageSize = j.contains("pageSize") ? ReadCount(j.at("pageSize")) : 0;
+            response.totalSize = j.contains("totalSize") ? ReadCount(j.at("totalSize")) : 0;
         }
 
     private:

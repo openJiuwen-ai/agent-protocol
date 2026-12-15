@@ -16,13 +16,15 @@
 
 namespace A2A::Server {
 
-class InMemoryTaskStore : public TaskStore, public TaskQueryStore {
+class InMemoryTaskStore : public TaskStore, public TaskQueryStore, public TaskCancellationStore {
 public:
     void Save(const A2A::Task& task, const std::shared_ptr<ServerCallContext> context) override;
 
     ~InMemoryTaskStore() override = default;
 
     std::shared_ptr<Task> Get(const std::string& taskId, std::shared_ptr<ServerCallContext> context) override;
+
+    std::shared_ptr<Task> CancelIfActive(const std::string& id, std::shared_ptr<ServerCallContext> context) override;
 
     void Delete(const std::string& taskId, const std::shared_ptr<ServerCallContext> context) override;
 

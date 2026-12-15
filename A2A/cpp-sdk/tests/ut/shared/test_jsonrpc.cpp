@@ -874,6 +874,18 @@ TEST_F(TypesSerializationTest, ListTasksRequestRejectsInvalidFieldValues)
     }
 }
 
+TEST_F(TypesSerializationTest, ListTasksResponseDefaultsOnlyAbsentFields)
+{
+    const auto page = nlohmann::json::object().get<A2A::ListTasksResponse>();
+    EXPECT_TRUE(page.tasks.empty());
+    EXPECT_TRUE(page.nextPageToken.empty());
+    EXPECT_EQ(page.pageSize, 0);
+    EXPECT_EQ(page.totalSize, 0);
+    for (const auto& invalid : {R"({"tasks":false})", R"({"pageSize":-1})", R"({"totalSize":1.5})"}) {
+        EXPECT_THROW(nlohmann::json::parse(invalid).get<A2A::ListTasksResponse>(), std::invalid_argument);
+    }
+}
+
 TEST_F(TypesSerializationTest, ListTasksResponseRoundTripsEmptyPage)
 {
     const nlohmann::json wire = {

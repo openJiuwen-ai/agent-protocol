@@ -54,8 +54,9 @@ public:
 
     void CancelTask(const std::shared_ptr<Task>& task);
 
-private:
     void SaveTask(const Task& task);
+
+private:
     void SaveTaskContextId(const EventType &event);
     void SaveTaskEvent(const EventType& event);
     Task EnsureTaskForEvent(const EventType& event);

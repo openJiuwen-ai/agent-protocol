@@ -261,4 +261,23 @@ TEST_F(InMemoryTaskStoreTest, SaveMultipleTasks_GetByIdReturnsCorrectTask)
     EXPECT_EQ(result2->status.state, TaskState::COMPLETED);
 }
 
+TEST_F(InMemoryTaskStoreTest, CancellationPreservesLatestState)
+{
+    store->Save(MakeTask("t", "latest", TaskState::WORKING), nullptr);
+    ASSERT_EQ(store->CancelIfActive("t", nullptr)->contextId, "latest");
+    EXPECT_EQ(store->Get("t", nullptr)->status.state, TaskState::CANCELED);
+    store->Save(MakeTask("t", "finished", TaskState::COMPLETED), nullptr);
+    EXPECT_EQ(store->CancelIfActive("t", nullptr)->status.state, TaskState::COMPLETED);
+}
+
+TEST_F(InMemoryTaskStoreTest, RejectInvalidDirectPageSizes)
+{
+    const TaskListScope scope{"tenant", "alice"};
+    ListTasksRequest request;
+    for (int size : {-1, 0, 101}) {
+        request.pageSize = size;
+        EXPECT_THROW(store->ListTasks(request, scope), std::invalid_argument);
+    }
+}
+
 } // namespace
