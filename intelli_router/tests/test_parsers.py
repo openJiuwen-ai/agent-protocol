@@ -83,6 +83,8 @@ class TestJsonOutputParser:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("tail", "expected"), [
+        (("[intent] answer: ```js", "on\n[2]\n```"), [{"a": 1}, [2]]),
+        (("{note} ```json\n[3]\n```",), [{"a": 1}, [3]]),
         (('{"unfinished":',), [{"a": 1}]),
         (("1", "2"), [{"a": 1}, 12]),
     ])

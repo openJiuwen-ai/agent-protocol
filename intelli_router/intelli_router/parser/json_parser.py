@@ -79,10 +79,12 @@ class JsonOutputParser(BaseOutputParser):
                     try:
                         value, end = decoder.raw_decode(buffer)
                     except json.JSONDecodeError:
-                        break
-                    buffer = buffer[end:]
-                    yield value
-                    continue
+                        # A bracketed prose prefix may precede a complete JSON fence.
+                        pass
+                    else:
+                        buffer = buffer[end:]
+                        yield value
+                        continue
 
                 match = _JSON_CODE_BLOCK_RE.search(buffer)
                 if not match:
