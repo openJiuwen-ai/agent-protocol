@@ -1,34 +1,23 @@
+/*
+ * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ */
+
 #include <chrono>
 #include <thread>
 #include <server/agent_executor.h>
 #include <server/http_server_builder.h>
 #include <server/server.h>
 
+#include "waiting_executor.h"
+
 using namespace A2A;
-
-class WaitingExecutor final : public Server::AgentExecutor {
-public:
-    void Execute(std::shared_ptr<Server::RequestContext>, std::shared_ptr<Server::TaskUpdater> updater) override
-    {
-        updater->StartWork();
-        Server::TaskArtifactParam artifact{};
-        artifact.parts.emplace_back().text = "hello";
-        artifact.lastChunk = true;
-        updater->AddArtifact(artifact);
-        updater->RequiresInput();
-    }
-
-    void Cancel(std::shared_ptr<Server::RequestContext>, std::shared_ptr<Server::TaskUpdater> updater) override
-    {
-        updater->Cancel();
-    }
-};
 
 int main()
 {
     Server::HttpConfig config;
     config.ip = "127.0.0.1";
-    config.port = 18765;
+    constexpr int port = 18765;
+    config.port = port;
     config.publicTaskScope = Server::TaskListScope{"", "interop"};
     AgentInterface endpoint;
     endpoint.protocolBinding = "JSONRPC";

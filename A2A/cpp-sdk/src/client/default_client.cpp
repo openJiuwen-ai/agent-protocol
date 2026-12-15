@@ -9,8 +9,8 @@
 #include "uuid.h"
 #include "a2a_log.h"
 #include "jsonrpc.h"
-#include "default_client.h"
 #include "client/jsonrpc_transport.h"
+#include "default_client.h"
 
 namespace A2A::Client {
 

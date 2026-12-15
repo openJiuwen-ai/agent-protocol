@@ -20,6 +20,14 @@
 namespace A2A::Server {
 namespace {
 
+constexpr int DEFAULT_PAGE_SIZE = 50;
+constexpr size_t MAX_CURSORS = 1024;
+constexpr int MAX_TIMESTAMP_LENGTH = 35;
+constexpr int MONTHS_PER_YEAR = 12;
+constexpr int MAX_HOUR = 23;
+constexpr int MAX_MINUTE_OR_SECOND = 59;
+constexpr int NANOSECOND_DIGITS = 9;
+constexpr int MILLISECOND_DIGITS = 3;
 constexpr std::int64_t NO_TIMESTAMP = std::numeric_limits<std::int64_t>::min();
 using Timestamp = std::pair<std::int64_t, int>;
 using SortKey = std::pair<Timestamp, std::string>;
@@ -35,7 +43,7 @@ Timestamp ParseTimestamp(const std::string& timestamp)
     static const std::regex pattern(
         R"(^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$)");
     std::smatch fields;
-    if (timestamp.size() > 35 || !std::regex_match(timestamp, fields, pattern)) {
+    if (timestamp.size() > MAX_TIMESTAMP_LENGTH || !std::regex_match(timestamp, fields, pattern)) {
         throw std::invalid_argument("Invalid status timestamp");
     }
     const int year = std::stoi(fields[1]);
@@ -50,8 +58,8 @@ Timestamp ParseTimestamp(const std::string& timestamp)
     const int offsetMinute = offset ? std::stoi(zone.substr(4)) : 0;
     const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     const int monthLengths[] = {31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (year < 1 || month < 1 || month > 12 || day < 1 || day > monthLengths[month - 1] ||
-        hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
+    if (year < 1 || month < 1 || month > MONTHS_PER_YEAR || day < 1 || day > monthLengths[month - 1] ||
+        hour > MAX_HOUR || minute > MAX_MINUTE_OR_SECOND || second > MAX_MINUTE_OR_SECOND || offsetHour > MAX_HOUR || offsetMinute > MAX_MINUTE_OR_SECOND) {
         throw std::invalid_argument("Invalid status timestamp");
     }
     // Use a civil calendar calculation to avoid local time zones.
@@ -62,7 +70,7 @@ Timestamp ParseTimestamp(const std::string& timestamp)
     }
     const int offsetSeconds = (offsetHour * 60 + offsetMinute) * 60 * (zone.front() == '-' ? -1 : 1);
     std::string fraction = fields[7];
-    fraction.resize(9, '0');
+    fraction.resize(NANOSECOND_DIGITS, '0');
     return {(static_cast<std::int64_t>(days) * 24 + hour) * 3600 + minute * 60 + second -
         offsetSeconds, std::stoi(fraction)};
 }
@@ -80,7 +88,7 @@ std::string CurrentTimestamp()
     gmtime_r(&value, &utc);
 #endif
     std::ostringstream stream;
-    stream << std::put_time(&utc, "%Y-%m-%dT%H:%M:%S") << '.' << std::setfill('0') << std::setw(3)
+    stream << std::put_time(&utc, "%Y-%m-%dT%H:%M:%S") << '.' << std::setfill('0') << std::setw(MILLISECOND_DIGITS)
         << millis << 'Z';
     return stream.str();
 }
@@ -163,34 +171,11 @@ void InMemoryTaskStore::Delete(const std::string& taskId,
     tasks_.erase(taskId);
 }
 
-ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, const TaskListScope& scope)
+InMemoryTaskStore::Matches InMemoryTaskStore::CollectMatches(const ListTasksRequest& request,
+    const TaskListScope& scope) const
 {
-    if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
-        throw std::invalid_argument("Invalid ListTasks scope");
-    }
-    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
-        throw std::invalid_argument("pageSize must be between 1 and 100");
-    }
-    constexpr int DEFAULT_PAGE_SIZE = 50;
-    constexpr size_t MAX_CURSORS = 1024;
-    auto queryWithoutToken = request;
-    queryWithoutToken.pageToken.reset();
-    const std::string query = nlohmann::json(queryWithoutToken).dump();
     const Timestamp missing{NO_TIMESTAMP, 0};
     const auto threshold = request.statusTimestampAfter ? ParseTimestamp(*request.statusTimestampAfter) : missing;
-    ListTasksResponse result;
-    result.pageSize = request.pageSize.value_or(DEFAULT_PAGE_SIZE);
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::optional<SortKey> last;
-    if (request.pageToken && !request.pageToken->empty()) {
-        const auto cursor = cursors_.find(*request.pageToken);
-        if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
-            throw std::invalid_argument("Invalid ListTasks page token");
-        }
-        last = cursor->second.last;
-    }
-
     std::vector<std::pair<SortKey, const Task*>> matches;
     for (const auto& [id, entry] : tasks_) {
         if (!entry.scope || !SameScope(*entry.scope, scope) ||
@@ -210,6 +195,34 @@ ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, 
             matches.emplace_back(SortKey{timestamp, id}, &entry.task);
         }
     }
+    return matches;
+}
+
+ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, const TaskListScope& scope)
+{
+    if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
+        throw std::invalid_argument("Invalid ListTasks scope");
+    }
+    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > A2A::ListTasksRequest::MAX_PAGE_SIZE)) {
+        throw std::invalid_argument("pageSize must be between 1 and 100");
+    }
+    auto queryWithoutToken = request;
+    queryWithoutToken.pageToken.reset();
+    const std::string query = nlohmann::json(queryWithoutToken).dump();
+    ListTasksResponse result;
+    result.pageSize = request.pageSize.value_or(DEFAULT_PAGE_SIZE);
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::optional<SortKey> last;
+    if (request.pageToken && !request.pageToken->empty()) {
+        const auto cursor = cursors_.find(*request.pageToken);
+        if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
+            throw std::invalid_argument("Invalid ListTasks page token");
+        }
+        last = cursor->second.last;
+    }
+
+    auto matches = CollectMatches(request, scope);
     result.totalSize = static_cast<int>(matches.size());
     const auto comesBefore = [](const SortKey& left, const SortKey& right) {
         return left.first == right.first ? left.second < right.second : left.first > right.first;

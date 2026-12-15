@@ -42,6 +42,9 @@ private:
         std::pair<std::pair<std::int64_t, int>, std::string> last;
     };
 
+    using Matches = std::vector<std::pair<std::pair<std::pair<std::int64_t, int>, std::string>, const Task*>>;
+    // Callers hold mutex_ while using the returned task pointers.
+    Matches CollectMatches(const ListTasksRequest& request, const TaskListScope& scope) const;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> tasks_;
     std::unordered_map<std::string, Cursor> cursors_;

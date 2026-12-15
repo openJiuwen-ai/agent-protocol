@@ -274,7 +274,7 @@ TEST_F(InMemoryTaskStoreTest, RejectInvalidDirectPageSizes)
 {
     const TaskListScope scope{"tenant", "alice"};
     ListTasksRequest request;
-    for (int size : {-1, 0, 101}) {
+    for (int size : {-1, 0, ListTasksRequest::MAX_PAGE_SIZE + 1}) {
         request.pageSize = size;
         EXPECT_THROW(store->ListTasks(request, scope), std::invalid_argument);
     }

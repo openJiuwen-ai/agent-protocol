@@ -263,7 +263,6 @@ Task DefaultRequestHandler::OnCancelTask(const TaskIdParams& params, const std::
 
         // Execute the cancel agent
         executor_->Cancel(std::move(requestContext), taskUpdater);
-
     }
 
     // The executor may have published a newer snapshot during cancellation.
