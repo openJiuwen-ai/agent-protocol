@@ -26,6 +26,8 @@ using ConnectionId = int;
 
 // LATEST_PROTOCOL_VERSION is the latest protocol version supported by the SDK
 const char* const LATEST_PROTOCOL_VERSION = "2025-06-18";
+inline constexpr char DISCOVERY_VERSION[] = "2026-07-28";
+inline constexpr char VERSION_META[] = "io.modelcontextprotocol/protocolVersion";
 
 // Default protocol version for Initialize request/response
 const char* const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -54,6 +56,7 @@ struct RequestContext {
     bool isCancelled = false;
 
     HttpSendFunc httpSendFunc;
+    bool discoveryProtocol = false;
 };
 
 } // namespace Mcp

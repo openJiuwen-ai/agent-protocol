@@ -128,13 +128,18 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
             if (initPtr == nullptr) {
                 throw std::runtime_error("Result type mismatch: cannot cast to InitializeResult");
             }
-            if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
+            if (initPtr->protocolVersion == DISCOVERY_VERSION &&
+                clientConfig_.protocolMode != ProtocolMode::Legacy) {
+                discoveryEnabled_ = true;
+            } else if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
                           initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
                 throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
             }
             // Persist server capabilities for users to query later.
             serverCapabilities_ = initPtr->capabilities;
-            SendInitializedNotification();
+            if (!discoveryEnabled_) {
+                SendInitializedNotification();
+            }
             initialized_ = true;
             promise->set_value(initPtr);
         } catch (...) {
@@ -142,7 +147,26 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
         }
     };
 
-    SendRequest(std::move(request), completion);
+    if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+        SendRequest(std::move(request), completion);
+    } else {
+        auto discover = std::make_unique<Request>();
+        discover->method_ = "server/discover";
+        discover->protocolVersion = DISCOVERY_VERSION;
+        SendRequest(std::move(discover), [this, completion, promise](std::shared_ptr<Result> result) {
+            auto error = std::dynamic_pointer_cast<ErrorResult>(result);
+            if (error && error->code == -32601 && clientConfig_.protocolMode == ProtocolMode::Auto) {
+                try {
+                    SendRequest(std::make_unique<InitializeRequest>(clientConfig_.name, clientConfig_.version,
+                        BuildClientCapabilities()), completion);
+                } catch (...) {
+                    promise->set_exception(std::current_exception());
+                }
+                return;
+            }
+            completion(result);
+        });
+    }
 
     return future;
 }

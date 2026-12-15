@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
+| [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A4P-python-sdk-src-a4p"></a>
@@ -25,6 +26,15 @@ generated: true
 |---|---|---|---|---|
 | [B_20261204_1540_credential_registration_auth](bugfix/A4P-python-sdk/B_20261204_1540_credential_registration_auth.md) | B | A4P HTTP 凭据注册绑定已认证用户 | Yukuan Jia | 无独立 D：落实 A4P 协议 §5.5 的部署层鉴权边界，以 HTTP 层的身份绑定修复既有注册入口。 |
 | [B_20261204_1640_intent_pending_limits](bugfix/A4P-python-sdk/B_20261204_1640_intent_pending_limits.md) | B | 限制 A4P Intent 待完成授权的容量与有效期 | Yukuan Jia | 无独立 D：在既有 Python SDK 授权流程中限制待完成状态的生命周期和容量。 |
+
+<a id="module-MCP-cpp-sdk"></a>
+
+## MCP/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) | D | MCP 版本发现、旧版兼容与双向互通 | YiyangShao | — |
+| [F_20261215_1558_mcp_interop](features/F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) |
 
 <a id="module-unclassified"></a>
 

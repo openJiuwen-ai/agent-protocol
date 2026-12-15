@@ -14,4 +14,8 @@ generated: true
 
 | 模块 |
 |---|
-| — |
+| [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+
+<a id="module-MCP-cpp-sdk"></a>
+
+## MCP/cpp-sdk

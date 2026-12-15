@@ -77,6 +77,8 @@ private:
 
     // Configuration
     ClientConfig config_;
+    std::mutex initializationMutex_;
+    std::shared_future<std::shared_ptr<InitializeResult>> discovery_;
     bool initialized_ = false;
 
     // Allows SetListRootsCallback() to be called before Initialize() creates session_.

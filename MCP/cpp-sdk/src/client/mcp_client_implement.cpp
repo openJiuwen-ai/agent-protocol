@@ -25,14 +25,26 @@ McpClientImplement::~McpClientImplement()
 
 void McpClientImplement::CheckInitialized()
 {
-    if (!initialized_) {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
+    if (!initialized_ || (discovery_.valid() &&
+        discovery_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "client is not initialized.");
         throw std::runtime_error("client is not initialized.");
+    }
+    if (discovery_.valid()) {
+        discovery_.get();
     }
 }
 
 std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
 {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
+    if (discovery_.valid()) {
+        return std::async(std::launch::async, [result = discovery_] { return result.get(); });
+    }
+    if (!transport_) {
+        throw std::runtime_error("Client is closed");
+    }
     if (initialized_) {
         throw std::runtime_error("client is initialized.");
     }
@@ -58,7 +70,11 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
     }
 
     initialized_ = true;
-    return session_->Initialize();
+    if (config_.protocolMode == ProtocolMode::Legacy) {
+        return session_->Initialize();
+    }
+    discovery_ = session_->Initialize().share();
+    return std::async(std::launch::async, [result = discovery_] { return result.get(); });
 }
 
 std::future<std::shared_ptr<ListToolsResult>> McpClientImplement::ListTools(
@@ -157,9 +173,11 @@ std::future<std::shared_ptr<EmptyResult>> McpClientImplement::SendPing()
 
 void McpClientImplement::CloseGracefully()
 {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
     if (!initialized_) {
         return;
     }
+    discovery_ = {};
     try {
         // First terminate session, then transport to avoid callbacks to destroyed session
         if (transport_) {

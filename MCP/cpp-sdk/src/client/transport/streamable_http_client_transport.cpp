@@ -189,6 +189,14 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     httpRequest.url = url_;
     httpRequest.body = std::move(messageBody);
     PrepareRequestHeaders(httpRequest);
+    const auto* rpc = std::get_if<JSONRPCRequest>(&message);
+    if (rpc && rpc->request_ && rpc->request_->protocolVersion) {
+        httpRequest.headers[Http::MCP_PROTOCOL_VERSION_HEADER] = *rpc->request_->protocolVersion;
+        httpRequest.headers["mcp-method"] = rpc->method_;
+        if (rpc->method_ == "tools/call") {
+            httpRequest.headers["mcp-name"] = nlohmann::json::parse(httpRequest.body).at("params").at("name");
+        }
+    }
 
     if (httpClientService_ == nullptr || !httpClientService_->IsRunning()) {
         throw std::runtime_error("HttpClientService is not running");

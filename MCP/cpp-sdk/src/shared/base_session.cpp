@@ -49,6 +49,9 @@ void BaseSession::SendRequest(std::unique_ptr<Request> request, std::function<vo
     jsonrpcRequest.jsonrpc_ = JSONRPC_VERSION;
     jsonrpcRequest.id_ = requestId;
     jsonrpcRequest.method_ = request->method_;
+    if (discoveryEnabled_ && request->method_ != "initialize") {
+        request->protocolVersion = DISCOVERY_VERSION;
+    }
     jsonrpcRequest.request_ = std::move(request);
 
     JSONRPCMessage msg = std::move(jsonrpcRequest);
@@ -83,6 +86,7 @@ void BaseSession::SendRequest(std::unique_ptr<Request> request, std::function<vo
 void BaseSession::SendResponse(const RequestId& requestId, std::shared_ptr<Result> result, RequestContext& ctx)
 {
     JSONRPCResponse response;
+    response.discoveryProtocol = ctx.discoveryProtocol;
     response.jsonrpc_ = JSONRPC_VERSION;
     response.id_ = requestId;
     response.result_ = std::move(result);
@@ -197,6 +201,7 @@ void BaseSession::ProcessIncomingRequest(const JSONRPCRequest& rpcRequest, Reque
     }
     const Request& typedRequest = *static_cast<const Request*>(rpcRequest.request_.get());
     ctx.method = typedRequest.method_;
+    ctx.discoveryProtocol = typedRequest.protocolVersion == DISCOVERY_VERSION;
     ReceivedRequest(rpcRequest.id_, typedRequest, ctx);
 }
 

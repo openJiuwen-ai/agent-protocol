@@ -199,13 +199,36 @@ void ServerSession::ReceivedRequest(const RequestId& requestId, const Request& r
 {
     // The Initialize request is handled internally because it wires up session
     // state and negotiates capabilities.
-    if (request.method_ == "initialize") {
+    if ((request.protocolVersion && request.method_ == "initialize") ||
+        (!request.protocolVersion && request.method_ == "server/discover")) {
+        JSONRPCError error;
+        error.id_ = requestId;
+        error.code_ = -32602;
+        error.message_ = "Invalid protocol envelope";
+        SendResponse(requestId, error, ctx);
+        return;
+    }
+    if (request.protocolVersion && *request.protocolVersion != DISCOVERY_VERSION) {
+        JSONRPCError error;
+        error.id_ = requestId;
+        error.code_ = -32022;
+        error.data_ = nlohmann::json{{"supportedVersions", {DISCOVERY_VERSION}}};
+        error.message_ = "Unsupported protocol version";
+        SendResponse(requestId, error, ctx);
+        return;
+    }
+    if (request.method_ == "server/discover") {
+        Implementation info{};
+        info.name = serverConfig_.name;
+        info.version = serverConfig_.version;
+        SendResponse(requestId, std::make_shared<InitializeResult>(DISCOVERY_VERSION, capabilities_, info), ctx);
+    } else if (request.method_ == "initialize") {
         const auto* initParams = dynamic_cast<const InitializeRequestParams*>(request.params_.get());
         if (initParams != nullptr) {
             HandleInitializeRequest(requestId, *initParams, ctx);
         }
     } else {
-        if (!stateless_ && !isInitialized_) {
+        if (!request.protocolVersion && !stateless_ && !isInitialized_) {
             MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Received request before initialization: ") + request.method_);
             return;
         }
