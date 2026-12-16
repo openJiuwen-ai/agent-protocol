@@ -182,7 +182,8 @@ TEST_F(InMemoryTaskStoreTest, ListTasksFiltersBeforeCountingAndBindsCursorToScop
     const auto first = store->ListTasks(request, alice);
     ASSERT_EQ(first.tasks.size(), 1u);
     EXPECT_EQ(first.tasks[0].id, "z");
-    EXPECT_EQ(first.totalSize, 3);
+    constexpr int matchingTasks = 3;
+    EXPECT_EQ(first.totalSize, matchingTasks);
     ASSERT_FALSE(first.nextPageToken.empty());
 
     request.pageToken = first.nextPageToken;
@@ -199,7 +200,7 @@ TEST_F(InMemoryTaskStoreTest, ListTasksFiltersBeforeCountingAndBindsCursorToScop
     const auto third = store->ListTasks(request, alice);
     ASSERT_EQ(third.tasks.size(), 1u);
     EXPECT_EQ(third.tasks[0].id, "b");
-    EXPECT_EQ(third.totalSize, 3);
+    EXPECT_EQ(third.totalSize, matchingTasks);
     EXPECT_TRUE(third.nextPageToken.empty());
 }
 
@@ -214,7 +215,8 @@ TEST_F(InMemoryTaskStoreTest, ListTasksProjectsWithoutChangingStoredData)
     request.historyLength = 1;
     const auto first = store->ListTasks(request, scope);
     ASSERT_EQ(first.tasks.size(), 1u);
-    EXPECT_EQ(first.pageSize, 50);
+    constexpr int defaultPageSize = 50;
+    EXPECT_EQ(first.pageSize, defaultPageSize);
     EXPECT_FALSE(first.tasks[0].artifacts.has_value());
     ASSERT_EQ(first.tasks[0].history->size(), 1u);
     EXPECT_EQ(first.tasks[0].history->front().messageId, "new");

@@ -36,6 +36,7 @@ int main()
     if (!server || server->Start() != 0) {
         return 1;
     }
-    std::this_thread::sleep_for(std::chrono::minutes(2));
+    constexpr int lifetimeMinutes = 2;
+    std::this_thread::sleep_for(std::chrono::minutes(lifetimeMinutes));
     server->Stop();
 }

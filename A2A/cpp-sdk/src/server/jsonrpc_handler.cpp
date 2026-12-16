@@ -45,17 +45,26 @@ json JSONRPCHandler::OnGetTask(const json& req, std::shared_ptr<ServerCallContex
     }
 }
 
+namespace {
+ListTasksRequest ParseListTasksRequest(const json& req)
+{
+    try {
+        return req.value(JSON_FIELD_PARAMS, json::object()).get<ListTasksRequest>();
+    } catch (const nlohmann::json::exception&) {
+        throw std::invalid_argument("Invalid ListTasks parameters");
+    }
+}
+} // namespace
+
 json JSONRPCHandler::OnListTasks(const json& req, const std::optional<TaskListScope>& scope)
 {
     const auto id = req.value(JSON_FIELD_ID, json{});
     try {
-        const auto request = req.value(JSON_FIELD_PARAMS, json::object()).get<ListTasksRequest>();
+        const auto request = ParseListTasksRequest(req);
         const auto result = handler_->OnListTasks(request, scope);
         return json{{JSON_FIELD_JSONRPC, JSON_VERSION}, {JSON_FIELD_ID, id}, {JSON_FIELD_RESULT, result}};
     } catch (const A2AServerError& e) {
         return MakeError(id, e.statusCode, e.what());
-    } catch (const nlohmann::json::exception&) {
-        return MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), "Invalid ListTasks parameters");
     } catch (const std::invalid_argument& e) {
         return MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), e.what());
     } catch (const std::exception&) {

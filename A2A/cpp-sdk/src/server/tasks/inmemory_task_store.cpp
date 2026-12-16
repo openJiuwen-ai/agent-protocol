@@ -59,7 +59,8 @@ Timestamp ParseTimestamp(const std::string& timestamp)
     const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     const int monthLengths[] = {31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     if (year < 1 || month < 1 || month > MONTHS_PER_YEAR || day < 1 || day > monthLengths[month - 1] ||
-        hour > MAX_HOUR || minute > MAX_MINUTE_OR_SECOND || second > MAX_MINUTE_OR_SECOND || offsetHour > MAX_HOUR || offsetMinute > MAX_MINUTE_OR_SECOND) {
+        hour > MAX_HOUR || minute > MAX_MINUTE_OR_SECOND || second > MAX_MINUTE_OR_SECOND ||
+        offsetHour > MAX_HOUR || offsetMinute > MAX_MINUTE_OR_SECOND) {
         throw std::invalid_argument("Invalid status timestamp");
     }
     // Use a civil calendar calculation to avoid local time zones.
