@@ -28,9 +28,10 @@ void CheckCancellation(ClientPtr& client, const Task& task, bool stream, TaskQue
     if (stream) {
         auto snapshot = std::make_shared<std::promise<std::string>>();
         auto received = snapshot->get_future();
-        client->Resubscribe(cancel, nullptr, [snapshot, once = std::make_shared<std::once_flag>()](const Client::ClientEvent& event, const AgentCard&) {
+        auto once = std::make_shared<std::once_flag>();
+        client->Resubscribe(cancel, nullptr, [snapshot, once](const Client::ClientEvent& event, const AgentCard&) {
             if (auto update = std::get_if<std::pair<Task, Client::UpdateEvent>>(&event)) {
-                std::call_once(*once, [&] { snapshot->set_value(update->first.id); });
+                std::call_once(*once, [snapshot, update] { snapshot->set_value(update->first.id); });
             }
         });
         Require(received.wait_for(std::chrono::seconds(snapshotTimeoutSeconds)) == std::future_status::ready,
@@ -62,6 +63,24 @@ void CheckCancellation(ClientPtr& client, const Task& task, bool stream, TaskQue
     }
 }
 
+template<typename ClientPtr>
+Task SendGreeting(ClientPtr& client, bool stream)
+{
+    Message message{};
+    message.role = Role::USER;
+    message.messageId = stream ? "stream" : "single";
+    Part part{};
+    part.text = "hello";
+    message.parts.push_back(part);
+    Task task{};
+    client->SendMessage(message, nullptr, [&task](const Client::ClientEvent& event, const AgentCard&) {
+        if (auto update = std::get_if<std::pair<Task, Client::UpdateEvent>>(&event)) {
+            task = update->first;
+        }
+    }).get();
+    return task;
+}
+
 int main()
 {
     Client::HttpCardResolverBuilder builder;
@@ -74,18 +93,7 @@ int main()
     for (bool stream : {false, true}) {
         config.streaming = stream;
         auto client = Client::ClientFactory::Create(card, config);
-        Message message{};
-        message.role = Role::USER;
-        message.messageId = stream ? "stream" : "single";
-        Part part{};
-        part.text = "hello";
-        message.parts.push_back(part);
-        Task task{};
-        client->SendMessage(message, nullptr, [&](const Client::ClientEvent& event, const AgentCard&) {
-            if (auto update = std::get_if<std::pair<Task, Client::UpdateEvent>>(&event)) {
-                task = update->first;
-            }
-        }).get();
+        const auto task = SendGreeting(client, stream);
         Require(!task.id.empty(),
             "Missing task ID");
         TaskQueryParams query{};
@@ -107,7 +115,8 @@ int main()
         if (stream) {
             list.contextId.reset();
             auto first = client->ListTasks(list).get();
-            Require(first.totalSize == 2 && !first.nextPageToken.empty(),
+            constexpr int expectedTasks = 2;
+            Require(first.totalSize == expectedTasks && !first.nextPageToken.empty(),
                 "Missing cursor");
             list.pageToken = first.nextPageToken;
             auto last = client->ListTasks(list).get();

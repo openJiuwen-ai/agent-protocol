@@ -880,7 +880,8 @@ namespace nlohmann {
 
         static void ValidateLimits(const A2A::ListTasksRequest& request)
         {
-            if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > A2A::ListTasksRequest::MAX_PAGE_SIZE)) {
+            if (request.pageSize &&
+                (*request.pageSize < 1 || *request.pageSize > A2A::ListTasksRequest::MAX_PAGE_SIZE)) {
                 throw std::invalid_argument("pageSize must be between 1 and 100");
             }
             if (request.historyLength && *request.historyLength < 0) {

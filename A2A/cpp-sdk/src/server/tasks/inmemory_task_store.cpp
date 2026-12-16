@@ -99,11 +99,9 @@ ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, 
     if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
         throw std::invalid_argument("Invalid ListTasks scope");
     }
-    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
+    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > ListTasksRequest::MAX_PAGE_SIZE)) {
         throw std::invalid_argument("pageSize must be between 1 and 100");
     }
-    constexpr int DEFAULT_PAGE_SIZE = 50;
-    constexpr size_t MAX_CURSORS = 1024;
     auto queryWithoutToken = request;
     queryWithoutToken.pageToken.reset();
     const std::string query = nlohmann::json(queryWithoutToken).dump();

@@ -89,6 +89,6 @@ gtest_discover_tests(a2a_ut_test
 )
 
 if(A2A_ENABLE_SQLITE AND A2A_BUILD_SERVER)
-    target_sources(a2a_ut_test PRIVATE sqlite/test_sqlite_task_store.cpp)
+    target_sources(a2a_ut_test PRIVATE sqlite/sqlite_store_test.cpp)
     target_link_libraries(a2a_ut_test PRIVATE SQLite::SQLite3)
 endif()

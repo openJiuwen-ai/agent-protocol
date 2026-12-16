@@ -11,6 +11,8 @@ namespace A2A::Server {
 namespace {
 class SqliteStoreTest : public testing::Test {
 protected:
+    ~SqliteStoreTest() override = default;
+
     std::string path = (std::filesystem::temp_directory_path() / GenerateUuid()).string();
     TaskListScope owner{"tenant", "alice"};
     std::shared_ptr<ServerCallContext> context = MakeTaskCallContext(owner);
@@ -74,7 +76,8 @@ TEST_F(SqliteStoreTest, PagesMatchMemoryAndTokensExpire)
     auto& query = dynamic_cast<TaskQueryStore&>(*store);
     auto page = query.ListTasks(request, owner);
     auto expected = memory.ListTasks(request, owner);
-    ASSERT_EQ(page.totalSize, 2);
+    constexpr int expectedMatches = 2;
+    ASSERT_EQ(page.totalSize, expectedMatches);
     ASSERT_EQ(page.tasks.size(), 1u);
     EXPECT_EQ(page.tasks.front().id, expected.tasks.at(0).id);
     request.pageToken = page.nextPageToken;
@@ -88,7 +91,7 @@ TEST_F(SqliteStoreTest, ConcurrentCancellationReturnsSameCommittedState)
 {
     store->Save(MakeTask("one"), context);
     auto second = CreateSqliteTaskStore(path);
-    auto cancel = [&](TaskStore& backend) {
+    auto cancel = [this](TaskStore& backend) {
         return dynamic_cast<TaskCancellationStore&>(backend).CancelIfActive("one", context);
     };
     auto pending = std::async(std::launch::async, cancel, std::ref(*second));

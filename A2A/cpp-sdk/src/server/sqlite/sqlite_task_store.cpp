@@ -21,6 +21,8 @@ void Check(int code)
 
 class Statement {
 public:
+    ~Statement() = default;
+
     Statement(sqlite3* db, const std::string& sql)
     {
         sqlite3_stmt* raw = nullptr;
@@ -101,7 +103,8 @@ Database Open(const std::string& path)
     const int code = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
     Database handle(db, sqlite3_close_v2);
     Check(code);
-    Check(sqlite3_busy_timeout(db, 1000));
+    constexpr int busyTimeoutMs = 1000;
+    Check(sqlite3_busy_timeout(db, busyTimeoutMs));
     Transaction transaction(db);
     Statement version(db, "PRAGMA user_version");
     version.Next();
@@ -155,6 +158,8 @@ struct Cursor {
 
 class SqliteTaskStore final : public TaskStore, public TaskQueryStore, public TaskCancellationStore {
 public:
+    ~SqliteTaskStore() override = default;
+
     explicit SqliteTaskStore(const std::string& path) : db_(Open(path)) {}
 
     void Save(const Task& input, Context context) override
@@ -201,10 +206,13 @@ public:
 private:
     static void BindIdentity(Statement& statement, const std::string& id, const Context& context)
     {
-        statement.Bind(1, id);
+        constexpr int idIndex = 1;
+        constexpr int tenantIndex = 2;
+        constexpr int principalIndex = 3;
+        statement.Bind(idIndex, id);
         if (auto scope = GetTaskScope(context.get())) {
-            statement.Bind(2, scope->tenant);
-            statement.Bind(3, scope->principal);
+            statement.Bind(tenantIndex, scope->tenant);
+            statement.Bind(principalIndex, scope->principal);
         }
     }
 
@@ -218,22 +226,50 @@ private:
 
     void Write(const Task& task, bool update, const std::optional<TaskListScope>& scope)
     {
+        constexpr int idIndex = 1;
+        constexpr int contextIndex = 2;
+        constexpr int stateIndex = 3;
+        constexpr int secondsIndex = 4;
+        constexpr int nanosIndex = 5;
+        constexpr int snapshotIndex = 6;
+        constexpr int tenantIndex = 7;
+        constexpr int principalIndex = 8;
         // A conflicting ID outside the caller's scope fails insertion instead of changing ownership.
         Statement save(db_.get(), update ?
             "UPDATE tasks SET context=?2,state=?3,seconds=?4,nanos=?5,snapshot=?6 WHERE id=?1" :
             "INSERT INTO tasks(id,context,state,seconds,nanos,snapshot,tenant,principal) VALUES(?,?,?,?,?,?,?,?)");
         const auto time = StatusTime(task);
-        save.Bind(1, task.id);
-        save.Bind(2, task.contextId);
-        save.Bind(3, static_cast<int>(task.status.state));
-        save.Bind(4, time.first);
-        save.Bind(5, time.second);
-        save.Bind(6, nlohmann::json(task).dump());
+        save.Bind(idIndex, task.id);
+        save.Bind(contextIndex, task.contextId);
+        save.Bind(stateIndex, static_cast<int>(task.status.state));
+        save.Bind(secondsIndex, time.first);
+        save.Bind(nanosIndex, time.second);
+        save.Bind(snapshotIndex, nlohmann::json(task).dump());
         if (!update && scope) {
-            save.Bind(7, scope->tenant);
-            save.Bind(8, scope->principal);
+            save.Bind(tenantIndex, scope->tenant);
+            save.Bind(principalIndex, scope->principal);
         }
         save.Next();
+    }
+
+    void BindCursor(Statement& rows, const ListTasksRequest& request, const TaskListScope& scope,
+        const std::string& query, int pageSize) const
+    {
+        constexpr int cursorSeconds = 7;
+        constexpr int cursorNanos = 8;
+        constexpr int cursorId = 9;
+        constexpr int rowLimit = 10;
+        if (request.pageToken && !request.pageToken->empty()) {
+            auto cursor = cursors_.find(*request.pageToken);
+            if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
+                throw std::invalid_argument("Invalid ListTasks page token");
+            }
+            const auto& last = cursor->second.last;
+            rows.Bind(cursorSeconds, last.first.first);
+            rows.Bind(cursorNanos, last.first.second);
+            rows.Bind(cursorId, last.second);
+        }
+        rows.Bind(rowLimit, pageSize + 1);
     }
 
     Database db_;
@@ -241,12 +277,34 @@ private:
     std::unordered_map<std::string, Cursor> cursors_;
 };
 
+void BindFilters(Statement& statement, const ListTasksRequest& request, const TaskListScope& scope,
+    const Timestamp& threshold)
+{
+    constexpr int tenantIndex = 1;
+    constexpr int principalIndex = 2;
+    constexpr int contextIndex = 3;
+    constexpr int stateIndex = 4;
+    constexpr int secondsIndex = 5;
+    constexpr int nanosIndex = 6;
+    statement.Bind(tenantIndex, scope.tenant);
+    statement.Bind(principalIndex, scope.principal);
+    if (request.contextId) {
+        statement.Bind(contextIndex, *request.contextId);
+    }
+    if (request.status) {
+        statement.Bind(stateIndex, static_cast<int>(*request.status));
+    }
+    statement.Bind(secondsIndex, threshold.first);
+    statement.Bind(nanosIndex, threshold.second);
+}
+
 ListTasksResponse SqliteTaskStore::ListTasks(const ListTasksRequest& request, const TaskListScope& scope)
 {
     ListTasksResponse page;
-    page.pageSize = request.pageSize.value_or(50);
+    page.pageSize = request.pageSize.value_or(DEFAULT_PAGE_SIZE);
     if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant) ||
-        page.pageSize < 1 || page.pageSize > 100 || request.historyLength.value_or(0) < 0) {
+        page.pageSize < 1 || page.pageSize > ListTasksRequest::MAX_PAGE_SIZE ||
+        request.historyLength.value_or(0) < 0) {
         throw std::invalid_argument("Invalid task query");
     }
     auto filters = request;
@@ -256,44 +314,24 @@ ListTasksResponse SqliteTaskStore::ListTasks(const ListTasksRequest& request, co
         Timestamp{NO_TIMESTAMP, 0};
     const std::string where = " FROM tasks WHERE tenant=?1 AND principal=?2 AND "
         "(?3 IS NULL OR context=?3) AND (?4 IS NULL OR state=?4) AND (seconds,nanos)>=(?5,?6)";
-    auto bindFilters = [&](Statement& statement) {
-        statement.Bind(1, scope.tenant);
-        statement.Bind(2, scope.principal);
-        if (request.contextId) {
-            statement.Bind(3, *request.contextId);
-        }
-        if (request.status) {
-            statement.Bind(4, static_cast<int>(*request.status));
-        }
-        statement.Bind(5, threshold.first);
-        statement.Bind(6, threshold.second);
-    };
 
     std::lock_guard<std::mutex> lock(mutex_);
     Transaction transaction(db_.get(), false);
     Statement count(db_.get(), "SELECT COUNT(*)" + where);
-    bindFilters(count);
+    BindFilters(count, request, scope, threshold);
     count.Next();
     page.totalSize = static_cast<int>(count.Number(0));
     Statement rows(db_.get(), "SELECT snapshot,id,seconds,nanos" + where +
         " AND (?7 IS NULL OR (seconds,nanos)<(?7,?8) OR (seconds=?7 AND nanos=?8 AND id>?9))"
         " ORDER BY seconds DESC,nanos DESC,id LIMIT ?10");
-    bindFilters(rows);
-    if (request.pageToken && !request.pageToken->empty()) {
-        auto cursor = cursors_.find(*request.pageToken);
-        if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
-            throw std::invalid_argument("Invalid ListTasks page token");
-        }
-        const auto& last = cursor->second.last;
-        rows.Bind(7, last.first.first);
-        rows.Bind(8, last.first.second);
-        rows.Bind(9, last.second);
-    }
-    rows.Bind(10, page.pageSize + 1);
+    BindFilters(rows, request, scope, threshold);
+    BindCursor(rows, request, scope, query, page.pageSize);
+    constexpr int secondsColumn = 2;
+    constexpr int nanosColumn = 3;
     SortKey last;
     while (rows.Next()) {
         if (static_cast<int>(page.tasks.size()) == page.pageSize) {
-            if (cursors_.size() >= 1024) {
+            if (cursors_.size() >= MAX_CURSORS) {
                 cursors_.erase(cursors_.begin());
             }
             page.nextPageToken = GenerateUuid();
@@ -301,7 +339,7 @@ ListTasksResponse SqliteTaskStore::ListTasks(const ListTasksRequest& request, co
             break;
         }
         page.tasks.push_back(Decode(rows));
-        last = {{rows.Number(2), static_cast<int>(rows.Number(3))}, rows.Text(1)};
+        last = {{rows.Number(secondsColumn), static_cast<int>(rows.Number(nanosColumn))}, rows.Text(1)};
         ProjectTask(page.tasks.back(), request);
     }
     transaction.Commit();
