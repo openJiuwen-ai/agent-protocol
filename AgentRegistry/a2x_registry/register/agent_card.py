@@ -5,9 +5,11 @@ import json
 import logging
 import os
 import socket
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Optional
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .models import AgentCard
 
@@ -16,15 +18,22 @@ logger = logging.getLogger(__name__)
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _MAX_AGENT_CARD_BYTES = 2 * 1024 * 1024  # 2 MiB
 _MAX_REDIRECTS = 5
+_READ_CHUNK_BYTES = 64 * 1024
 _ALLOW_PRIVATE_ENV = "A2X_ALLOW_PRIVATE_AGENT_CARD_URL"
 
 
 def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Return True if the IP address is non-global / unsafe for outbound SSRF."""
+    """Return True if the IP address is non-global / unsafe for outbound SSRF.
+
+    Uses ``not ip_obj.is_global`` as the catch-all baseline so shared CGNAT /
+    cloud metadata ranges such as 100.64.0.0/10 (e.g. 100.100.100.200) are
+    also blocked alongside private/loopback/link-local addresses.
+    """
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
         ip_obj = ip_obj.ipv4_mapped
     return (
-        ip_obj.is_private
+        not ip_obj.is_global
+        or ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
@@ -37,10 +46,23 @@ def _allow_private_by_env() -> bool:
     return os.environ.get(_ALLOW_PRIVATE_ENV, "").strip().lower() in {"1", "true", "yes"}
 
 
+def _resolve_host_with_timeout(hostname: str, port: int, timeout: float):
+    """Resolve hostname with a bounded wait so stalled DNS cannot block indefinitely."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(socket.getaddrinfo, hostname, port, 0, socket.SOCK_STREAM)
+        try:
+            return future.result(timeout=timeout)
+        except FuturesTimeoutError as exc:
+            raise ValueError(
+                f"DNS resolution timed out for Agent Card URL host {hostname!r}"
+            ) from exc
+
+
 def _validate_agent_card_url(
     url: str,
     *,
     allow_private_networks: bool = False,
+    timeout: float = 10.0,
 ) -> str:
     """Validate an Agent Card URL against scheme and SSRF restrictions."""
     if not isinstance(url, str) or not url.strip():
@@ -75,7 +97,7 @@ def _validate_agent_card_url(
 
     port = parsed.port or (443 if scheme == "https" else 80)
     try:
-        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+        addr_infos = _resolve_host_with_timeout(hostname, port, timeout=timeout)
     except socket.gaierror as exc:
         raise ValueError(f"Failed to resolve Agent Card URL host {hostname!r}: {exc}") from exc
 
@@ -97,16 +119,38 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
 
     max_redirections = _MAX_REDIRECTS
 
-    def __init__(self, *, allow_private_networks: bool = False):
+    def __init__(self, *, allow_private_networks: bool = False, timeout: float = 10.0):
         super().__init__()
         self._allow_private_networks = allow_private_networks
+        self._timeout = timeout
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _validate_agent_card_url(
             newurl,
             allow_private_networks=self._allow_private_networks,
+            timeout=self._timeout,
         )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_bounded(resp, *, max_bytes: int, deadline: float) -> bytes:
+    """Read response body in chunks enforcing both byte cap and total deadline."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Timed out reading Agent Card response body")
+        remaining = max_bytes - total + 1
+        chunk = resp.read(min(_READ_CHUNK_BYTES, remaining))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(
+                f"Agent Card response exceeds maximum allowed size of {max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def fetch_agent_card(
@@ -118,38 +162,32 @@ def fetch_agent_card(
 ) -> AgentCard:
     """Fetch an A2A Agent Card from a URL and parse it into an AgentCard model.
 
-    Args:
-        url: The HTTP(S) URL to fetch the Agent Card from.
-        timeout: HTTP request timeout in seconds.
-        allow_private_networks: Allow loopback/private/link-local targets when
-            explicitly set to True (or when ``A2X_ALLOW_PRIVATE_AGENT_CARD_URL``
-            is enabled). Defaults to False.
-        max_bytes: Maximum response body size in bytes.
-
-    Returns:
-        Parsed AgentCard.
-
-    Raises:
-        ValueError: If the URL fails scheme/host validation or exceeds ``max_bytes``.
-        Exception: If the fetch or parse fails.
+    Disables environment HTTP/HTTPS proxies via ``ProxyHandler({})`` so proxy
+    settings cannot bypass the non-global IP validation. Note that ``urllib``
+    performs its own socket connect after DNS validation; strict DNS-rebinding
+    isolation requires network-layer egress controls in addition to this check.
     """
     allow_private = (
         _allow_private_by_env()
         if allow_private_networks is None
         else allow_private_networks
     )
-    validated_url = _validate_agent_card_url(url, allow_private_networks=allow_private)
+    deadline = time.monotonic() + max(float(timeout), 0.1)
+    validated_url = _validate_agent_card_url(
+        url,
+        allow_private_networks=allow_private,
+        timeout=timeout,
+    )
     req = Request(
         validated_url,
         headers={"Accept": "application/json", "User-Agent": "A2XRegistry/1.0"},
     )
-    opener = build_opener(_SafeRedirectHandler(allow_private_networks=allow_private))
+    opener = build_opener(
+        ProxyHandler({}),
+        _SafeRedirectHandler(allow_private_networks=allow_private, timeout=timeout),
+    )
     with opener.open(req, timeout=timeout) as resp:
-        raw = resp.read(max_bytes + 1)
-        if len(raw) > max_bytes:
-            raise ValueError(
-                f"Agent Card response exceeds maximum allowed size of {max_bytes} bytes"
-            )
+        raw = _read_bounded(resp, max_bytes=max_bytes, deadline=deadline)
         # Try UTF-8 first, fall back to declared encoding or latin-1
         charset = resp.headers.get_content_charset() or "utf-8"
         try:

@@ -56,6 +56,8 @@ class TestValidateAgentCardUrl:
             "http://192.168.1.10/card.json",
             "http://0.0.0.0/card.json",
             "http://[::ffff:127.0.0.1]/card.json",
+            "http://100.100.100.200/latest/meta-data/",
+            "http://100.64.0.1/card.json",
         ],
     )
     def test_rejects_private_loopback_and_metadata_ips(self, restricted_url):
@@ -138,3 +140,21 @@ class TestFetchAgentCardHardening:
             card = fetch_agent_card("https://agent.example.com/.well-known/agent.json")
         assert card.name == "WeatherAgent"
         assert card.description == "Provides weather forecasts"
+
+    def test_fetch_disables_env_proxy_handler(self):
+        from urllib.request import ProxyHandler
+
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        payload = json.dumps({"name": "ProxyCheck", "description": "ok"}).encode("utf-8")
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = _mock_response(payload)
+        with (
+            patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr),
+            patch(
+                "a2x_registry.register.agent_card.build_opener",
+                return_value=mock_opener,
+            ) as mock_build,
+        ):
+            fetch_agent_card("https://agent.example.com/.well-known/agent.json")
+        handlers = mock_build.call_args.args
+        assert any(isinstance(h, ProxyHandler) and h.proxies == {} for h in handlers)
