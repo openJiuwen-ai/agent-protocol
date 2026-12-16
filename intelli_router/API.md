@@ -986,8 +986,7 @@ LocalCache(
 )
 ```
 
-`max_size` 必须是非负整数；`max_size=0` 表示禁用缓存，写入会被忽略。
-负数及非整数值会在构造时抛出参数错误。
+`max_size` 必须是正整数。零和负数会触发 `ValueError`，非整数会触发 `TypeError`。
 
 **同步方法**:
 

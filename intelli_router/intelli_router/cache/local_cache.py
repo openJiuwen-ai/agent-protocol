@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 import time
 from threading import Lock
 from collections import OrderedDict
-from numbers import Integral
 from ..utils.exceptions import CacheError
 
 # 最大缓存条目数
@@ -41,10 +40,10 @@ class LocalCache:
         max_size: int = DEFAULT_MAX_CACHE_SIZE,
         default_ttl: float = DEFAULT_TTL
     ):
-        if isinstance(max_size, bool) or not isinstance(max_size, Integral):
-            raise TypeError("max_size must be a non-negative integer")
-        if max_size < 0:
-            raise ValueError("max_size must be non-negative")
+        if not isinstance(max_size, int):
+            raise TypeError("max_size must be a positive integer")
+        if max_size <= 0:
+            raise ValueError("max_size must be positive")
         self._cache: OrderedDict[str, CacheEntry] = OrderedDict()
         self._lock = Lock()
         self.max_size = max_size
@@ -58,8 +57,6 @@ class LocalCache:
         **kwargs
     ) -> None:
         """设置缓存"""
-        if self.max_size == 0:
-            return
         with self._lock:
             # 如果超过最大大小，移除最旧的
             if len(self._cache) >= self.max_size and key not in self._cache:

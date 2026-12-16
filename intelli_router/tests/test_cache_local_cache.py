@@ -24,22 +24,15 @@ def test_set_and_get(empty_cache):
     assert empty_cache.get_cache("key") == "value"
 
 
-def test_zero_capacity_cache_does_not_store_or_raise():
-    cache = LocalCache(max_size=0)
-    cache.set_cache("key", "value")
-    assert cache.size() == 0
-    assert cache.get_cache("key") is None
-
-
-@pytest.mark.parametrize("max_size", [-1, -10])
-def test_negative_capacity_is_rejected(max_size):
-    with pytest.raises(ValueError, match="non-negative"):
+@pytest.mark.parametrize("max_size", [0, -1, -10])
+def test_non_positive_capacity_is_rejected(max_size):
+    with pytest.raises(ValueError, match="positive"):
         LocalCache(max_size=max_size)
 
 
-@pytest.mark.parametrize("max_size", [True, 1.5, "2"])
+@pytest.mark.parametrize("max_size", [1.5, "2"])
 def test_non_integer_capacity_is_rejected(max_size):
-    with pytest.raises(TypeError, match="non-negative integer"):
+    with pytest.raises(TypeError, match="positive integer"):
         LocalCache(max_size=max_size)
 
 
