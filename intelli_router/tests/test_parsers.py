@@ -212,3 +212,62 @@ class TestMarkdownOutputParser:
         assert len(md.inline_codes) == 1
         assert md.inline_codes[0]["code"] == "cmd"
         assert all(cb["language"] != "inline" for cb in md.code_blocks)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("marker,info", [("```", "c++"), ("~~~", "objective-c sample")])
+    async def test_fences_preserve_visible_prefix_and_hide_examples(self, marker, info):
+        text = f"- item {marker}{info}\n# hidden\n[link](url) ![a](img)\n- hidden\n| x |\n{marker}\n- next"
+        md = await MarkdownOutputParser().parse(text)
+        assert md.lists == ["- item", "- next"]
+        assert not (md.headers or md.links or md.images or md.tables)
+        assert len(md.code_blocks) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
+    async def test_partial_stream_fence_hides_example_structures(self, newline):
+        async def stream():
+            for line in ["```text"] + ["- item | example |"] * 9 + ["```", "- visible"]:
+                yield AssistantMessageChunk(content=line + newline)
+
+        frames = [frame async for frame in MarkdownOutputParser().stream_parse(stream())]
+        assert len(frames) == 2
+        assert not frames[0].lists
+        assert all(not frame.tables for frame in frames)
+        assert frames[-1].lists == ["- visible"]
+
+    @pytest.mark.asyncio
+    async def test_fenced_lists_and_tables_are_not_document_structures(self):
+        parser = MarkdownOutputParser()
+        text = (
+            "```markdown\n"
+            "- example item\n"
+            "| a | b |\n"
+            "|---|---|\n"
+            "| 1 | 2 |\n"
+            "```\n"
+            "\n- actual item\n"
+            "\n| left | right |\n"
+            "|---|---|\n"
+            "| x | y |"
+        )
+
+        md = await parser.parse(text)
+
+        assert md is not None
+        assert md.lists == ["- actual item"]
+        assert len(md.tables) == 1
+        assert "left | right" in md.tables[0]
+        assert "a | b" not in md.tables[0]
+        assert len(md.code_blocks) == 1
+
+    @pytest.mark.asyncio
+    async def test_fenced_block_breaks_multiline_list_and_table_runs(self):
+        parser = MarkdownOutputParser()
+        text = "| before | fence |\n|---|---|\n```text\n- code\n```\n- after"
+
+        md = await parser.parse(text)
+
+        assert md is not None
+        assert len(md.tables) == 1
+        assert md.tables[0] == "| before | fence |\n|---|---|"
+        assert md.lists == ["- after"]
