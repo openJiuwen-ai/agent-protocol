@@ -146,7 +146,7 @@ void ClientSession::CompleteInitialization(const std::shared_ptr<InitPromise>& p
             clientConfig_.protocolMode != ProtocolMode::Legacy) {
             discoveryEnabled_ = true;
         } else if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
-                initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
+            initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
             throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
         }
         // Persist server capabilities for users to query later.
