@@ -36,6 +36,8 @@ protected:
 TEST_F(SqliteStoreTest, ScopeAndDeletionSurviveReopen)
 {
     auto task = MakeTask("one");
+    InMemoryTaskStore memory;
+    memory.Save(task, context);
     store->Save(task, context);
     store = CreateSqliteTaskStore(path);
     for (auto scope : {TaskListScope{"tenant", "bob"}, TaskListScope{"other", "alice"}}) {
@@ -43,6 +45,9 @@ TEST_F(SqliteStoreTest, ScopeAndDeletionSurviveReopen)
         EXPECT_FALSE(store->Get(task.id, other));
         EXPECT_THROW(store->Save(task, other), std::runtime_error);
         store->Delete(task.id, other);
+        EXPECT_THROW(memory.Save(task, other), std::runtime_error);
+        memory.Delete(task.id, other);
+        ASSERT_TRUE(memory.Get(task.id, context));
         EXPECT_FALSE(dynamic_cast<TaskCancellationStore&>(*store).CancelIfActive(task.id, other));
     }
     ASSERT_TRUE(store->Get(task.id, context));

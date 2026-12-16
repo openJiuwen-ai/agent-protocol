@@ -14,7 +14,12 @@ void InMemoryTaskStore::Save(const Task& task, const std::shared_ptr<ServerCallC
     std::lock_guard<std::mutex> lock(mutex_);
     const auto previous = tasks_.find(task.id);
     Entry entry{task, std::nullopt};
-    entry.scope = previous == tasks_.end() ? GetTaskScope(context.get()) : previous->second.scope;
+    const auto scope = GetTaskScope(context.get());
+    if (previous != tasks_.end() && scope &&
+        (!previous->second.scope || !SameScope(*scope, *previous->second.scope))) {
+        throw std::runtime_error("Task scope mismatch");
+    }
+    entry.scope = previous == tasks_.end() ? scope : previous->second.scope;
     PrepareTimestamp(entry.task, previous == tasks_.end() ? nullptr : &previous->second.task);
     tasks_.insert_or_assign(task.id, std::move(entry));
 }
@@ -52,40 +57,21 @@ std::shared_ptr<Task> InMemoryTaskStore::CancelIfActive(const std::string& id,
 }
 
 void InMemoryTaskStore::Delete(const std::string& taskId,
-    [[maybe_unused]] const std::shared_ptr<ServerCallContext> context)
+    const std::shared_ptr<ServerCallContext> context)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    tasks_.erase(taskId);
+    const auto it = tasks_.find(taskId);
+    const auto scope = GetTaskScope(context.get());
+    if (it != tasks_.end() && (!scope || (it->second.scope && SameScope(*scope, *it->second.scope)))) {
+        tasks_.erase(it);
+    }
 }
 
-ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, const TaskListScope& scope)
+InMemoryTaskStore::Matches InMemoryTaskStore::CollectMatches(const ListTasksRequest& request,
+    const TaskListScope& scope) const
 {
-    if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
-        throw std::invalid_argument("Invalid ListTasks scope");
-    }
-    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
-        throw std::invalid_argument("pageSize must be between 1 and 100");
-    }
-    constexpr int DEFAULT_PAGE_SIZE = 50;
-    constexpr size_t MAX_CURSORS = 1024;
-    auto queryWithoutToken = request;
-    queryWithoutToken.pageToken.reset();
-    const std::string query = nlohmann::json(queryWithoutToken).dump();
     const Timestamp missing{NO_TIMESTAMP, 0};
     const auto threshold = request.statusTimestampAfter ? ParseTimestamp(*request.statusTimestampAfter) : missing;
-    ListTasksResponse result;
-    result.pageSize = request.pageSize.value_or(DEFAULT_PAGE_SIZE);
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::optional<SortKey> last;
-    if (request.pageToken && !request.pageToken->empty()) {
-        const auto cursor = cursors_.find(*request.pageToken);
-        if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
-            throw std::invalid_argument("Invalid ListTasks page token");
-        }
-        last = cursor->second.last;
-    }
-
     std::vector<std::pair<SortKey, const Task*>> matches;
     for (const auto& [id, entry] : tasks_) {
         if (!entry.scope || !SameScope(*entry.scope, scope) ||
@@ -105,6 +91,36 @@ ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, 
             matches.emplace_back(SortKey{timestamp, id}, &entry.task);
         }
     }
+    return matches;
+}
+
+ListTasksResponse InMemoryTaskStore::ListTasks(const ListTasksRequest& request, const TaskListScope& scope)
+{
+    if (scope.principal.empty() || (request.tenant && *request.tenant != scope.tenant)) {
+        throw std::invalid_argument("Invalid ListTasks scope");
+    }
+    if (request.pageSize && (*request.pageSize < 1 || *request.pageSize > 100)) {
+        throw std::invalid_argument("pageSize must be between 1 and 100");
+    }
+    constexpr int DEFAULT_PAGE_SIZE = 50;
+    constexpr size_t MAX_CURSORS = 1024;
+    auto queryWithoutToken = request;
+    queryWithoutToken.pageToken.reset();
+    const std::string query = nlohmann::json(queryWithoutToken).dump();
+    ListTasksResponse result;
+    result.pageSize = request.pageSize.value_or(DEFAULT_PAGE_SIZE);
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::optional<SortKey> last;
+    if (request.pageToken && !request.pageToken->empty()) {
+        const auto cursor = cursors_.find(*request.pageToken);
+        if (cursor == cursors_.end() || !SameScope(cursor->second.scope, scope) || cursor->second.query != query) {
+            throw std::invalid_argument("Invalid ListTasks page token");
+        }
+        last = cursor->second.last;
+    }
+
+    auto matches = CollectMatches(request, scope);
     result.totalSize = static_cast<int>(matches.size());
     const auto comesBefore = [](const SortKey& left, const SortKey& right) {
         return left.first == right.first ? left.second < right.second : left.first > right.first;

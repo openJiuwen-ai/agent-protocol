@@ -24,15 +24,23 @@ class WaitingExecutor(AgentExecutor):
         await TaskUpdater(event_queue, context.task_id, context.context_id).cancel()
 
 
-card = AgentCard(
-    name="Interop", description="Wait for input", version="1.0.0",
-    capabilities=AgentCapabilities(streaming=True),
-    skills=[AgentSkill(id="wait", name="Wait", description="Wait for input", tags=["test"])],
-    default_input_modes=["text/plain"], default_output_modes=["text/plain"],
-    supported_interfaces=[AgentInterface(
-        protocol_binding="JSONRPC", protocol_version="1.0", url="http://127.0.0.1:18765/jsonrpc"
-    )],
-)
-handler = DefaultRequestHandler(WaitingExecutor(), InMemoryTaskStore(), card)
-app = Starlette(routes=create_agent_card_routes(card) + create_jsonrpc_routes(handler, "/jsonrpc"))
-uvicorn.run(app, host="127.0.0.1", port=18765)
+def build_app(host, port):
+    route = "/jsonrpc"
+    interface = AgentInterface(
+        url=f"http://{host}:{port}{route}", protocol_version="1.0", protocol_binding="JSONRPC"
+    )
+    waiting = AgentSkill(id="wait", name="Wait", description="Wait for input", tags=["test"])
+    card = AgentCard(
+        name="Interop", version="1.0.0", description=waiting.description,
+        skills=[waiting], supported_interfaces=[interface],
+        default_input_modes=["text/plain"], default_output_modes=["text/plain"],
+        capabilities=AgentCapabilities(streaming=True),
+    )
+    handler = DefaultRequestHandler(WaitingExecutor(), InMemoryTaskStore(), card)
+    routes = create_agent_card_routes(card) + create_jsonrpc_routes(handler, route)
+    return Starlette(routes=routes)
+
+
+if __name__ == "__main__":
+    host, port = "127.0.0.1", 18765
+    uvicorn.run(build_app(host, port), host=host, port=port)

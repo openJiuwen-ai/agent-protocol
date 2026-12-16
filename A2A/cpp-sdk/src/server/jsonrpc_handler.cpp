@@ -52,12 +52,12 @@ json JSONRPCHandler::OnListTasks(const json& req, const std::optional<TaskListSc
         const auto request = req.value(JSON_FIELD_PARAMS, json::object()).get<ListTasksRequest>();
         const auto result = handler_->OnListTasks(request, scope);
         return json{{JSON_FIELD_JSONRPC, JSON_VERSION}, {JSON_FIELD_ID, id}, {JSON_FIELD_RESULT, result}};
+    } catch (const A2AServerError& e) {
+        return MakeError(id, e.statusCode, e.what());
     } catch (const nlohmann::json::exception&) {
         return MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), "Invalid ListTasks parameters");
     } catch (const std::invalid_argument& e) {
         return MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), e.what());
-    } catch (const A2AServerError& e) {
-        return MakeError(id, e.statusCode, e.what());
     } catch (const std::exception&) {
         return MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INTERNAL_ERROR), "ListTasks failed");
     }

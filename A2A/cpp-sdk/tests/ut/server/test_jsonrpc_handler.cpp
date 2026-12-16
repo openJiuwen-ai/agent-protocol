@@ -245,7 +245,7 @@ TEST_F(JSONRPCHandlerTest, OnListTasksAcceptsOmittedParamsAndKeepsNumericId)
             return ListTasksResponse{{}, "", 50, 0};
         });
     const auto response = handler->OnListTasks(request, scope);
-    EXPECT_EQ(response.at("id"), 42);
+    EXPECT_EQ(response.at("id"), request.at("id"));
     EXPECT_EQ(response.at("result").at("tasks"), json::array());
     EXPECT_EQ(response.at("result").at("nextPageToken"), "");
 }
@@ -257,17 +257,17 @@ TEST_F(JSONRPCHandlerTest, OnGetTaskErrorKeepsNumericId)
     EXPECT_CALL(*mockHandler, OnGetTask(_, _)).WillOnce(
         Throw(A2AServerError("Task id not found", static_cast<int>(A2AErrorCode::TASK_NOT_FOUND))));
     const auto response = handler->OnGetTask(request);
-    EXPECT_EQ(response.at("id"), 42);
+    EXPECT_EQ(response.at("id"), request.at("id"));
     EXPECT_EQ(response.at("error").at("code"), static_cast<int>(A2AErrorCode::TASK_NOT_FOUND));
 }
 
 TEST_F(JSONRPCHandlerTest, OnListTasksInvalidParamsDoesNotQueryStore)
 {
     const json request = {{"jsonrpc", "2.0"}, {"method", "ListTasks"}, {"id", 42},
-        {"params", {{"pageSize", 101}}}};
+        {"params", {{"pageSize", ListTasksRequest::MAX_PAGE_SIZE + 1}}}};
     EXPECT_CALL(*mockHandler, OnListTasks(_, _)).Times(0);
     const auto response = handler->OnListTasks(request, std::nullopt);
-    EXPECT_EQ(response.at("id"), 42);
+    EXPECT_EQ(response.at("id"), request.at("id"));
     EXPECT_EQ(response.at("error").at("code"), static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
 }
 

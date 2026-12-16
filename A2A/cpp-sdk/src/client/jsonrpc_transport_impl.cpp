@@ -75,9 +75,11 @@ std::future<ListTasksResponse> JsonRpcTransportImpl::ListTasks(const ListTasksRe
     try {
         Send(GenerateUuid(), METHOD_TASK_LIST, nlohmann::json(params), context, timeout, promise);
     } catch (const std::invalid_argument& e) {
-        promise->set_exception(A2AClientException::Make(static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), e.what()));
+        promise->set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), e.what()));
     } catch (const std::exception& e) {
-        promise->set_exception(A2AClientException::Make(static_cast<int>(A2AErrorCode::A2A_TRANSPORT_EXCEPTION), e.what()));
+        promise->set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::A2A_TRANSPORT_EXCEPTION), e.what()));
     }
     return future;
 }
@@ -254,7 +256,8 @@ void JsonRpcTransportImpl::CompleteListTasks(const ConnEventData& message, const
         }
         promise.set_value(data.at(JSON_FIELD_RESULT).get<ListTasksResponse>());
     } catch (const std::exception& e) {
-        promise.set_exception(A2AClientException::Make(static_cast<int>(A2AErrorCode::INVALID_AGENT_RESPONSE), e.what()));
+        promise.set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::INVALID_AGENT_RESPONSE), e.what()));
     }
 }
 
@@ -327,11 +330,22 @@ int JsonRpcTransportImpl::Send(const std::string& requestId, const std::string& 
         std::lock_guard<std::mutex> lock(requestMutex_);
         requestData_[requestId] = userData;
     }
-    auto ret = conn_->SendMessage(data, headers, userData, timeout);
+    int ret;
+    try {
+        ret = conn_->SendMessage(data, headers, userData, timeout);
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
+        throw;
+    }
     if (ret != 0) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "ret: " + std::to_string(ret));
         std::lock_guard<std::mutex> lock(requestMutex_);
-        requestData_.erase(requestId);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
         throw std::runtime_error("transport exception");
     }
     return 0;

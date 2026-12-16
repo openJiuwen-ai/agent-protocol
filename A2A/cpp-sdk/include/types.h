@@ -248,6 +248,7 @@ struct TaskQueryParams {
 
 /** @brief Filters and pagination parameters for ListTasks. */
 struct ListTasksRequest {
+    static constexpr int MAX_PAGE_SIZE = 100;
     std::optional<std::string> tenant;
     std::optional<std::string> contextId;
     std::optional<TaskState> status;
