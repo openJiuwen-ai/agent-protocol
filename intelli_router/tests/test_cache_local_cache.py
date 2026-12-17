@@ -17,6 +17,20 @@ def test_cache_entry_not_expired():
     assert entry.is_expired(time.time()) is False
 
 
+def test_cache_entry_zero_ttl_is_expired():
+    entry = CacheEntry(value="v", ttl=0, created_at=time.time())
+    assert entry.is_expired(time.time()) is True
+
+
+@pytest.mark.parametrize(
+    ("ttl", "exc", "match"),
+    [(False, TypeError, "real number"), (float("nan"), ValueError, "finite")],
+)
+def test_cache_entry_rejects_invalid_ttl(ttl, exc, match):
+    with pytest.raises(exc, match=match):
+        CacheEntry(value="v", ttl=ttl)
+
+
 # -------- LocalCache --------
 
 def test_set_and_get(empty_cache):
@@ -34,6 +48,24 @@ def test_non_positive_capacity_is_rejected(max_size):
 def test_non_integer_capacity_is_rejected(max_size):
     with pytest.raises(TypeError, match="positive integer"):
         LocalCache(max_size=max_size)
+
+
+@pytest.mark.parametrize("default_ttl", [True, False, None, "60"])
+def test_non_numeric_default_ttl_is_rejected(default_ttl):
+    with pytest.raises(TypeError, match="positive number"):
+        LocalCache(default_ttl=default_ttl)
+
+
+@pytest.mark.parametrize("default_ttl", [0, -1, 0.0, -0.0])
+def test_non_positive_default_ttl_is_rejected(default_ttl):
+    with pytest.raises(ValueError, match="must be positive"):
+        LocalCache(default_ttl=default_ttl)
+
+
+@pytest.mark.parametrize("default_ttl", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_default_ttl_is_rejected(default_ttl):
+    with pytest.raises(ValueError, match="finite"):
+        LocalCache(default_ttl=default_ttl)
 
 
 def test_get_default(empty_cache):
@@ -71,6 +103,18 @@ def test_keys(empty_cache):
     keys = empty_cache.keys()
     assert "a" in keys
     assert "b" in keys
+
+
+def test_keys_and_size_skip_expired_until_cleanup(empty_cache):
+    """过期判定与 get_cache 一致；keys/size 不删除，cleanup 仍能计到这些条目。"""
+    empty_cache.set_cache("a", 1, ttl=3600)
+    empty_cache.set_cache("dead", 2, ttl=0)
+    empty_cache.set_cache("c", 3, ttl=-1)
+    assert empty_cache.keys() == ["a"]
+    assert empty_cache.size() == 1
+    assert empty_cache.cleanup_expired() == 2
+    assert empty_cache.keys() == ["a"]
+    assert empty_cache.get_cache("a") == 1
 
 
 def test_lru_eviction(small_cache):
@@ -134,6 +178,25 @@ def test_set_cache_ttl_zero_expired_for_get_cache_with_ttl(empty_cache):
 def test_set_cache_negative_ttl_means_immediately_expired(empty_cache):
     empty_cache.set_cache("key", "value", ttl=-1)
     assert empty_cache.get_cache("key") is None
+
+
+@pytest.mark.parametrize("ttl", [True, False, "1"])
+def test_set_cache_rejects_non_numeric_ttl(empty_cache, ttl):
+    empty_cache.set_cache("keep", 1)
+    with pytest.raises(TypeError, match="real number"):
+        empty_cache.set_cache("bad", 2, ttl=ttl)
+    assert empty_cache.get_cache("keep") == 1
+    assert empty_cache.size() == 1
+
+
+def test_set_cache_rejects_non_finite_ttl_before_eviction(small_cache):
+    small_cache.set_cache("a", 1)
+    small_cache.set_cache("b", 2)
+    small_cache.set_cache("c", 3)
+    with pytest.raises(ValueError, match="finite"):
+        small_cache.set_cache("d", 4, ttl=float("inf"))
+    assert small_cache.size() == 3
+    assert small_cache.get_cache("a") == 1
 
 
 def test_set_cache_ttl_zero_entry_removed_by_cleanup(empty_cache):
@@ -205,6 +268,13 @@ def test_cleanup_expired(empty_cache):
 def test_cleanup_expired_none(empty_cache):
     empty_cache.set_cache("a", 1, ttl=3600)
     assert empty_cache.cleanup_expired() == 0
+
+
+@pytest.mark.asyncio
+async def test_async_set_cache_rejects_bool_ttl(empty_cache):
+    with pytest.raises(TypeError, match="real number"):
+        await empty_cache.async_set_cache("k", "v", ttl=True)
+    assert empty_cache.size() == 0
 
 
 @pytest.mark.asyncio
