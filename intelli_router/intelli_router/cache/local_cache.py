@@ -137,7 +137,17 @@ class LocalCache:
             if entry.is_expired(now):
                 del self._cache[key]
                 return None, None
-            remaining_ttl = entry.ttl - (now - entry.created_at)
+            elapsed = now - entry.created_at
+            try:
+                remaining_ttl = entry.ttl - elapsed
+            except OverflowError:
+                # 超大 int 不能转 float。按已过去的整秒扣减，返回值仍是 int。
+                # int() 向零截断：elapsed 为负（时钟回拨）时不再抛异常。
+                # 非有限 elapsed 无法转 int，退回原 ttl。
+                if math.isfinite(elapsed):
+                    remaining_ttl = entry.ttl - int(elapsed)
+                else:
+                    remaining_ttl = entry.ttl
             self._cache.move_to_end(key)
             return entry.value, remaining_ttl
 

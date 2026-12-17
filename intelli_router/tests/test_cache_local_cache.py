@@ -255,6 +255,33 @@ def test_get_cache_with_ttl_valid(empty_cache):
     assert ttl > 0
 
 
+@pytest.mark.parametrize("ttl", [3600, 3600.5, 10**308])
+def test_get_cache_with_ttl_convertible_ttl_stays_float(empty_cache, ttl):
+    """未超出 float 范围的 int/float TTL，剩余值类型仍是 float。"""
+    empty_cache.set_cache("key", "value", ttl=ttl)
+    val, remaining = empty_cache.get_cache_with_ttl("key")
+    assert val == "value"
+    assert type(remaining) is float
+    assert remaining > 0
+
+
+@pytest.mark.parametrize("ttl", [10**309, 10**400])
+def test_get_cache_with_ttl_oversized_integer_ttl(ttl):
+    """超大整数 TTL 不能转 float；显式 ttl 与 default_ttl 都应返回剩余整数 TTL。"""
+    cache = LocalCache(default_ttl=ttl)
+    cache.set_cache("from_default", "d")
+    val, remaining = cache.get_cache_with_ttl("from_default")
+    assert val == "d"
+    assert type(remaining) is int
+    assert 0 < remaining <= ttl
+
+    cache.set_cache("explicit", "e", ttl=ttl)
+    val, remaining = cache.get_cache_with_ttl("explicit")
+    assert val == "e"
+    assert type(remaining) is int
+    assert 0 < remaining <= ttl
+
+
 def test_get_cache_with_ttl_missing(empty_cache):
     val, ttl = empty_cache.get_cache_with_ttl("nonexistent")
     assert val is None
