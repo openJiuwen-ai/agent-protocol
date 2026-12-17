@@ -26,7 +26,8 @@ def _require_ttl(value: Any, name: str, *, positive: bool) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         kind = "positive number" if positive else "real number"
         raise TypeError(f"{name} must be a {kind}")
-    if not math.isfinite(value):
+    # 整数总是有限的；math.isfinite 会把超大 int 转成 float 而抛 OverflowError
+    if isinstance(value, float) and not math.isfinite(value):
         raise ValueError(f"{name} must be finite")
     if positive and value <= 0:
         raise ValueError(f"{name} must be positive")

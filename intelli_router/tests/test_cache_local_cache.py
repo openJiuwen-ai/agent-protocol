@@ -68,6 +68,19 @@ def test_non_finite_default_ttl_is_rejected(default_ttl):
         LocalCache(default_ttl=default_ttl)
 
 
+def test_large_integer_ttl_is_accepted():
+    """超大整数 TTL 是有限值，不应在校验时因转 float 抛 OverflowError。"""
+    big = 10**400
+    cache = LocalCache(default_ttl=big)
+    cache.set_cache("k", 1)
+    assert cache.get_cache("k") == 1
+    cache.set_cache("m", 2, ttl=big)
+    assert cache.get_cache("m") == 2
+    assert sorted(cache.keys()) == ["k", "m"]
+    assert cache.size() == 2
+    assert CacheEntry(value="v", ttl=big).ttl == big
+
+
 def test_get_default(empty_cache):
     assert empty_cache.get_cache("missing", default=42) == 42
 
