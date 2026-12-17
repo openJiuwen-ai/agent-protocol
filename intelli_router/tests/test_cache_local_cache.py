@@ -24,6 +24,18 @@ def test_set_and_get(empty_cache):
     assert empty_cache.get_cache("key") == "value"
 
 
+@pytest.mark.parametrize("max_size", [0, -1, -10])
+def test_non_positive_capacity_is_rejected(max_size):
+    with pytest.raises(ValueError, match="positive"):
+        LocalCache(max_size=max_size)
+
+
+@pytest.mark.parametrize("max_size", [1.5, "2"])
+def test_non_integer_capacity_is_rejected(max_size):
+    with pytest.raises(TypeError, match="positive integer"):
+        LocalCache(max_size=max_size)
+
+
 def test_get_default(empty_cache):
     assert empty_cache.get_cache("missing", default=42) == 42
 
