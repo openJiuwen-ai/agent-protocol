@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import socket
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -54,3 +55,39 @@ def test_add_peer_allows_private_when_explicitly_enabled(monkeypatch) -> None:
     store.connect_peer.return_value = peer
     res = add_peer(AddPeerRequest(address="http://10.0.0.5:8000"), store=store)
     assert res["peer"]["node_id"] == "n1"
+
+
+@pytest.mark.parametrize("allow_private", ["0", "1"])
+@pytest.mark.parametrize("address", ["https://peer.example.com:99999", "https://[2001:db8::1"])
+def test_malformed_peer_returns_bad_request(address, allow_private, monkeypatch):
+    monkeypatch.setenv("A2X_CLUSTER_ALLOW_PRIVATE_PEERS", allow_private)
+    store = MagicMock()
+    with pytest.raises(HTTPException) as exc_info:
+        add_peer(AddPeerRequest(address=address), store=store)
+    assert exc_info.value.status_code == 400
+    store.connect_peer.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["http://[::1]:8000", "http://[::ffff:127.0.0.1]:8000", "http://100.64.0.1:8000"],
+)
+def test_non_public_address_is_rejected(address, monkeypatch):
+    monkeypatch.delenv("A2X_CLUSTER_ALLOW_PRIVATE_PEERS", raising=False)
+    store = MagicMock()
+    with pytest.raises(HTTPException) as exc_info:
+        add_peer(AddPeerRequest(address=address), store=store)
+    assert exc_info.value.status_code == 400
+    store.connect_peer.assert_not_called()
+
+
+@pytest.mark.parametrize("resolved", [[], ["8.8.8.8", "10.0.0.1"]])
+def test_peer_dns_must_return_public_addresses(resolved, monkeypatch):
+    monkeypatch.delenv("A2X_CLUSTER_ALLOW_PRIVATE_PEERS", raising=False)
+    store = MagicMock()
+    answers = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 443)) for ip in resolved]
+    with patch("socket.getaddrinfo", return_value=answers):
+        with pytest.raises(HTTPException) as exc_info:
+            add_peer(AddPeerRequest(address="https://peer.example.com"), store=store)
+    assert exc_info.value.status_code == 400
+    store.connect_peer.assert_not_called()

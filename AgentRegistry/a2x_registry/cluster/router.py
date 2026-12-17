@@ -107,20 +107,19 @@ def _require_membership(store: ClusterStore):
 # ── trigger / session management ─────────────────────────────────────────
 
 def _is_non_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return (
-        ip_obj.is_private
-        or ip_obj.is_loopback
-        or ip_obj.is_link_local
-        or ip_obj.is_multicast
-        or ip_obj.is_reserved
-        or ip_obj.is_unspecified
-    )
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    return not ip_obj.is_global or ip_obj.is_multicast or ip_obj.is_reserved
 
 
 def _validate_peer_address(address: str) -> str:
     """Validate cluster peer address against SSRF (scheme and non-public targets)."""
     cleaned = (address or "").strip()
-    parsed = urlparse(cleaned)
+    try:
+        parsed = urlparse(cleaned)
+        port = parsed.port
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="peer address is malformed") from exc
     if parsed.scheme not in {"http", "https"}:
         raise HTTPException(status_code=400, detail="peer address must use http or https scheme")
     hostname = (parsed.hostname or "").strip()
@@ -133,17 +132,19 @@ def _validate_peer_address(address: str) -> str:
         "yes",
     }
     if not allow_private:
-        bare = hostname.strip("[]").lower()
+        bare = hostname.strip("[]").lower().rstrip(".")
         if bare in {"localhost", "localhost.localdomain"} or bare.endswith(".localhost"):
             raise HTTPException(status_code=400, detail="peer address cannot target loopback/local host")
         try:
             ip_obj = ipaddress.ip_address(bare)
         except ValueError:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            port = port if port is not None else (443 if parsed.scheme == "https" else 80)
             try:
                 infos = socket.getaddrinfo(bare, port, type=socket.SOCK_STREAM)
             except OSError as exc:
                 raise HTTPException(status_code=400, detail="peer address host could not be resolved") from exc
+            if not infos:
+                raise HTTPException(status_code=400, detail="peer address host has no DNS records")
             for info in infos:
                 sockaddr = info[4]
                 if sockaddr and _is_non_public_ip(ipaddress.ip_address(sockaddr[0])):
