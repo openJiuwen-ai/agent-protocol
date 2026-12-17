@@ -3,6 +3,8 @@
 import io
 import json
 import socket
+import threading
+import time
 from email.message import Message
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +12,8 @@ import pytest
 
 from a2x_registry.register.agent_card import (
     _SafeRedirectHandler,
+    _read_bounded,
+    _resolve_host_with_timeout,
     _validate_agent_card_url,
     fetch_agent_card,
 )
@@ -22,6 +26,7 @@ def _mock_response(payload: bytes, content_type: str = "application/json; charse
     resp.headers = headers
     stream = io.BytesIO(payload)
     resp.read = stream.read
+    resp.read1 = stream.read
     resp.__enter__.return_value = resp
     resp.__exit__.return_value = False
     return resp
@@ -158,3 +163,47 @@ class TestFetchAgentCardHardening:
             fetch_agent_card("https://agent.example.com/.well-known/agent.json")
         handlers = mock_build.call_args.args
         assert any(isinstance(h, ProxyHandler) and h.proxies == {} for h in handlers)
+
+    def test_dns_resolution_timeout_returns_promptly_without_joining_stalled_worker(self):
+        release_dns = threading.Event()
+
+        def stalled_getaddrinfo(*_args, **_kwargs):
+            release_dns.wait(timeout=5.0)
+            return []
+
+        start = time.monotonic()
+        try:
+            with patch(
+                "a2x_registry.register.agent_card.socket.getaddrinfo",
+                side_effect=stalled_getaddrinfo,
+            ):
+                with pytest.raises(ValueError, match="DNS resolution timed out"):
+                    _resolve_host_with_timeout("stalled.example.test", 443, timeout=0.1)
+            elapsed = time.monotonic() - start
+            assert elapsed < 1.0, f"DNS timeout blocked caller for {elapsed:.2f}s"
+        finally:
+            release_dns.set()
+
+    def test_read_bounded_uses_read1_and_aborts_trickle_response_at_deadline(self):
+        class _TrickleResponse:
+            def __init__(self):
+                self.read_calls = 0
+                self.read1_calls = 0
+
+            def read(self, _size: int = -1) -> bytes:
+                self.read_calls += 1
+                raise AssertionError("_read_bounded must prefer read1() over read()")
+
+            def read1(self, _size: int = -1) -> bytes:
+                self.read1_calls += 1
+                time.sleep(0.05)
+                return b"x"
+
+        resp = _TrickleResponse()
+        start = time.monotonic()
+        with pytest.raises(TimeoutError, match="Timed out reading Agent Card response body"):
+            _read_bounded(resp, max_bytes=1024, deadline=start + 0.12)
+        elapsed = time.monotonic() - start
+        assert resp.read_calls == 0
+        assert resp.read1_calls >= 2
+        assert elapsed < 1.0, f"Trickle response blocked reader for {elapsed:.2f}s"

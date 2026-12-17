@@ -48,14 +48,17 @@ def _allow_private_by_env() -> bool:
 
 def _resolve_host_with_timeout(hostname: str, port: int, timeout: float):
     """Resolve hostname with a bounded wait so stalled DNS cannot block indefinitely."""
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(socket.getaddrinfo, hostname, port, 0, socket.SOCK_STREAM)
-        try:
-            return future.result(timeout=timeout)
-        except FuturesTimeoutError as exc:
-            raise ValueError(
-                f"DNS resolution timed out for Agent Card URL host {hostname!r}"
-            ) from exc
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(socket.getaddrinfo, hostname, port, 0, socket.SOCK_STREAM)
+    try:
+        return future.result(timeout=timeout)
+    except FuturesTimeoutError as exc:
+        raise ValueError(
+            f"DNS resolution timed out for Agent Card URL host {hostname!r}"
+        ) from exc
+    finally:
+        # Do not wait for a blocked getaddrinfo worker thread on timeout.
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _validate_agent_card_url(
@@ -135,13 +138,14 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
 
 def _read_bounded(resp, *, max_bytes: int, deadline: float) -> bytes:
     """Read response body in chunks enforcing both byte cap and total deadline."""
+    read_fn = getattr(resp, "read1", resp.read)
     chunks: list[bytes] = []
     total = 0
     while True:
         if time.monotonic() > deadline:
             raise TimeoutError("Timed out reading Agent Card response body")
         remaining = max_bytes - total + 1
-        chunk = resp.read(min(_READ_CHUNK_BYTES, remaining))
+        chunk = read_fn(min(_READ_CHUNK_BYTES, remaining))
         if not chunk:
             break
         total += len(chunk)
