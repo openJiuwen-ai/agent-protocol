@@ -337,8 +337,8 @@ class RegistryStore:
         that has to refuse the upload for a reason the *store* doesn't know
         about — e.g. the ownership check in
         ``RegistryService.register_skill`` — must learn the name first.
-        Validation is identical to ``save_skill_zip``: a ZIP rejected here is
-        rejected there too.
+        The ZIP metadata limits and SKILL.md validation match ``save_skill_zip``.
+        File contents and paths are checked again during extraction.
         """
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
             self._validate_zip_limits(zf)
@@ -399,7 +399,12 @@ class RegistryStore:
                         raise ValueError(
                             f"Unsafe path in ZIP: {info.filename!r} escapes the skill directory"
                         )
-                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        if dest.is_dir():
+                            raise IsADirectoryError(dest)
+                    except (FileExistsError, IsADirectoryError, NotADirectoryError) as exc:
+                        raise ValueError(f"Conflicting ZIP entry path: {info.filename!r}") from exc
                     file_written = 0
                     with zf.open(info) as src, open(dest, "wb") as dst:
                         while True:

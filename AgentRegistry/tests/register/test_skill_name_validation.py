@@ -379,7 +379,8 @@ def test_owner_can_replace_own_skill(service):
     ]
 
 
-def test_failed_extraction_keeps_previous_skill(dataset):
+@pytest.mark.parametrize("entries", [("conflict", "conflict/inner.py"), ("conflict/inner.py", "conflict")])
+def test_failed_extraction_keeps_previous_skill(dataset, entries):
     """解压中途失败（条目名冲突）不能销毁原 skill，也不能留下暂存目录。"""
     store = RegistryStore(dataset)
     store.save_skill_zip(_skill_zip("alpha", description="v1"))
@@ -391,10 +392,10 @@ def test_failed_extraction_keeps_previous_skill(dataset):
         zf.writestr("SKILL.md", "---\nname: alpha\ndescription: v2\n---\n")
         # 合法条目名，但解压时 ``conflict`` 先是文件、再被当成目录父级 ——
         # 校验阶段拦不住，只有写到一半才会失败。
-        zf.writestr("conflict", "file")
-        zf.writestr("conflict/inner.py", "x")
+        for entry in entries:
+            zf.writestr(entry, "note")
 
-    with pytest.raises(OSError):
+    with pytest.raises(ValueError, match="Conflicting ZIP entry path"):
         store.save_skill_zip(buf.getvalue())
 
     assert skill_md.read_text(encoding="utf-8") == before
