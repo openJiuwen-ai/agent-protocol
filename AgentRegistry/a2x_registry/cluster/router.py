@@ -8,8 +8,12 @@ test transport calls), keeping the HTTP layer free of sync logic.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import os
+import socket
 from typing import List, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
@@ -102,15 +106,71 @@ def _require_membership(store: ClusterStore):
 
 # ── trigger / session management ─────────────────────────────────────────
 
+def _is_non_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def _validate_peer_address(address: str) -> str:
+    """Validate cluster peer address against SSRF (scheme and non-public targets)."""
+    cleaned = (address or "").strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"}:
+        raise HTTPException(status_code=400, detail="peer address must use http or https scheme")
+    hostname = (parsed.hostname or "").strip()
+    if not hostname:
+        raise HTTPException(status_code=400, detail="peer address must include a hostname")
+
+    allow_private = os.environ.get("A2X_CLUSTER_ALLOW_PRIVATE_PEERS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if not allow_private:
+        bare = hostname.strip("[]").lower()
+        if bare in {"localhost", "localhost.localdomain"} or bare.endswith(".localhost"):
+            raise HTTPException(status_code=400, detail="peer address cannot target loopback/local host")
+        try:
+            ip_obj = ipaddress.ip_address(bare)
+        except ValueError:
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            try:
+                infos = socket.getaddrinfo(bare, port, type=socket.SOCK_STREAM)
+            except OSError as exc:
+                raise HTTPException(status_code=400, detail="peer address host could not be resolved") from exc
+            for info in infos:
+                sockaddr = info[4]
+                if sockaddr and _is_non_public_ip(ipaddress.ip_address(sockaddr[0])):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="peer address resolves to a non-public IP address",
+                    )
+        else:
+            if _is_non_public_ip(ip_obj):
+                raise HTTPException(
+                    status_code=400,
+                    detail="peer address cannot target private or non-public IP address",
+                )
+    return cleaned
+
+
 @router.post("/peers")
 def add_peer(req: AddPeerRequest, store: ClusterStore = Depends(require_cluster_store)):
     """Discover-and-connect trigger: open a session with the peer at
     ``address`` and run an initial reconcile. Called by the local CLI
     (``cluster add-peer``) or the link-layer daemon."""
+    validated_address = _validate_peer_address(req.address)
     try:
-        peer = store.connect_peer(req.address, req.namespaces, req.token)
+        peer = store.connect_peer(validated_address, req.namespaces, req.token)
     except TransportError as exc:
-        raise HTTPException(status_code=502, detail=f"peer unreachable: {exc}")
+        logger.warning("cluster add_peer failed for %s: %s", validated_address, exc)
+        raise HTTPException(status_code=502, detail="peer unreachable")
     return {"peer": peer.to_summary()}
 
 
