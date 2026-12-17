@@ -40,6 +40,10 @@ class LocalCache:
         max_size: int = DEFAULT_MAX_CACHE_SIZE,
         default_ttl: float = DEFAULT_TTL
     ):
+        if not isinstance(max_size, int):
+            raise TypeError("max_size must be a positive integer")
+        if max_size <= 0:
+            raise ValueError("max_size must be positive")
         self._cache: OrderedDict[str, CacheEntry] = OrderedDict()
         self._lock = Lock()
         self.max_size = max_size

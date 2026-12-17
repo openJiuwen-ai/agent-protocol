@@ -990,6 +990,8 @@ LocalCache(
 )
 ```
 
+`max_size` 必须是正整数。零和负数会触发 `ValueError`，非整数会触发 `TypeError`。
+
 **同步方法**:
 
 | 方法 | 签名 | 说明 |
