@@ -27,18 +27,30 @@ McpClientImplement::~McpClientImplement()
 
 void McpClientImplement::CheckInitialized()
 {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
     if (initialRecoveryInProgress_.load()) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "client is recovering.");
         throw std::runtime_error("client is recovering.");
     }
-    if (!initialized_) {
+    if (!initialized_ || (discovery_.valid() &&
+        discovery_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
         MCP_LOG(MCP_LOG_LEVEL_ERROR, "client is not initialized.");
         throw std::runtime_error("client is not initialized.");
+    }
+    if (discovery_.valid()) {
+        discovery_.get();
     }
 }
 
 std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
 {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
+    if (discovery_.valid()) {
+        return session_->Initialize();
+    }
+    if (!transport_) {
+        throw std::runtime_error("Client is closed");
+    }
     if (initialized_) {
         throw std::runtime_error("client is initialized.");
     }
@@ -81,6 +93,10 @@ std::future<std::shared_ptr<InitializeResult>> McpClientImplement::Initialize()
         return StartInitialRecovery();
     }
     initialized_ = true;
+    if (config_.protocolMode == ProtocolMode::Legacy) {
+        return session_->Initialize();
+    }
+    discovery_ = session_->Initialize().share();
     return session_->Initialize();
 }
 
@@ -180,9 +196,14 @@ std::future<std::shared_ptr<EmptyResult>> McpClientImplement::SendPing()
 
 void McpClientImplement::CloseGracefully()
 {
+    std::lock_guard<std::mutex> lock(initializationMutex_);
     if (!initialized_) {
         return;
     }
+    if (discovery_.valid()) {
+        session_->CancelDiscovery();
+    }
+    discovery_ = {};
     // The worker uses transport_ and session_; stop it before they are torn down.
     StopRecoveryWorker();
     try {

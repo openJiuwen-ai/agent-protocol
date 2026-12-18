@@ -76,9 +76,12 @@ struct StreamableHttpServerConfig {
     std::shared_ptr<Authorizer> authorizer{nullptr};
 };
 
+enum class ProtocolMode { Legacy, Auto, RequireDiscovery };
+
 struct ClientConfig {
     std::string name{DEFAULT_CLIENT_NAME};
     std::string version{DEFAULT_VERSION};
+    ProtocolMode protocolMode{ProtocolMode::Legacy};
 };
 
 struct LoggingCapabilities {};

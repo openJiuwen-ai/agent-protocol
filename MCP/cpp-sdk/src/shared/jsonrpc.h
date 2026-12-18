@@ -39,6 +39,8 @@ struct RequestParams {
 };
 
 struct Request : public MCPBaseType {
+    ClientCapabilities advertisedCapabilities{};
+    std::optional<std::string> protocolVersion;
     std::string method_;
     std::unique_ptr<RequestParams> params_;
 
@@ -72,6 +74,7 @@ public:
     std::shared_ptr<Result> result_;
 
     JSONRPCResponse();
+    bool discoveryProtocol = false;
 
     std::string Serialize(const std::string& method) const;
     int Deserialize(const std::string& jsonStr, const std::string& method);

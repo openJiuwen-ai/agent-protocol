@@ -2977,6 +2977,10 @@ std::string JSONRPCRequest::Serialize() const
         j["params"]["_meta"]["progressToken"] = request_->params_->_meta->progressToken.value();
     }
 
+    if (request_ && request_->protocolVersion) {
+        j["params"]["_meta"][VERSION_META] = *request_->protocolVersion;
+        j["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"] = request_->advertisedCapabilities;
+    }
     return j.dump();
 }
 
@@ -2997,7 +3001,10 @@ int JSONRPCRequest::Deserialize(const std::string& jsonStr)
     method_ = j.value("method", "");
     request_.reset();
 
-    if (method_ == "initialize") {
+    if (method_ == "server/discover") {
+        request_ = std::make_unique<Request>();
+        request_->method_ = method_;
+    } else if (method_ == "initialize") {
         auto initReq = std::make_unique<InitializeRequest>();
         initReq->method_ = method_;
         auto p = std::make_unique<InitializeRequestParams>(
@@ -3069,6 +3076,15 @@ int JSONRPCRequest::Deserialize(const std::string& jsonStr)
         request_ = std::move(reqPtr);
     }
 
+    if (request_ && j.contains("params") && j["params"].contains("_meta")) {
+        const auto& meta = j["params"]["_meta"];
+        if (meta.contains(VERSION_META)) {
+            request_->protocolVersion = meta.at(VERSION_META).get<std::string>();
+            if (meta.contains("io.modelcontextprotocol/clientCapabilities")) {
+                meta.at("io.modelcontextprotocol/clientCapabilities").get_to(request_->advertisedCapabilities);
+            }
+        }
+    }
     return 0;
 }
 
@@ -3079,7 +3095,15 @@ std::string JSONRPCResponse::Serialize(const std::string& method) const
     std::visit([&j](const auto& id) { j["id"] = id; }, id_);
 
     if (result_ != nullptr) {
-        if (method == "initialize") {
+        if (method == "server/discover") {
+            const auto& info = dynamic_cast<const InitializeResult&>(*result_);
+            j["result"] = {
+                {"supportedVersions", {DISCOVERY_VERSION, LATEST_PROTOCOL_VERSION, DEFAULT_PROTOCOL_VERSION}},
+                {"capabilities", info.capabilities},
+                {"_meta", {{"io.modelcontextprotocol/serverInfo",
+                            {{"name", info.serverInfo.name}, {"version", info.serverInfo.version}}}}}
+            };
+        } else if (method == "initialize") {
             auto* initResult = static_cast<const InitializeResult*>(result_.get());
             if (initResult == nullptr) {
                 throw std::runtime_error("Failed to cast result to InitializeResult");
@@ -3164,6 +3188,14 @@ std::string JSONRPCResponse::Serialize(const std::string& method) const
             }
             j["result"] = *completeResult;
         }
+        if (discoveryProtocol || method == "server/discover") {
+            j["result"]["resultType"] = "complete";
+            if (method == "server/discover" || method == "tools/list" || method == "resources/list" ||
+                method == "resources/templates/list" || method == "resources/read" || method == "prompts/list") {
+                j["result"]["ttlMs"] = 0;
+                j["result"]["cacheScope"] = "private";
+            }
+        }
     }
 
     return j.dump();
@@ -3185,7 +3217,21 @@ int JSONRPCResponse::Deserialize(const std::string& jsonStr, const std::string& 
     }
 
     // Leave problem of multiple Result types for later
-    if (method == "initialize") {
+    if (method == "server/discover") {
+        const auto& result = j.at("result");
+        const auto versions = result.at("supportedVersions").get<std::vector<std::string>>();
+        if (std::find(versions.begin(), versions.end(), DISCOVERY_VERSION) == versions.end()) {
+            throw std::runtime_error("No common discovery protocol version");
+        }
+        Implementation info{};
+        if (result.contains("_meta") && result["_meta"].contains("io.modelcontextprotocol/serverInfo")) {
+            const auto& server = result["_meta"]["io.modelcontextprotocol/serverInfo"];
+            info.name = server.at("name").get<std::string>();
+            info.version = server.at("version").get<std::string>();
+        }
+        result_ = std::make_shared<InitializeResult>(DISCOVERY_VERSION,
+            result.at("capabilities").get<ServerCapabilities>(), info);
+    } else if (method == "initialize") {
         auto p = std::make_shared<InitializeResult>(Mcp::DEFAULT_PROTOCOL_VERSION, Mcp::ServerCapabilities{},
                                                     Mcp::Implementation{});
         if (j.contains("result")) {
