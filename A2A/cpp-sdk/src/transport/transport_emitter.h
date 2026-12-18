@@ -6,6 +6,7 @@
 #define A2A_TRANSPORT_EMITTER_H
 
 #include <string>
+#include "server/server_call_context.h"
 
 namespace A2A::Transport {
 
@@ -15,6 +16,7 @@ public:
     virtual void WriteStreamingData(const std::string& data) = 0;
     virtual void WriteNonStreamingData(const std::string& data) = 0;
     virtual void WriteDone() = 0;
+    virtual std::optional<Server::TaskListScope> GetTaskScope() const { return std::nullopt; }
 };
 } // namespace A2A::Transport
 

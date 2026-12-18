@@ -16,7 +16,7 @@ Model Context Protocol（MCP）C++ SDK 提供客户端和服务端能力，支�
 
 ### 基于 A2A 的智能体通信
 
-Agent2Agent（A2A）C++ SDK 支持基于 **HTTP 与 JSON-RPC** 的智能体间通信。客户端可以发现 Agent Card、发送消息、查询或取消任务，以及接收流式事件；服务端可以注册 `AgentExecutor`、管理任务生命周期并暴露 JSON-RPC 端点，同时支持请求拦截器、自定义任务存储等扩展方式。
+Agent2Agent（A2A）C++ SDK 支持基于 **HTTP 与 JSON-RPC** 的智能体间通信。客户端可以发现 Agent Card、发送消息、列出可见任务、查询或取消任务，以及接收流式事件。服务端可以注册 `AgentExecutor`、管理任务生命周期并暴露 JSON-RPC 端点，同时支持请求拦截器和自定义任务存储。
 
 ### 基于 A2X 的服务注册与发现
 

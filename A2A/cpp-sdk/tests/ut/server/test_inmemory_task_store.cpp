@@ -127,7 +127,7 @@ TEST_F(InMemoryTaskStoreTest, SaveAndGet_WithArtifacts_PreservesArtifacts)
     EXPECT_EQ(*(*result->artifacts)[0].parts[0].text, "artifact text");
 }
 
-TEST_F(InMemoryTaskStoreTest, Get_ReturnsShared_NotCopyObject)
+TEST_F(InMemoryTaskStoreTest, Get_ReturnsIndependentSnapshot)
 {
     Task task = MakeTask("task-1", "ctx-1", TaskState::WORKING);
 
@@ -141,8 +141,8 @@ TEST_F(InMemoryTaskStoreTest, Get_ReturnsShared_NotCopyObject)
     auto result2 = store->Get("task-1", nullptr);
     ASSERT_TRUE(result2 != nullptr);
 
-    EXPECT_EQ(result2->contextId, "changed-ctx");
-    EXPECT_EQ(result2->status.state, TaskState::FAILED);
+    EXPECT_EQ(result2->contextId, "ctx-1");
+    EXPECT_EQ(result2->status.state, TaskState::WORKING);
 }
 
 TEST_F(InMemoryTaskStoreTest, Delete_WhenTaskExists_RemovesTask)
@@ -155,6 +155,83 @@ TEST_F(InMemoryTaskStoreTest, Delete_WhenTaskExists_RemovesTask)
     store->Delete("task-1", nullptr);
 
     EXPECT_FALSE(store->Get("task-1", nullptr) != nullptr);
+}
+
+TEST_F(InMemoryTaskStoreTest, ListTasksFiltersBeforeCountingAndBindsCursorToScope)
+{
+    const TaskListScope alice{"tenant-a", "alice"};
+    const TaskListScope bob{"tenant-a", "bob"};
+    const TaskListScope otherTenant{"tenant-b", "alice"};
+    const auto owner = MakeTaskCallContext(alice);
+    auto newest = MakeTask("z");
+    newest.status.timestamp = "2026-03-18T08:00:00.000000001+08:00";
+    store->Save(newest, owner);
+    store->Save(MakeTask("a"), owner);
+    store->Save(MakeTask("b"), owner);
+    store->Save(MakeTask("private-bob"), MakeTaskCallContext(bob));
+    store->Save(MakeTask("private-tenant"), MakeTaskCallContext(otherTenant));
+    store->Save(MakeTask("legacy"), nullptr);
+    store->Save(MakeTask("old", "other-context"), owner);
+    store->Save(MakeTask("complete", "ctx-1", TaskState::COMPLETED), owner);
+
+    ListTasksRequest request;
+    request.contextId = "ctx-1";
+    request.status = TaskState::WORKING;
+    request.statusTimestampAfter = "2026-03-17T00:00:00Z";
+    request.pageSize = 1;
+    const auto first = store->ListTasks(request, alice);
+    ASSERT_EQ(first.tasks.size(), 1u);
+    EXPECT_EQ(first.tasks[0].id, "z");
+    constexpr int matchingTasks = 3;
+    EXPECT_EQ(first.totalSize, matchingTasks);
+    ASSERT_FALSE(first.nextPageToken.empty());
+
+    request.pageToken = first.nextPageToken;
+    EXPECT_THROW(store->ListTasks(request, bob), std::invalid_argument);
+    EXPECT_THROW(store->ListTasks(request, otherTenant), std::invalid_argument);
+    auto changed = request;
+    changed.contextId = "other-context";
+    EXPECT_THROW(store->ListTasks(changed, alice), std::invalid_argument);
+    const auto second = store->ListTasks(request, alice);
+    ASSERT_EQ(second.tasks.size(), 1u);
+    EXPECT_EQ(second.tasks[0].id, "a");
+    ASSERT_FALSE(second.nextPageToken.empty());
+    request.pageToken = second.nextPageToken;
+    const auto third = store->ListTasks(request, alice);
+    ASSERT_EQ(third.tasks.size(), 1u);
+    EXPECT_EQ(third.tasks[0].id, "b");
+    EXPECT_EQ(third.totalSize, matchingTasks);
+    EXPECT_TRUE(third.nextPageToken.empty());
+}
+
+TEST_F(InMemoryTaskStoreTest, ListTasksProjectsWithoutChangingStoredData)
+{
+    const TaskListScope scope{"tenant-a", "alice"};
+    auto task = MakeTask();
+    task.artifacts.emplace();
+    task.history = {MakeMessage("old"), MakeMessage("new")};
+    store->Save(task, MakeTaskCallContext(scope));
+    ListTasksRequest request;
+    request.historyLength = 1;
+    const auto first = store->ListTasks(request, scope);
+    ASSERT_EQ(first.tasks.size(), 1u);
+    constexpr int defaultPageSize = 50;
+    EXPECT_EQ(first.pageSize, defaultPageSize);
+    EXPECT_FALSE(first.tasks[0].artifacts.has_value());
+    ASSERT_EQ(first.tasks[0].history->size(), 1u);
+    EXPECT_EQ(first.tasks[0].history->front().messageId, "new");
+
+    request.includeArtifacts = true;
+    request.historyLength = 0;
+    const auto second = store->ListTasks(request, scope);
+    ASSERT_EQ(second.tasks.size(), 1u);
+    ASSERT_TRUE(second.tasks[0].artifacts.has_value());
+    EXPECT_TRUE(second.tasks[0].artifacts->empty());
+    EXPECT_TRUE(second.tasks[0].history->empty());
+    EXPECT_EQ(store->Get(task.id, nullptr)->history->size(), 2u);
+
+    request.statusTimestampAfter = "2026-02-29T00:00:00Z";
+    EXPECT_THROW(store->ListTasks(request, scope), std::invalid_argument);
 }
 
 TEST_F(InMemoryTaskStoreTest, Delete_WhenTaskNotExist_DoesNothing)
@@ -184,6 +261,25 @@ TEST_F(InMemoryTaskStoreTest, SaveMultipleTasks_GetByIdReturnsCorrectTask)
     EXPECT_EQ(result2->id, "task-2");
     EXPECT_EQ(result2->contextId, "ctx-2");
     EXPECT_EQ(result2->status.state, TaskState::COMPLETED);
+}
+
+TEST_F(InMemoryTaskStoreTest, CancellationPreservesLatestState)
+{
+    store->Save(MakeTask("t", "latest", TaskState::WORKING), nullptr);
+    ASSERT_EQ(store->CancelIfActive("t", nullptr)->contextId, "latest");
+    EXPECT_EQ(store->Get("t", nullptr)->status.state, TaskState::CANCELED);
+    store->Save(MakeTask("t", "finished", TaskState::COMPLETED), nullptr);
+    EXPECT_EQ(store->CancelIfActive("t", nullptr)->status.state, TaskState::COMPLETED);
+}
+
+TEST_F(InMemoryTaskStoreTest, RejectInvalidDirectPageSizes)
+{
+    const TaskListScope scope{"tenant", "alice"};
+    ListTasksRequest request;
+    for (int size : {-1, 0, ListTasksRequest::MAX_PAGE_SIZE + 1}) {
+        request.pageSize = size;
+        EXPECT_THROW(store->ListTasks(request, scope), std::invalid_argument);
+    }
 }
 
 } // namespace

@@ -30,6 +30,35 @@ struct ServerCallContext {
     std::unordered_set<std::string> activatedExtensions;
 };
 
+/** @brief Task visibility established by the server after authenticating the caller. */
+struct TaskListScope {
+    std::string tenant;
+    std::string principal;
+};
+
+inline std::shared_ptr<ServerCallContext> MakeTaskCallContext(const std::optional<TaskListScope>& scope)
+{
+    if (!scope || scope->principal.empty()) {
+        return nullptr;
+    }
+    auto context = std::make_shared<ServerCallContext>();
+    context->state = {{"a2a.taskTenant", scope->tenant}, {"a2a.taskPrincipal", scope->principal}};
+    return context;
+}
+
+inline std::optional<TaskListScope> GetTaskScope(const ServerCallContext* context)
+{
+    if (!context) {
+        return std::nullopt;
+    }
+    const auto tenant = context->state.find("a2a.taskTenant");
+    const auto principal = context->state.find("a2a.taskPrincipal");
+    if (tenant == context->state.end() || principal == context->state.end() || principal->second.empty()) {
+        return std::nullopt;
+    }
+    return TaskListScope{tenant->second, principal->second};
+}
+
 /**
  * @brief Parameters used to construct a RequestContext.
  */

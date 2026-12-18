@@ -14,6 +14,12 @@ generated: true
 
 | 模块 |
 |---|
-| — |
+| [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 
-暂无文档。
+<a id="module-A2A-cpp-sdk"></a>
+
+## A2A/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [S_01_list_tasks](A2A/S_01_list_tasks.md) | S | A2A ListTasks 契约 | YiyangShao | — |

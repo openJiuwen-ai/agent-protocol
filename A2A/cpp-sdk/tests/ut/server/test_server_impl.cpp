@@ -339,6 +339,26 @@ TEST_F(ServerImplTest, CreateStreamEmitter_WritesSuccessResponse)
     streamEmit(task);
 }
 
+TEST_F(ServerImplTest, CreateStreamEmitter_PreservesNumericIdForBothResponseModes)
+{
+    NiceMock<MockTransportEmitter> emitter;
+    const auto checkId = [](const std::string& body) {
+        const auto response = json::parse(body);
+        EXPECT_EQ(response.at("id"), 0);
+        EXPECT_TRUE(response.at("result").contains("task"));
+    };
+    EXPECT_CALL(emitter, WriteNonStreamingData(_)).WillOnce(Invoke(checkId));
+    EXPECT_CALL(emitter, WriteStreamingData(_)).WillOnce(Invoke(checkId));
+
+    for (const bool streaming : {false, true}) {
+        auto request = MakeBaseReq(streaming ? METHOD_MESSAGE_STREAM : METHOD_MESSAGE_SEND);
+        request["id"] = 0;
+        std::function<void(const StreamEvent&)> emit;
+        server->CreateStreamEmitter(request, emit, WrapEmitter(emitter), streaming);
+        emit(MakeTask("task-1"));
+    }
+}
+
 TEST_F(ServerImplTest, HandleStreamingRequest_MessageStream_WhenMessageInvalid_WritesInternalError)
 {
     NiceMock<MockTransportEmitter> emitter;
