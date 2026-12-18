@@ -125,7 +125,7 @@ bool IsFinalOrInterrupted(const TaskState& state)
     return IsFinal(state) || IsInterrupted(state);
 }
 
-nlohmann::json MakeError(const std::string& id, int code, const std::string& msg)
+nlohmann::json MakeError(const nlohmann::json& id, int code, const std::string& msg)
 {
     return nlohmann::json{{JSON_FIELD_JSONRPC, JSON_VERSION}, {JSON_FIELD_ID, id},
         {"error", {{"code", code}, {"message", msg}}}};

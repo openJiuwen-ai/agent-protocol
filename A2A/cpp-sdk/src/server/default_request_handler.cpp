@@ -154,6 +154,7 @@ void DefaultRequestHandler::ExecuteAgentAndGetResult(
             if (std::holds_alternative<Message>(event)) {
                 // 收到Message，视为任务结束，尝试发送
                 task->status.state = TaskState::COMPLETED;
+                taskManager_->SaveTask(*task);
                 if (!taskManager_->ExchangeMessageSent(taskId, true)) {
                     emit(event);
                 }
@@ -171,6 +172,7 @@ void DefaultRequestHandler::ExecuteAgentAndGetResult(
                 auto task = taskManager_->GetTask(taskId);
                 if (task != nullptr) {
                     task->status.state = TaskState::FAILED;
+                    taskManager_->SaveTask(*task);
                 }
             }
         }
@@ -199,6 +201,21 @@ void DefaultRequestHandler::SendPushNotificationIfNeeded(const std::string& task
             A2A_LOG(A2A_LOG_LEVEL::ERROR, "Failed to send push notification: " + std::string(e.what()));
         }
     }
+}
+
+ListTasksResponse DefaultRequestHandler::OnListTasks(const ListTasksRequest& request,
+    const std::optional<TaskListScope>& scope)
+{
+    if (!scope || scope->principal.empty() || (request.tenant && *request.tenant != scope->tenant)) {
+        throw A2AServerError("Task listing is unavailable for this scope",
+            static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+    }
+    auto queryStore = std::dynamic_pointer_cast<TaskQueryStore>(taskStore_);
+    if (!queryStore) {
+        throw A2AServerError("Task store does not support listing",
+            static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+    }
+    return queryStore->ListTasks(request, *scope);
 }
 
 Task DefaultRequestHandler::OnGetTask(const TaskQueryParams& params, const std::shared_ptr<ServerCallContext> ctx)
@@ -246,17 +263,24 @@ Task DefaultRequestHandler::OnCancelTask(const TaskIdParams& params, const std::
 
         // Execute the cancel agent
         executor_->Cancel(std::move(requestContext), taskUpdater);
-
-        // Update task status
-        taskManager_->CancelTask(taskPtr);
-        A2A_LOG(A2A_LOG_LEVEL::DEBUG, "Task canceled, task id: " + taskPtr->id);
-    } else {
-        taskPtr->status.state = TaskState::CANCELED;
-        taskStore_->Save(*taskPtr, ctx);
-        A2A_LOG(A2A_LOG_LEVEL::WARN,
-            "Agent executor not available, task state set to canceled, task id: " + taskPtr->id);
     }
 
+    // The executor may have published a newer snapshot during cancellation.
+    if (auto atomicStore = std::dynamic_pointer_cast<TaskCancellationStore>(taskStore_)) {
+        taskPtr = atomicStore->CancelIfActive(params.id, ctx);
+    } else {
+        taskPtr = taskStore_->Get(params.id, ctx);
+        if (taskPtr && !IsFinal(taskPtr->status.state)) {
+            taskPtr->status.state = TaskState::CANCELED;
+            taskStore_->Save(*taskPtr, ctx);
+        }
+    }
+    if (!taskPtr) {
+        throw A2AServerError("Task id not found", static_cast<int>(A2AErrorCode::TASK_NOT_FOUND));
+    }
+    if (taskPtr->status.state == TaskState::CANCELED) {
+        taskManager_->CancelTask(taskPtr);
+    }
     return *taskPtr;
 }
 
@@ -423,6 +447,7 @@ void DefaultRequestHandler::SetupAndExecuteStreamingAgent(
                 auto task = taskManager_->GetTask(taskId);
                 if (task != nullptr) {
                     task->status.state = TaskState::FAILED;
+                    taskManager_->SaveTask(*task);
                 }
             }
         }

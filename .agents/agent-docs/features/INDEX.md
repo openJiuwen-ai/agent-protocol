@@ -14,6 +14,12 @@ generated: true
 
 | 模块 |
 |---|
-| — |
+| [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 
-暂无文档。
+<a id="module-A2A-cpp-sdk"></a>
+
+## A2A/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261209_1855_a2a_list_tasks](F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](../designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |

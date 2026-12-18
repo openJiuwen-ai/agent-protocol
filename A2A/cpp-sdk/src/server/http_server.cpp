@@ -206,12 +206,16 @@ void HttpServer::Stop()
     // thread, and removing the sweep timer would not wait for a sweep that is already
     // executing, so tearing connections_ down from this thread first would race with it.
     if (wasRunning) {
-        if (taskQueue_ != nullptr) {
-            taskQueue_->Cleanup();
+        // A direct Stop before Start(false) loses the wakeup. Queue it so the
+        // IO thread observes shutdown even when Run has only just returned.
+        if (!taskQueue_ || !taskQueue_->Send([this]() { eventSystem_.Stop(); })) {
+            eventSystem_.Stop();
         }
-        eventSystem_.Stop();
         if (eventThread_.joinable()) {
             eventThread_.join();
+        }
+        if (taskQueue_) {
+            taskQueue_->Cleanup();
         }
     }
 

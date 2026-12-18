@@ -16,7 +16,7 @@
 
 A2A C++ SDK 是 [Agent-to-Agent 协议 v1.0](https://a2a-protocol.org/v1.0.0/specification/) 的 C++ 实现，提供 A2A 客户端与服务器能力，支持基于 **HTTP + JSON-RPC** 的智能体间通信。
 
-- 构建 A2A 客户端：发现 Agent Card、发送消息、查询/取消任务、接收流式事件
+- 构建 A2A 客户端：发现 Agent Card、发送消息、列出可见任务、查询或取消任务、接收流式事件
 - 构建 A2A 服务器：注册 `AgentExecutor`、管理任务生命周期、暴露 JSON-RPC 端点
 - 支持多模态 `Part`、推送通知配置、请求拦截器、自定义 `TaskStore` 等扩展能力（详见示例与 API 文档）
 

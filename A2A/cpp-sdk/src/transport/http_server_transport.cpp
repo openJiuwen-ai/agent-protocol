@@ -126,9 +126,9 @@ void HttpServerTransport::HandleJsonRpcRequest(const Http::HttpRequest& req, con
 
     // Determine if this is a streaming request by checking the method
     if (IsStreamingMethod(req.body)) {
-        HandleStreamingRequest(req.body, ctx, headers_);
+        HandleStreamingRequest(req, ctx, headers_);
     } else {
-        HandleNonStreamingRequest(req.body, ctx, headers_);
+        HandleNonStreamingRequest(req, ctx, headers_);
     }
 }
 
@@ -146,13 +146,13 @@ bool HttpServerTransport::IsStreamingMethod(const std::string& reqBody) const
     return false;
 }
 
-void HttpServerTransport::HandleStreamingRequest(const std::string& reqBody, const Http::HttpRequestContext& ctx,
+void HttpServerTransport::HandleStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
     const std::map<std::string, std::string>& headersCopy)
 {
     // The handler runs on its own worker thread so the IO thread is not held for the whole
     // (potentially minutes-long) streaming response. The registry tracks the worker; it is
     // joined once finished - never detached, the body below captures this and handler_.
-    workerRegistry_.Spawn([this, reqBody, ctx, headersCopy]() mutable {
+    workerRegistry_.Spawn([this, req, ctx, headersCopy]() mutable {
         // Prepare initial response for streaming
         Http::HttpResponse response;
         SetCommonHeaders(response);
@@ -170,7 +170,10 @@ void HttpServerTransport::HandleStreamingRequest(const std::string& reqBody, con
         auto emitter = std::make_shared<StreamServerEmitter>(ctx, headersCopy, true);
         try {
             std::string unusedResp; // For streaming, response body is not used
-            handler_(reqBody, unusedResp, emitter);
+            const auto scope = config_.resolveTaskScope ? config_.resolveTaskScope(req.headers) :
+                config_.publicTaskScope;
+            emitter->SetTaskScope(scope);
+            handler_(req.body, unusedResp, emitter);
         } catch (const std::exception& e) {
             std::string error_msg = e.what() ? e.what() : "Unknown exception";
             A2A_LOG(A2A_LOG_LEVEL::ERROR, "streaming handler failed: " + error_msg);
@@ -190,16 +193,19 @@ void HttpServerTransport::HandleStreamingRequest(const std::string& reqBody, con
     });
 }
 
-void HttpServerTransport::HandleNonStreamingRequest(const std::string& reqBody, const Http::HttpRequestContext& ctx,
+void HttpServerTransport::HandleNonStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
     const std::map<std::string, std::string>& headersCopy)
 {
     // Dedicated worker thread for the same reason as the streaming path: the IO thread must
     // stay free while the handler produces the response. Tracked (and joined) by the registry.
-    workerRegistry_.Spawn([this, reqBody, ctx, headersCopy]() mutable {
+    workerRegistry_.Spawn([this, req, ctx, headersCopy]() mutable {
         std::string responseLocal;
         auto emitter = std::make_shared<StreamServerEmitter>(ctx, headersCopy);
         try {
-            handler_(reqBody, responseLocal, emitter);
+            const auto scope = config_.resolveTaskScope ? config_.resolveTaskScope(req.headers) :
+                config_.publicTaskScope;
+            emitter->SetTaskScope(scope);
+            handler_(req.body, responseLocal, emitter);
         } catch (const std::exception& e) {
             nlohmann::json err;
             err[JSON_FIELD_JSONRPC] = JSON_VERSION;

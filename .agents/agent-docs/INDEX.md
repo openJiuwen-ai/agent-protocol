@@ -14,8 +14,19 @@ generated: true
 
 | 模块 |
 |---|
+| [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [未分类](#module-unclassified) |
+
+<a id="module-A2A-cpp-sdk"></a>
+
+## A2A/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [D-20261209-1803-a2a-list-tasks-interop](designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) | D | A2A ListTasks 补齐与双向互通验收 | YiyangShao | — |
+| [F_20261209_1855_a2a_list_tasks](features/F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
+| [S_01_list_tasks](specs/A2A/S_01_list_tasks.md) | S | A2A ListTasks 契约 | YiyangShao | — |
 
 <a id="module-A4P-python-sdk-src-a4p"></a>
 
