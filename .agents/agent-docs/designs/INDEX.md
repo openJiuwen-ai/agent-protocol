@@ -14,7 +14,18 @@ generated: true
 
 | 模块 |
 |---|
+| [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+
+<a id="module-A2A-cpp-sdk"></a>
+
+## A2A/cpp-sdk
+
+### 开发中 (active)
+
+| ID | 标题 | 状态 | 作者 | 领域 | 更新日期 |
+|---|---|---|---|---|---|
+| [D-20261209-1803-a2a-list-tasks-interop](active/D-20261209-1803-a2a-list-tasks-interop/design.md) | A2A ListTasks 补齐与双向互通验收 | in-development | YiyangShao | protocol | 2026-12-09 |
 
 <a id="module-MCP-cpp-sdk"></a>
 

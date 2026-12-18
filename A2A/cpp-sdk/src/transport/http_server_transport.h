@@ -93,9 +93,9 @@ private:
     void SetupJsonRpcEndpoint(Server::RouteMap& routeMap);
     void SetupCardEndpoint(Server::RouteMap& routeMap);
     void HandleJsonRpcRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx);
-    void HandleStreamingRequest(const std::string& reqBody, const Http::HttpRequestContext& ctx,
+    void HandleStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
         const std::map<std::string, std::string>& headersCopy);
-    void HandleNonStreamingRequest(const std::string& reqBody, const Http::HttpRequestContext& ctx,
+    void HandleNonStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
         const std::map<std::string, std::string>& headersCopy);
     bool IsStreamingMethod(const std::string& reqBody) const;
 };

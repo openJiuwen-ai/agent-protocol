@@ -5,6 +5,8 @@
 #ifndef A2A_COMMON_TYPES_H
 #define A2A_COMMON_TYPES_H
 
+#include <future>
+#include <memory>
 #include <string>
 #include <variant>
 
@@ -15,6 +17,7 @@ namespace A2A {
 constexpr const char* METHOD_MESSAGE_SEND = "SendMessage";
 constexpr const char* METHOD_MESSAGE_STREAM = "SendStreamingMessage";
 constexpr const char* METHOD_TASK_GET = "GetTask";
+constexpr const char* METHOD_TASK_LIST = "ListTasks";
 constexpr const char* METHOD_TASK_CANCEL = "CancelTask";
 constexpr const char* METHOD_TASK_RESUBSCRIBE = "SubscribeToTask";
 constexpr const char* METHOD_TASK_PUSH_NOTIFICATION_CONFIG_SET = "CreateTaskPushNotificationConfig";
@@ -72,6 +75,7 @@ struct UserData {
     std::string method;
     bool isStream = false;
     bool valid = true;
+    std::shared_ptr<std::promise<ListTasksResponse>> listTasksPromise;
 };
 
 struct BaseResponse {

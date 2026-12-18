@@ -92,6 +92,10 @@ public:
     virtual std::future<Task> GetTask(const TaskQueryParams& params, const ClientCallContext* context = nullptr,
         int timeout = 0) = 0;
 
+    /** @brief List tasks visible to the caller. Unsupported clients report an error through the future. */
+    std::future<ListTasksResponse> ListTasks(const ListTasksRequest& params,
+        const ClientCallContext* context = nullptr, int timeout = 0);
+
     /**
      * @brief Cancel a task by ID (tasks/cancel).
      * @param[in] params   Task ID parameters.

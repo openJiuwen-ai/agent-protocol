@@ -7,6 +7,7 @@
 
 #include <functional>
 
+#include "error.h"
 #include "server/server_call_context.h"
 #include "utils_helpers.h"
 #include "types.h"
@@ -42,6 +43,11 @@ public:
     * @return task
     */
     virtual Task OnGetTask(const TaskQueryParams& params, std::shared_ptr<ServerCallContext> context = nullptr) = 0;
+
+    virtual ListTasksResponse OnListTasks(const ListTasksRequest&, const std::optional<TaskListScope>&)
+    {
+        throw A2AServerError("Task listing is not supported", static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION));
+    }
 
     /**
     * @brief cancel a task by task id params
