@@ -244,7 +244,7 @@ class AsyncA2XRegistryClient:
         for ds, sid in targets:
             try:
                 if permanent:
-                    await self._deregister_agent(ds, sid, timeout=timeout)
+                    await self.deregister_agent(ds, sid, timeout=timeout)
                 else:
                     await self._transport.request(
                         "DELETE", _i.heartbeat_path(ds, sid),
@@ -321,10 +321,7 @@ class AsyncA2XRegistryClient:
         )
         return _i.parse_agent_detail(resp)
 
-    async def deregister_agent(self, dataset: str, service_id: str) -> DeregisterResponse:
-        return await self._deregister_agent(dataset, service_id)
-
-    async def _deregister_agent(
+    async def deregister_agent(
         self, dataset: str, service_id: str, *, timeout: float | None = None,
     ) -> DeregisterResponse:
         self._assert_owned(dataset, service_id)

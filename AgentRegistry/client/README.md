@@ -445,13 +445,14 @@ while True:
 
 ---
 
-#### `deregister_agent(dataset, service_id)`
+#### `deregister_agent(dataset, service_id, *, timeout=None)`
 
 注销服务。成功后清本地 `_owned` + L1 endpoint 缓存。
 
 **输入**：
 - `dataset: str`
 - `service_id: str`
+- `timeout: float | None`，本次请求的超时秒数，省略或传 `None` 时使用客户端配置。
 
 **返回**：`DeregisterResponse(service_id, status)`，`status` 仅 `"deregistered"`（不存在的 sid 走 `NotFoundError` 分支，**不会返回 200 + `"not_found"`**）
 **错误**：
