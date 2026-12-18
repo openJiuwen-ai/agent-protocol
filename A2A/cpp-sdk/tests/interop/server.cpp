@@ -10,9 +10,13 @@
 
 #include "waiting_executor.h"
 
+#ifdef A2A_ENABLE_SQLITE
+#include "server/sqlite_task_store.h"
+#endif
+
 using namespace A2A;
 
-int main()
+int main(int argc, char** argv)
 {
     Server::HttpConfig config;
     config.ip = "127.0.0.1";
@@ -32,7 +36,14 @@ int main()
     card.defaultOutputModes = {"text/plain"};
     card.capabilities.streaming = true;
     card.supportedInterfaces = {endpoint};
-    auto server = Server::HttpServerBuilder::Build(config, card, {}, std::make_shared<WaitingExecutor>(), nullptr);
+    std::shared_ptr<Server::TaskStore> store;
+#ifdef A2A_ENABLE_SQLITE
+    constexpr int argsWithDatabase = 2;
+    if (argc == argsWithDatabase) {
+        store = Server::CreateSqliteTaskStore(argv[1]);
+    }
+#endif
+    auto server = Server::HttpServerBuilder::Build(config, card, {}, std::make_shared<WaitingExecutor>(), store);
     if (!server || server->Start() != 0) {
         return 1;
     }
