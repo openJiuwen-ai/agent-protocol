@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 import warnings
 
+import httpx
+
 from . import _internal as _i
 from .auth import resolve_credentials
 from .errors import (
@@ -44,6 +46,7 @@ class A2XRegistryClient:
         timeout: float = 30.0,
         api_key: str | None = None,
         ownership_file: Path | str | Literal[False] | None = None,
+        *, transport: httpx.BaseTransport | None = None,
     ) -> None:
         # Resolve credentials per the SDK's two-tier rule (see auth.py):
         # explicit args > cli_token.json. ``base_url=None`` causes the
@@ -56,6 +59,7 @@ class A2XRegistryClient:
         self._transport = HTTPTransport(
             base_url=self._base_url,
             timeout=timeout,
+            transport=transport,
             headers=_i.build_default_headers(api_key),
         )
         self._owned = OwnershipStore(
@@ -314,11 +318,11 @@ class A2XRegistryClient:
         for ds, sid in targets:
             try:
                 if permanent:
-                    self.deregister_agent(ds, sid)
+                    self.deregister_agent(ds, sid, timeout=timeout)
                 else:
                     self._transport.request(
                         "DELETE", _i.heartbeat_path(ds, sid),
-                        json={"permanent": False},
+                        json={"permanent": False}, timeout=timeout,
                     )
                 revoked.append((ds, sid))
             except Exception as exc:  # noqa: BLE001 — best-effort
@@ -430,10 +434,14 @@ class A2XRegistryClient:
         resp = self._transport.request("GET", _i.service_path(dataset, service_id))
         return _i.parse_agent_detail(resp)
 
-    def deregister_agent(self, dataset: str, service_id: str) -> DeregisterResponse:
+    def deregister_agent(
+        self, dataset: str, service_id: str, *, timeout: float | None = None,
+    ) -> DeregisterResponse:
         self._assert_owned(dataset, service_id)
         try:
-            resp = self._transport.request("DELETE", _i.service_path(dataset, service_id))
+            resp = self._transport.request(
+                "DELETE", _i.service_path(dataset, service_id), timeout=timeout,
+            )
         except NotFoundError:
             self._owned.remove(dataset, service_id)  # D3
             self._blank_endpoints.pop((dataset, service_id), None)
