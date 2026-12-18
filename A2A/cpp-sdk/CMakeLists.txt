@@ -28,6 +28,7 @@ endif()
 option(A2A_BUILD_CLIENT "Build A2A client components" ON)
 option(A2A_BUILD_SERVER "Build A2A server components" ON)
 option(A2A_ENABLE_EXAMPLES "Build example binaries" OFF)
+option(A2A_ENABLE_SQLITE "Build the SQLite server task store" OFF)
 option(A2A_ENABLE_TESTS "Build unit tests" OFF)
 option(A2A_ENABLE_COVERAGE "Enable code coverage instrumentation" OFF)
 
@@ -105,6 +106,12 @@ elseif(TARGET libcurl)
 endif()
 
 target_link_libraries(a2a PUBLIC ${_a2a_link_libs})
+if(A2A_ENABLE_SQLITE AND A2A_BUILD_SERVER)
+    find_package(SQLite3 3.24 REQUIRED)
+    target_sources(a2a_server PRIVATE src/server/sqlite/sqlite_task_store.cpp)
+    target_link_libraries(a2a_server PRIVATE SQLite::SQLite3)
+    target_link_libraries(a2a PRIVATE SQLite::SQLite3)
+endif()
 
 set_target_properties(a2a PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/output/lib

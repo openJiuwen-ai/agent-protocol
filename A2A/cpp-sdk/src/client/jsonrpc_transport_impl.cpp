@@ -330,11 +330,22 @@ int JsonRpcTransportImpl::Send(const std::string& requestId, const std::string& 
         std::lock_guard<std::mutex> lock(requestMutex_);
         requestData_[requestId] = userData;
     }
-    auto ret = conn_->SendMessage(data, headers, userData, timeout);
+    int ret;
+    try {
+        ret = conn_->SendMessage(data, headers, userData, timeout);
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
+        throw;
+    }
     if (ret != 0) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "ret: " + std::to_string(ret));
         std::lock_guard<std::mutex> lock(requestMutex_);
-        requestData_.erase(requestId);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
         throw std::runtime_error("transport exception");
     }
     return 0;
