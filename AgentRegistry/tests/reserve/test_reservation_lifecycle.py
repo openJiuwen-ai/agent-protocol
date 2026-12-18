@@ -14,6 +14,8 @@ coordination depends on them.
 
 from __future__ import annotations
 
+import pytest
+
 
 def test_reservation_lifecycle(lite_app, dataset, agent_card):
     sids = []
@@ -69,3 +71,23 @@ def test_reserve_zero_claims_nothing(lite_app, dataset):
     )
     assert r.status_code == 200, r.text
     assert len(r.json()["reservations"]) == 1
+
+
+@pytest.mark.parametrize("bad_ttl", ["abc", None, 1.5, True])
+def test_extend_rejects_non_integer_ttl(lite_app, dataset, bad_ttl):
+    """A non-integer ttl_seconds is a client error (400), never a 500."""
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations/nobody/extend",
+        json={"ttl_seconds": bad_ttl},
+    )
+    assert r.status_code == 400, r.text
+    assert "ttl_seconds" in r.json()["detail"]
+
+
+def test_extend_accepts_numeric_string_ttl(lite_app, dataset):
+    """Numeric strings are parsed as ints; the missing lease is a 404."""
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations/nobody/extend",
+        json={"ttl_seconds": "60"},
+    )
+    assert r.status_code == 404, r.text
