@@ -443,9 +443,12 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
 
     @staticmethod
     def _convert_tool_choice(tool_choice: Any) -> Dict[str, Any]:
-        """OpenAI tool_choice -> Anthropic tool_choice"""
+        """OpenAI tool_choice -> Anthropic tool_choice.
+
+        OpenAI "required"（必须调用至少一个工具）与 "any" 同义，对应 {"type": "any"}。
+        """
         if isinstance(tool_choice, str):
-            if tool_choice == "any":
+            if tool_choice in ("any", "required"):
                 return {"type": "any"}
             elif tool_choice == "none":
                 return {"type": "none"}
@@ -455,6 +458,8 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
             if tc_type == "function":
                 func = tool_choice.get("function", {})
                 return {"type": "tool", "name": func.get("name", "")}
-            if tc_type in ("auto", "any", "none"):
+            if tc_type in ("any", "required"):
+                return {"type": "any"}
+            if tc_type in ("auto", "none"):
                 return {"type": tc_type}
         return {"type": "auto"}
