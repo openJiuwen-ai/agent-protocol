@@ -8,7 +8,8 @@
 - 流式增量解析
 
 围栏内容用 JSONDecoder.raw_decode 解码，避免 JSON 字符串内部的三反引号
-把块提前截断。闭合围栏必须出现在该值之后。
+把块提前截断。闭合围栏必须出现在该值之后。已闭合但不是单个 JSON 值的
+json 围栏整段屏蔽，裸扫描不再进入。截断的对象或数组视为未完成，不向内部取子值。
 """
 import json
 from typing import Any, AsyncIterator, List, Optional, Tuple, Union
@@ -23,6 +24,9 @@ _FENCE_LANG_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+#-"
 )
 _JSON_WS = set(" \t\n\r")
+_JSON_LITERALS = ("true", "false", "null")
+# 数字在这些尾巴上还可能被后续 chunk 补全：1. / 1e / 1e+ / 1E-。
+_INCOMPLETE_NUMBER_TAILS = frozenset({".", "e", "E", "e+", "e-", "E+", "E-"})
 
 
 def _skip_ws(text: str, index: int) -> int:
@@ -38,11 +42,36 @@ def _is_json_fence_lang(lang: str) -> bool:
     return lang == "" or lang.lower() == "json"
 
 
+def _closed_token(tail: str) -> Optional[str]:
+    """去掉尾部空白后的记号。中间夹了空白就不是被截断的字面量或数字。"""
+    core = tail.rstrip(" \t\n\r")
+    if any(ch in _JSON_WS for ch in core):
+        return None
+    return core
+
+
+def _is_cut_off_literal(core: str) -> bool:
+    """core 是 true / false / null 没写完的前缀。"""
+    for word in _JSON_LITERALS:
+        if word.startswith(core) and len(core) < len(word):
+            return True
+    return False
+
+
+def _is_cut_off_number(text: str, pos: int, core: str) -> bool:
+    """数字停在 1. / 1e / 1e+ 这类还能补一位的位置。"""
+    if core not in _INCOMPLETE_NUMBER_TAILS or pos <= 0:
+        return False
+    return text[pos - 1].isdigit()
+
+
 def _is_incomplete_json(text: str, err: json.JSONDecodeError) -> bool:
     """当前缓冲是否只是还没写完的 JSON，而不是已经确定非法。
 
+    截断型错误要整段留下：后面为空、字符串未闭合、转义写到一半、缺收尾符、
+    Expecting value 且尾巴是 true/false/null 的前缀，以及未完成的数字
+    （- / 1. / 1e / 1e+）。这类失败不能再向容器内部取子值。
     未结束的字符串必须继续等待：字符串里的 ``` 不能当成围栏结束。
-    截断在 unicode 转义末尾时同样等待，后续 chunk 仍可能补全。
     """
     if err.msg.startswith("Unterminated string"):
         return True
@@ -51,6 +80,14 @@ def _is_incomplete_json(text: str, err: json.JSONDecodeError) -> bool:
         return True
     if err.msg.startswith("Invalid \\u") or err.msg.startswith("Invalid \\escape"):
         if '"' not in tail and len(tail) <= 6:
+            return True
+    core = _closed_token(tail)
+    if core:
+        if err.msg.startswith("Expecting value") and (
+            core == "-" or _is_cut_off_literal(core)
+        ):
+            return True
+        if _is_cut_off_number(text, err.pos, core):
             return True
     return False
 
@@ -121,7 +158,7 @@ def _inspect_fence(
         ("value", value, end_index)  完整 JSON 围栏
         ("skip", end_index, mask)    跳过已闭合、但不是单个 JSON 值的围栏。
                                      mask 为 True 时，裸 JSON 扫描不再进入该区间
-                                     （其他语言的代码块）。
+                                     （其他语言的代码块，以及无效的 json 围栏）。
         ("wait",)                    流里还没写完
         ("miss",)                    这个 opener 不消耗，从后面继续找
     """
@@ -155,7 +192,8 @@ def _inspect_fence(
         close = text.find(_FENCE, content_start)
         if close < 0:
             return ("miss",) if at_end else ("wait",)
-        return ("skip", close + len(_FENCE), False)
+        # 围栏已经闭合，但里面不是一个 JSON 值：整段屏蔽，避免裸扫描捞到内部对象。
+        return ("skip", close + len(_FENCE), True)
 
     closer_end = _closer_after_value(text, value_end)
     if closer_end is not None:
@@ -168,7 +206,8 @@ def _inspect_fence(
     close = text.find(_FENCE, value_end)
     if close < 0:
         return ("miss",) if at_end else ("wait",)
-    return ("skip", close + len(_FENCE), False)
+    # 值后面还有别的内容，围栏不是单个 JSON 值，同样整段屏蔽。
+    return ("skip", close + len(_FENCE), True)
 
 
 def _first_fenced_json(
@@ -176,7 +215,7 @@ def _first_fenced_json(
 ) -> Tuple[bool, Any, List[Tuple[int, int]]]:
     """按顺序返回第一个可解析的 JSON 围栏。
 
-    同时收集其他语言的已闭合围栏区间，避免裸扫描把代码里的对象当成结果。
+    同时收集被屏蔽的已闭合围栏，避免裸扫描进入代码块或无效 json 围栏。
     """
     spans: List[Tuple[int, int]] = []
     pos = 0
@@ -208,20 +247,68 @@ def _covered(index: int, spans: List[Tuple[int, int]]) -> bool:
     return False
 
 
+def _failed_container_resume(text: str, start: int, *, at_end: bool) -> Optional[int]:
+    """确定非法的容器从哪里继续扫。
+
+    按字符串和括号深度跳过配好的 {...} / [...]，避免从它内部捞子对象。
+    括号还没配对时：流未结束就返回 None（继续等），流结束则只前进一步。
+    中途遇到对不上的收尾符时无法确认区间，同样只前进一步。
+    """
+    if start >= len(text) or text[start] not in "{[":
+        return start + 1
+    stack = ["}" if text[start] == "{" else "]"]
+    in_string = False
+    escape = False
+    index = start + 1
+    length = len(text)
+    while index < length:
+        ch = text[index]
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch == "{":
+            stack.append("}")
+        elif ch == "[":
+            stack.append("]")
+        elif ch in "}]":
+            if ch != stack[-1]:
+                return start + 1
+            stack.pop()
+            if not stack:
+                return index + 1
+        index += 1
+    if not at_end:
+        return None
+    return start + 1
+
+
 def _first_bare_container(
     text: str,
     decoder: json.JSONDecoder,
     spans: List[Tuple[int, int]],
 ) -> Any:
-    """从正文里取第一个合法的 JSON 对象或数组。"""
+    """从正文里取第一个合法的 JSON 对象或数组。
+
+    截断的对象或数组直接放弃，不再向里面找子节点。已经确定非法的容器
+    跳过自身区间，以便后面的合法对象仍能被取到。
+    """
     index = 0
     length = len(text)
     while index < length:
         if text[index] in "{[" and not _covered(index, spans):
             try:
                 value, _end = decoder.raw_decode(text, index)
-            except json.JSONDecodeError:
-                index += 1
+            except json.JSONDecodeError as exc:
+                if _is_incomplete_json(text, exc):
+                    return None
+                resume = _failed_container_resume(text, index, at_end=True)
+                index = index + 1 if resume is None or resume <= index else resume
                 continue
             return value
         index += 1
@@ -248,24 +335,27 @@ def _next_stream_value(
 
     返回 ("yield", value, rest)、("skip", rest) 或 ("wait",)。
     裸标量不在这里解析，留给流结束时一次性解码，避免把分片数字截断。
+    截断的对象或数组即使流已经结束也整段留下，不向内部取子值。
     """
     if not buffer:
         return ("wait",)
 
-    search_from = 0
+    index = 0
     if buffer[0] in "{[":
         try:
             value, end = decoder.raw_decode(buffer)
         except json.JSONDecodeError as exc:
-            # 未写完的对象/数组要整段留下。此时不能再向后找围栏，
-            # 否则字符串内部的 ``` 会被当成代码块。
-            if not at_end and _is_incomplete_json(buffer, exc):
+            # 未写完的对象/数组要整段留下。此时不能再向后找围栏或子节点，
+            # 否则字符串内部的 ``` 会被当成代码块，截断流也会吐出内部对象。
+            if _is_incomplete_json(buffer, exc):
                 return ("wait",)
+            resume = _failed_container_resume(buffer, 0, at_end=at_end)
+            if resume is None:
+                return ("wait",)
+            index = resume
         else:
             return ("yield", value, buffer[end:])
-        search_from = 1
 
-    index = search_from
     length = len(buffer)
     while index < length:
         fence_at = buffer.find(_FENCE, index)
@@ -288,9 +378,12 @@ def _next_stream_value(
         try:
             value, end = decoder.raw_decode(buffer, brace_at)
         except json.JSONDecodeError as exc:
-            if not at_end and _is_incomplete_json(buffer, exc):
+            if _is_incomplete_json(buffer, exc):
                 return ("wait",)
-            index = brace_at + 1
+            resume = _failed_container_resume(buffer, brace_at, at_end=at_end)
+            if resume is None:
+                return ("wait",)
+            index = brace_at + 1 if resume <= brace_at else resume
             continue
         return ("yield", value, buffer[end:])
 
