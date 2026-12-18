@@ -1219,6 +1219,16 @@ class TestAnthropicStreamChunk:
 
 
 class TestAnthropicToolChoice:
+    def setup_method(self):
+        self.adapter = AnthropicProviderAdapter()
+        self.dep = Deployment(
+            id="test-anthropic",
+            model_name="claude-3-opus",
+            api_key="sk-ant-test",
+            api_base="https://api.anthropic.com",
+            provider="anthropic",
+        )
+
     def test_convert_tool_choice_function_dict(self):
         result = AnthropicProviderAdapter._convert_tool_choice(
             {"type": "function", "function": {"name": "get_weather"}}
@@ -1237,9 +1247,65 @@ class TestAnthropicToolChoice:
         result = AnthropicProviderAdapter._convert_tool_choice({"type": "none"})
         assert result == {"type": "none"}
 
+    def test_convert_tool_choice_required_string(self):
+        """OpenAI tool_choice='required' 必须调用工具，对应 Anthropic {"type": "any"}。"""
+        assert AnthropicProviderAdapter._convert_tool_choice("required") == {"type": "any"}
+
+    def test_convert_tool_choice_required_dict(self):
+        """{"type": "required"} 与字符串 "required" 同样映射为 Anthropic any。"""
+        result = AnthropicProviderAdapter._convert_tool_choice({"type": "required"})
+        assert result == {"type": "any"}
+
+    def test_convert_tool_choice_unknown_string_fallback_auto(self):
+        assert AnthropicProviderAdapter._convert_tool_choice("something_else") == {"type": "auto"}
+
     def test_convert_tool_choice_unknown_type_fallback_auto(self):
         result = AnthropicProviderAdapter._convert_tool_choice({"type": "something_else"})
         assert result == {"type": "auto"}
+
+    def test_transform_request_tool_choice_required_string(self):
+        """transform_request 原样把字符串 required 交给 _convert_tool_choice。"""
+        result = self.adapter.transform_request(
+            model="claude-3-opus",
+            messages=[{"role": "user", "content": "Hi"}],
+            deployment=self.dep,
+            tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+            tool_choice="required",
+        )
+        assert result["tool_choice"] == {"type": "any"}
+
+    def test_transform_request_tool_choice_required_dict(self):
+        result = self.adapter.transform_request(
+            model="claude-3-opus",
+            messages=[{"role": "user", "content": "Hi"}],
+            deployment=self.dep,
+            tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+            tool_choice={"type": "required"},
+        )
+        assert result["tool_choice"] == {"type": "any"}
+
+    def test_transform_request_tool_choice_auto_any_none(self):
+        """auto / any / none 经 transform_request 后语义不变。"""
+        tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
+        cases = (
+            ("auto", {"type": "auto"}),
+            ("any", {"type": "any"}),
+            ("none", {"type": "none"}),
+            ({"type": "auto"}, {"type": "auto"}),
+            ({"type": "any"}, {"type": "any"}),
+            ({"type": "none"}, {"type": "none"}),
+            ("unknown", {"type": "auto"}),
+            ({"type": "something_else"}, {"type": "auto"}),
+        )
+        for choice, expected in cases:
+            result = self.adapter.transform_request(
+                model="claude-3-opus",
+                messages=[{"role": "user", "content": "Hi"}],
+                deployment=self.dep,
+                tools=tools,
+                tool_choice=choice,
+            )
+            assert result["tool_choice"] == expected
 
 
 # =========================================================================
@@ -1394,6 +1460,16 @@ class TestAnthropicResponseFinishReasons:
 
 
 class TestGeminiToolChoice:
+    def setup_method(self):
+        self.adapter = GeminiProviderAdapter()
+        self.dep = Deployment(
+            id="test-gemini",
+            model_name="gemini-1.5-pro",
+            api_key="google-test-key",
+            api_base="https://generativelanguage.googleapis.com",
+            provider="google-gemini",
+        )
+
     def test_convert_tool_choice_function_dict(self):
         result = GeminiProviderAdapter._convert_tool_choice(
             {"type": "function", "function": {"name": "get_weather"}}
@@ -1401,17 +1477,91 @@ class TestGeminiToolChoice:
         assert result["functionCallingConfig"]["mode"] == "AUTO"
         assert result["functionCallingConfig"]["allowedFunctionNames"] == ["get_weather"]
 
+    def test_convert_tool_choice_auto_string(self):
+        result = GeminiProviderAdapter._convert_tool_choice("auto")
+        assert result["functionCallingConfig"]["mode"] == "AUTO"
+
+    def test_convert_tool_choice_auto_dict(self):
+        result = GeminiProviderAdapter._convert_tool_choice({"type": "auto"})
+        assert result["functionCallingConfig"]["mode"] == "AUTO"
+
     def test_convert_tool_choice_none_string(self):
         result = GeminiProviderAdapter._convert_tool_choice("none")
+        assert result["functionCallingConfig"]["mode"] == "NONE"
+
+    def test_convert_tool_choice_none_dict(self):
+        result = GeminiProviderAdapter._convert_tool_choice({"type": "none"})
         assert result["functionCallingConfig"]["mode"] == "NONE"
 
     def test_convert_tool_choice_any_string(self):
         result = GeminiProviderAdapter._convert_tool_choice("any")
         assert result["functionCallingConfig"]["mode"] == "ANY"
 
+    def test_convert_tool_choice_any_dict(self):
+        result = GeminiProviderAdapter._convert_tool_choice({"type": "any"})
+        assert result["functionCallingConfig"]["mode"] == "ANY"
+
+    def test_convert_tool_choice_required_string(self):
+        """OpenAI tool_choice='required' 必须调用工具，对应 Gemini mode=ANY。"""
+        result = GeminiProviderAdapter._convert_tool_choice("required")
+        assert result == {"functionCallingConfig": {"mode": "ANY"}}
+
+    def test_convert_tool_choice_required_dict(self):
+        """{"type": "required"} 与字符串 "required" 同样映射为 ANY。"""
+        result = GeminiProviderAdapter._convert_tool_choice({"type": "required"})
+        assert result == {"functionCallingConfig": {"mode": "ANY"}}
+
+    def test_convert_tool_choice_unknown_string_fallback_auto(self):
+        result = GeminiProviderAdapter._convert_tool_choice("something_else")
+        assert result["functionCallingConfig"]["mode"] == "AUTO"
+
     def test_convert_tool_choice_unknown_type_fallback_auto(self):
         result = GeminiProviderAdapter._convert_tool_choice({"type": "invalid"})
         assert result["functionCallingConfig"]["mode"] == "AUTO"
+
+    def test_transform_request_tool_choice_required_string(self):
+        """transform_request 原样把字符串 required 交给 _convert_tool_choice。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[{"role": "user", "content": "Hi"}],
+            deployment=self.dep,
+            tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+            tool_choice="required",
+        )
+        assert result["tool_config"] == {"functionCallingConfig": {"mode": "ANY"}}
+
+    def test_transform_request_tool_choice_required_dict(self):
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[{"role": "user", "content": "Hi"}],
+            deployment=self.dep,
+            tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+            tool_choice={"type": "required"},
+        )
+        assert result["tool_config"] == {"functionCallingConfig": {"mode": "ANY"}}
+
+    def test_transform_request_tool_choice_auto_any_none(self):
+        """auto / any / none / 未知值经 transform_request 后语义不变。"""
+        tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
+        cases = (
+            ("auto", "AUTO"),
+            ("any", "ANY"),
+            ("none", "NONE"),
+            ({"type": "auto"}, "AUTO"),
+            ({"type": "any"}, "ANY"),
+            ({"type": "none"}, "NONE"),
+            ("unknown", "AUTO"),
+            ({"type": "invalid"}, "AUTO"),
+        )
+        for choice, mode in cases:
+            result = self.adapter.transform_request(
+                model="gemini-1.5-pro",
+                messages=[{"role": "user", "content": "Hi"}],
+                deployment=self.dep,
+                tools=tools,
+                tool_choice=choice,
+            )
+            assert result["tool_config"]["functionCallingConfig"]["mode"] == mode
 
 
 # =========================================================================
