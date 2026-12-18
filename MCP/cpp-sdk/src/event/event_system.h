@@ -151,6 +151,11 @@ public:
 
     /**
      * @brief Stop the event loop.
+     * @param runInCallback When true, break the loop and return without joining
+     *        eventThread. Concurrent Stop(false) callers share a single joiner.
+     *        Stop(false) repeats loopbreak until the loop thread clears its id
+     *        (or the retry budget runs out), then joins. A single break can be
+     *        dropped if it is issued after the running_ check and before dispatch.
      */
     void Stop(bool runInCallback = false);
 
@@ -163,6 +168,9 @@ public:
 private:
     int ToEventFd(int eventId);
     bool RemoveEventInternal(int eventId, bool closeFd);
+    void RunEventLoop();
+    void StartBackgroundLoop();
+    void JoinEventThread();
 
     struct Impl;
     std::unique_ptr<Impl> impl_;
