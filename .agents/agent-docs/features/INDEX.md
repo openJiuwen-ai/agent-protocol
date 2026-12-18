@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
+| [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
 
 <a id="module-A2A-cpp-sdk"></a>
 
@@ -24,3 +25,11 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1855_a2a_list_tasks](F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](../designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
 | [F_20261215_1731_a2a_sqlite](F_20261215_1731_a2a_sqlite.md) | F | A2A SQLite 任务存储 | YiyangShao | [D-20261215-1705-a2a-sqlite-task-store](../designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) |
+
+<a id="module-MCP-cpp-sdk"></a>
+
+## MCP/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261215_1558_mcp_interop](F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](../designs/active/D-20261215-1421-mcp-interop/design.md) |

@@ -17,6 +17,7 @@ generated: true
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
+| [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -47,6 +48,15 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261209_1606_client_shutdown_timeout](bugfix/AgentRegistry/B_20261209_1606_client_shutdown_timeout.md) | B | Registry 客户端关闭请求使用调用级超时 | YiyangShao | 无独立 D：修复现有 shutdown 超时参数，接口依据为客户端 README 和同步方法文档。 |
+
+<a id="module-MCP-cpp-sdk"></a>
+
+## MCP/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) | D | MCP 版本发现、旧版兼容与双向互通 | YiyangShao | — |
+| [F_20261215_1558_mcp_interop](features/F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) |
 
 <a id="module-unclassified"></a>
 

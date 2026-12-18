@@ -356,7 +356,9 @@ void ServerManager::HandleRequest(const HttpRequest& request, RequestContext& co
         MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Authentication and authorization successful");
     }
 
-    if (streamableConfig_.stateless) {
+    const auto version = request.headers.find("mcp-protocol-version");
+    if (streamableConfig_.stateless ||
+        (version != request.headers.end() && version->second == DISCOVERY_VERSION)) {
         HandleRequestStateless(request, context);
     } else {
         HandleRequestStateful(request, context);

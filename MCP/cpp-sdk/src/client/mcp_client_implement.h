@@ -156,6 +156,8 @@ private:
 
     // Configuration
     ClientConfig config_;
+    std::mutex initializationMutex_;
+    std::shared_future<std::shared_ptr<InitializeResult>> discovery_;
     std::atomic<bool> initialized_{false};
     // True only while the first recovery (the one Initialize() waits for) is still running.
     // Set before initialized_ when a store is configured, and cleared after RunRecovery

@@ -34,6 +34,7 @@ public:
 
     // Initialize session with the server (send initialize request and wait response)
     std::future<std::shared_ptr<InitializeResult>> Initialize();
+    void CancelDiscovery();
 
     // Send a ping request and wait for a response
     std::future<std::shared_ptr<EmptyResult>> SendPing();
@@ -154,6 +155,13 @@ private:
     std::function<bool(const std::string&)> send_raw_;
 
     // Build client capabilities for initialize request.
+    using InitPromise = std::promise<std::shared_ptr<InitializeResult>>;
+    void CompleteInitialization(const std::shared_ptr<InitPromise>& promise, const std::shared_ptr<Result>& resultPtr);
+    void FinishDiscovery(std::shared_ptr<InitializeResult> result, std::exception_ptr error);
+    std::mutex discoveryMutex_;
+    std::vector<std::shared_ptr<InitPromise>> waiters_;
+    std::shared_ptr<InitializeResult> discovered_;
+    std::exception_ptr discoveryError_;
     ClientCapabilities BuildClientCapabilities() const;
 
     // Handle roots/list request. This is used when the server asks the client to

@@ -676,9 +676,10 @@ int main(int argc, char** argv)
             asyncResParams.description = std::cref(asyncResDesc);
             std::string asyncResMimeType = RESOURCE_MIME_TYPE;
             asyncResParams.mimeType = std::cref(asyncResMimeType);
-            server->AddResource("async_" + std::string(RESOURCE_URI), "async_" + std::string(RESOURCE_NAME),
+            const std::string asyncUri = std::string(RESOURCE_URI) + "/async";
+            server->AddResource(asyncUri, "async_" + std::string(RESOURCE_NAME),
                                 asyncReadFunc, asyncResParams);
-            MCP_LOG(MCP_LOG_LEVEL_INFO, std::string("add async resource success: async_") + RESOURCE_URI);
+            MCP_LOG(MCP_LOG_LEVEL_INFO, "add async resource success: " + asyncUri);
         } catch (const std::exception &e) {
             MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("add async resource failed: ") + e.what());
         }
