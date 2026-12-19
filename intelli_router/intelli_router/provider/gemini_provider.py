@@ -136,9 +136,14 @@ class GeminiProviderAdapter(BaseProviderAdapter):
         model: str,
         deployment: Deployment,
     ) -> Optional[Dict[str, Any]]:
-        candidates = chunk.get("candidates", [])
+        usage = self._openai_usage_from_metadata(chunk.get("usageMetadata"))
+        candidates = chunk.get("candidates") or []
         if not candidates:
-            return None
+            # 用量经常单独出现在没有 candidates 的最后一个 chunk 上。
+            if usage is None:
+                return None
+            return self._build_chunk_response(model=model, delta={}, usage=usage)
+
         candidate = candidates[0]
         parts = (candidate.get("content") or {}).get("parts", [])
         finish = candidate.get("finishReason")
@@ -160,7 +165,7 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                     },
                 })
 
-        if not text and not tool_calls_delta and not finish:
+        if not text and not tool_calls_delta and not finish and usage is None:
             return None
 
         delta: Dict[str, Any] = {}
@@ -173,7 +178,49 @@ class GeminiProviderAdapter(BaseProviderAdapter):
             model=model,
             delta=delta,
             finish_reason=self.FINISH_REASON_MAP.get(finish, None),
+            usage=usage,
         )
+
+    @staticmethod
+    def _openai_usage_from_metadata(usage_metadata: Any) -> Optional[Dict[str, Any]]:
+        """把 Gemini usageMetadata 转成 OpenAI usage。没有统计时返回 None。
+
+        candidatesTokenCount 只计候选正文，不含 thoughtsTokenCount。
+        官方 totalTokenCount = prompt + candidates + toolUsePrompt + thoughts。
+        OpenAI 的 completion_tokens 含推理 token，所以把 thoughts 加进
+        completion，并写入 completion_tokens_details.reasoning_tokens。
+        totalTokenCount 缺失时用 prompt_tokens + completion_tokens。
+        """
+        if not isinstance(usage_metadata, dict) or not usage_metadata:
+            return None
+
+        def _count(key: str) -> Optional[int]:
+            if key not in usage_metadata:
+                return None
+            value = usage_metadata[key]
+            if value is None or isinstance(value, bool):
+                return None
+            try:
+                return max(int(value), 0)
+            except (TypeError, ValueError):
+                return None
+
+        prompt_tokens = _count("promptTokenCount") or 0
+        candidates_tokens = _count("candidatesTokenCount") or 0
+        thoughts_tokens = _count("thoughtsTokenCount") or 0
+        completion_tokens = candidates_tokens + thoughts_tokens
+        total_tokens = _count("totalTokenCount")
+        if total_tokens is None:
+            total_tokens = prompt_tokens + completion_tokens
+
+        usage: Dict[str, Any] = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+        }
+        if thoughts_tokens:
+            usage["completion_tokens_details"] = {"reasoning_tokens": thoughts_tokens}
+        return usage
 
     def _extract_system(
         self,
