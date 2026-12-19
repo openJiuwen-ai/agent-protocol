@@ -11,6 +11,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from a2x_registry.register.agent_card import (
+    _PinnedHTTPConnection,
+    _PinnedHTTPHandler,
+    _PinnedHTTPSConnection,
+    _PinnedHTTPSHandler,
     _SafeRedirectHandler,
     _read_bounded,
     _resolve_host_with_timeout,
@@ -207,3 +211,81 @@ class TestFetchAgentCardHardening:
         assert resp.read_calls == 0
         assert resp.read1_calls >= 2
         assert elapsed < 1.0, f"Trickle response blocked reader for {elapsed:.2f}s"
+
+    def test_pinned_http_and_https_connections_connect_to_validated_ip_and_keep_sni(self):
+        pinned = {("agent.example.com", 80): "93.184.216.34", ("agent.example.com", 443): "93.184.216.34"}
+        fake_sock = MagicMock()
+
+        with patch("a2x_registry.register.agent_card.socket.create_connection", return_value=fake_sock) as mock_conn:
+            http_conn = _PinnedHTTPConnection("agent.example.com", 80, timeout=5, pinned_ips=pinned)
+            http_conn.connect()
+        mock_conn.assert_called_once_with(("93.184.216.34", 80), 5, None)
+
+        fake_ctx = MagicMock()
+        fake_ctx.wrap_socket.return_value = MagicMock()
+        with patch("a2x_registry.register.agent_card.socket.create_connection", return_value=fake_sock) as mock_conn2:
+            https_conn = _PinnedHTTPSConnection(
+                "agent.example.com",
+                443,
+                timeout=5,
+                context=fake_ctx,
+                pinned_ips=pinned,
+            )
+            https_conn.connect()
+        mock_conn2.assert_called_once_with(("93.184.216.34", 443), 5, None)
+        fake_ctx.wrap_socket.assert_called_once_with(fake_sock, server_hostname="agent.example.com")
+
+    def test_redirect_handler_pins_validated_ip_and_enforces_shared_deadline(self):
+        pinned: dict[tuple[str, int], str] = {}
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        handler = _SafeRedirectHandler(
+            allow_private_networks=False,
+            timeout=5.0,
+            deadline=time.monotonic() + 5.0,
+            pinned_ips=pinned,
+        )
+        req = MagicMock()
+        req.full_url = "https://origin.example.com/card.json"
+        req.get_method.return_value = "GET"
+        req.headers = {}
+        req.unredirected_hdrs = {}
+        with patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr):
+            handler.redirect_request(
+                req,
+                None,
+                302,
+                "Found",
+                {},
+                "https://redir.example.com/card.json",
+            )
+        assert pinned[("redir.example.com", 443)] == "93.184.216.34"
+
+        expired_handler = _SafeRedirectHandler(
+            allow_private_networks=False,
+            timeout=5.0,
+            deadline=time.monotonic() - 0.01,
+            pinned_ips=pinned,
+        )
+        with pytest.raises(TimeoutError, match="redirect validation"):
+            expired_handler.redirect_request(
+                req,
+                None,
+                302,
+                "Found",
+                {},
+                "https://redir.example.com/card.json",
+            )
+
+    def test_fetch_installs_pinned_handlers_and_records_validated_ip(self):
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        payload = json.dumps({"name": "PinnedCheck", "description": "ok"}).encode("utf-8")
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = _mock_response(payload)
+        with (
+            patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr),
+            patch("a2x_registry.register.agent_card.build_opener", return_value=mock_opener) as mock_build,
+        ):
+            fetch_agent_card("https://agent.example.com/.well-known/agent.json")
+        handlers = mock_build.call_args.args
+        assert any(isinstance(h, _PinnedHTTPHandler) for h in handlers)
+        assert any(isinstance(h, _PinnedHTTPSHandler) for h in handlers)
