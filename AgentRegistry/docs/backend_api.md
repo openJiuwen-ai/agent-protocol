@@ -119,6 +119,7 @@ API 由 4 个路由模块 + 1 个应用级端点组成：
 | `name` | 是 | 数据集名 |
 | `embedding_model` | 否 | 嵌入模型（默认 `"all-MiniLM-L6-v2"`） |
 | `formats` | 否 | `{类型: min_version}` 映射。可选类型：`generic` / `a2a` / `skill`。省略 → 三种全开，均从 `v0.0` 起接受。 |
+| `lease_config` | 否 | 心跳租约配置。要求 `1 <= min_ttl <= max_ttl` 且 `grace_period >= 0`。超出范围时返回 400，不创建数据集，修正后可用原名重试。 |
 
 未列出的类型会被注册端直接拒绝；未知类型 / 版本会被静默丢弃。若 `formats` 正规化后为空集合，返回 400。
 

@@ -32,6 +32,7 @@ from a2x_registry.register.models import (
     RegisterResponse, DeregisterResponse, SkillResponse, UpdateResponse,
 )
 from a2x_registry.register.service import RegistryService
+from a2x_registry.register.store import validate_lease_bounds
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -120,7 +121,7 @@ class _InlineLeaseConfig(BaseModel):
     can create + configure heartbeat in one HTTP request (symmetric with
     ``auth_required`` already being a top-level field). Validation logic
     (bound sanity) is identical — both paths converge in
-    ``RegistryStore.write_lease_config``.
+    ``validate_lease_bounds``.
     """
 
     enabled: bool = True
@@ -193,22 +194,22 @@ async def create_dataset(
             store.audit("permission.denied", reason="admin_required",
                         principal_id=ctx.principal_id, role=ctx.role)
             raise HTTPException(403, "Admin role required to create auth-required namespace")
+    # Reject invalid bounds before create_dataset reserves the name on disk.
+    lease = req.lease_config
+    if lease is not None:
+        try:
+            validate_lease_bounds(lease.min_ttl, lease.max_ttl, lease.grace_period)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     await _run(
         svc.create_dataset,
         req.name, req.embedding_model, req.formats, req.auth_required,
     )
-    # Inline lease config: same write path as POST /{ds}/lease-config so
-    # bounds validation + cache invalidation are identical. Atomic enough
-    # for practical purposes — the dataset directory exists by this point,
-    # and a failure mid-write here leaves the namespace as anonymous +
-    # heartbeat-disabled (caller can retry the lease-config call later).
-    if req.lease_config is not None:
+    if lease is not None:
         await _run(
             svc_set_lease_config, req.name,
-            req.lease_config.enabled,
-            req.lease_config.min_ttl,
-            req.lease_config.max_ttl,
-            req.lease_config.grace_period,
+            lease.enabled, lease.min_ttl, lease.max_ttl, lease.grace_period,
         )
     # Echo back the *resolved* embedding model (None → default) by re-reading
     # the persisted vector_config — single source of truth for what's on disk.
@@ -223,7 +224,7 @@ async def create_dataset(
     # Surface the lease config in the response only if it was set inline —
     # otherwise omit the key entirely so legacy callers see the exact same
     # response shape as before.
-    if req.lease_config is not None:
+    if lease is not None:
         response["lease_config"] = svc.get_lease_config(req.name)
     return response
 
