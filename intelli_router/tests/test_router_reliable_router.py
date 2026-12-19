@@ -9,6 +9,8 @@ from intelli_router.strategy.simple_shuffle import SimpleShuffleStrategy
 from intelli_router.strategy.adaptive import AdaptiveStrategy
 from intelli_router.core.deployment import Deployment, DeploymentStatus
 from intelli_router.observability.events import RoutingEventType
+from intelli_router.observability.metrics import MetricsCollector
+from intelli_router.types import AssistantMessageChunk
 from intelli_router.utils.exceptions import (
     AllDeploymentsFailed,
     DeploymentAuthError,
@@ -1295,3 +1297,307 @@ async def test_completion_with_explicit_deployment_merges_request_defaults(
     assert captured["max_tokens"] == 100
     assert "session_id" not in captured
     assert "temperature" not in captured or captured["temperature"] == 0.7
+
+
+# -------- split usage across stream chunks --------
+#
+# Anthropic 把用量拆到两片：message_start 带 prompt/cache 且
+# completion=0，message_delta 带 completion 且把未再上报的 prompt
+# 填 0。最后一片覆盖会让 STREAM_SUCCEEDED / MetricsCollector /
+# state 把 prompt_tokens 记成 0。
+
+_SPLIT_START_USAGE = {
+    "prompt_tokens": 1600,
+    "completion_tokens": 0,
+    "total_tokens": 1600,
+    "cache_tokens": 500,
+    "cache_read_tokens": 500,
+    "cache_write_tokens": 100,
+    "cache_creation_input_tokens": 100,
+    "cache_miss_tokens": 1100,
+    "cache_status": "observed",
+    "cache_source": "provider_usage",
+    "cache_authoritative": True,
+}
+_SPLIT_DELTA_USAGE = {
+    "prompt_tokens": 0,
+    "completion_tokens": 42,
+    "total_tokens": 42,
+    "cache_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_miss_tokens": 0,
+    "cache_status": "observed",
+    "cache_source": "provider_usage",
+    "cache_authoritative": True,
+}
+
+
+def _split_usage_chunks():
+    """message_start（prompt + cache）→ 正文 → message_delta（completion，prompt=0）。"""
+    return [
+        {
+            "id": "msg_1",
+            "model": "claude-test",
+            "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+            "usage": dict(_SPLIT_START_USAGE),
+        },
+        {
+            "choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": None}],
+        },
+        {
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": dict(_SPLIT_DELTA_USAGE),
+        },
+    ]
+
+
+def _cumulative_usage_chunks():
+    """OpenAI 风格：后一片同时带非零 prompt 与 completion，应覆盖前一片。"""
+    return [
+        {
+            "choices": [{"index": 0, "delta": {"content": "Hi"}, "finish_reason": None}],
+            "usage": {"prompt_tokens": 8, "completion_tokens": 1, "total_tokens": 9},
+        },
+        {
+            "choices": [{"index": 0, "delta": {"content": "!"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
+        },
+    ]
+
+
+def _total_only_usage_chunks():
+    """没有 prompt/completion 拆分，只上报 total_tokens。"""
+    return [
+        {
+            "choices": [{"index": 0, "delta": {"content": "Hi"}, "finish_reason": "stop"}],
+        },
+        {"choices": [], "usage": {"total_tokens": 100}},
+        {
+            "choices": [],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 150},
+        },
+    ]
+
+
+def _scripted_stream(chunks, error=None):
+    async def mock_stream(model, messages, deployment, **kwargs):
+        for chunk in chunks:
+            yield chunk
+        if error is not None:
+            raise error
+    return mock_stream
+
+
+def _scripted_stream_by_deployment(scripts):
+    """scripts: deployment_id -> (chunks, error or None)。"""
+    async def mock_stream(model, messages, deployment, **kwargs):
+        chunks, error = scripts[deployment.id]
+        for chunk in chunks:
+            yield chunk
+        if error is not None:
+            raise error
+    return mock_stream
+
+
+async def _drain_stream(router, entry):
+    chunks = []
+    if entry == "stream_completion":
+        async for chunk in router.stream_completion(
+            "gpt-4", [{"role": "user", "content": "hi"}]
+        ):
+            chunks.append(chunk)
+    else:
+        async for chunk in router.stream(
+            [{"role": "user", "content": "hi"}], model="gpt-4"
+        ):
+            chunks.append(chunk)
+    return chunks
+
+
+def _watch_stream(deployments, num_retries=0, strategy="simple-shuffle"):
+    router = ReliableRouter(
+        deployments=deployments,
+        strategy=strategy,
+        num_retries=num_retries,
+        enable_health_check=False,
+    )
+    recorder = _RecordingEventHandler()
+    collector = MetricsCollector()
+    router.event_bus.register(recorder)
+    router.event_bus.register(collector)
+    return router, recorder, collector
+
+
+def _assert_usage_accounted(router, recorder, collector, deployment_id, prompt, completion, total):
+    succeeded = recorder.events_of_type(RoutingEventType.STREAM_SUCCEEDED)
+    assert len(succeeded) == 1
+    event = succeeded[0]
+    assert event.deployment_id == deployment_id
+    assert event.prompt_tokens == prompt
+    assert event.completion_tokens == completion
+    assert event.total_tokens == total
+
+    stats = collector.get_stats()
+    assert stats["tokens"]["prompt"] == prompt
+    assert stats["tokens"]["completion"] == completion
+    assert stats["tokens"]["total"] == prompt + completion
+    assert stats["by_deployment"][deployment_id]["tokens"] == prompt + completion
+
+    assert router.state.total_tokens.get(deployment_id, 0) == completion
+    assert router.state.latencies[deployment_id][-1].tokens == completion
+    return event
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["stream_completion", "stream"])
+async def test_stream_split_usage_keeps_prompt_and_cache(entry, deployment_gpt4_1):
+    """分片用量合并：prompt/cache 来自第一片，completion 来自最后一片。"""
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    chunks = _split_usage_chunks()
+    with patch.object(router, "acompletion_stream", new=_scripted_stream(chunks)):
+        yielded = await _drain_stream(router, entry)
+
+    _assert_usage_accounted(
+        router, recorder, collector, deployment_gpt4_1.id,
+        prompt=1600, completion=42, total=1642,
+    )
+
+    if entry == "stream":
+        # 消费者拿到的是逐片 AssistantMessageChunk；用公开的 + 合并
+        # 应与路由器记账一致，cache 不被最后一片的 0 抹掉。
+        assert all(isinstance(chunk, AssistantMessageChunk) for chunk in yielded)
+        accumulated = None
+        for chunk in yielded:
+            accumulated = chunk if accumulated is None else accumulated + chunk
+        usage = accumulated.usage_metadata
+        assert usage is not None
+        assert usage.input_tokens == 1600
+        assert usage.output_tokens == 42
+        assert usage.total_tokens == 1642
+        assert usage.cache_read_tokens == 500
+        assert usage.cache_write_tokens == 100
+        assert usage.cache_creation_input_tokens == 100
+        assert usage.cache_tokens == 500
+        assert usage.cache_miss_tokens == 1100
+        assert usage.cache_authoritative is True
+        # 逐片本身不被改写：最后一片仍是 prompt=0 的 delta。
+        assert yielded[-1].usage_metadata.input_tokens == 0
+        assert yielded[-1].usage_metadata.output_tokens == 42
+    else:
+        # raw chunk 原样透传，记账不靠改写 chunk。
+        assert yielded[0]["usage"]["prompt_tokens"] == 1600
+        assert yielded[0]["usage"]["cache_read_tokens"] == 500
+        assert yielded[-1]["usage"]["prompt_tokens"] == 0
+        assert yielded[-1]["usage"]["completion_tokens"] == 42
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["stream_completion", "stream"])
+async def test_stream_cumulative_usage_newer_nonzero_wins(entry, deployment_gpt4_1):
+    """OpenAI 累计终包：后到的非零 prompt 与 completion 覆盖较早的快照。"""
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    with patch.object(router, "acompletion_stream", new=_scripted_stream(_cumulative_usage_chunks())):
+        await _drain_stream(router, entry)
+
+    _assert_usage_accounted(
+        router, recorder, collector, deployment_gpt4_1.id,
+        prompt=12, completion=4, total=16,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["stream_completion", "stream"])
+async def test_stream_total_only_usage_falls_back_to_total_tokens(entry, deployment_gpt4_1):
+    """只上报 total_tokens（或拆分字段为 0）时，事件 total 回退到该值。
+
+    MetricsCollector 与 state.on_success 仍只认 prompt/completion 拆分，
+    因此这两处保持 0，不把未拆分的总量记成 completion。
+    """
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    with patch.object(router, "acompletion_stream", new=_scripted_stream(_total_only_usage_chunks())):
+        await _drain_stream(router, entry)
+
+    succeeded = recorder.events_of_type(RoutingEventType.STREAM_SUCCEEDED)
+    assert len(succeeded) == 1
+    event = succeeded[0]
+    assert event.prompt_tokens == 0
+    assert event.completion_tokens == 0
+    assert event.total_tokens == 150
+
+    stats = collector.get_stats()
+    assert stats["tokens"]["prompt"] == 0
+    assert stats["tokens"]["completion"] == 0
+    assert stats["tokens"]["total"] == 0
+    assert stats["by_deployment"][deployment_gpt4_1.id]["tokens"] == 0
+    assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 0
+    assert router.state.latencies[deployment_gpt4_1.id][-1].tokens == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["stream_completion", "stream"])
+async def test_stream_retry_before_visible_output_drops_failed_attempt_usage(
+    entry, deployment_gpt4_1, deployment_gpt4_2,
+):
+    """可见输出前失败的那次尝试所带用量，不得进入成功尝试的记账。
+
+    成功尝试只上报 completion（prompt 填 0）。若累加器跨尝试泄漏，
+    失败尝试的 prompt_tokens=999 会在合并里留下来。
+    """
+    failed_usage = {
+        "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+        "usage": {
+            "prompt_tokens": 999,
+            "completion_tokens": 50,
+            "total_tokens": 1049,
+            "cache_read_tokens": 111,
+            "cache_tokens": 111,
+        },
+    }
+    success_chunks = [
+        {"choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": None}]},
+        {
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 4, "total_tokens": 4},
+        },
+    ]
+    scripts = {
+        deployment_gpt4_1.id: (
+            [failed_usage],
+            DeploymentNetworkError(deployment_gpt4_1.id, "before visible output"),
+        ),
+        deployment_gpt4_2.id: (success_chunks, None),
+    }
+    router, recorder, collector = _watch_stream(
+        [deployment_gpt4_1, deployment_gpt4_2],
+        num_retries=1,
+        strategy="ordered-failover",
+    )
+    with patch.object(router, "acompletion_stream", new=_scripted_stream_by_deployment(scripts)):
+        yielded = await _drain_stream(router, entry)
+
+    event = _assert_usage_accounted(
+        router, recorder, collector, deployment_gpt4_2.id,
+        prompt=0, completion=4, total=4,
+    )
+    assert event.attempt == 2
+    assert recorder.events_of_type(RoutingEventType.REQUEST_RETRIED)
+    assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 0
+    assert deployment_gpt4_1.id not in router.state.latencies
+    assert router.state.consecutive_failures.get(deployment_gpt4_1.id, 0) == 1
+    assert collector.get_stats()["by_deployment"][deployment_gpt4_1.id]["tokens"] == 0
+
+    if entry == "stream":
+        texts = [chunk.content for chunk in yielded]
+        assert texts[0] == "ok"
+        assert all(isinstance(chunk, AssistantMessageChunk) for chunk in yielded)
+        accumulated = None
+        for chunk in yielded:
+            accumulated = chunk if accumulated is None else accumulated + chunk
+        assert accumulated.usage_metadata.input_tokens == 0
+        assert accumulated.usage_metadata.output_tokens == 4
+        assert accumulated.usage_metadata.cache_read_tokens is None
+    else:
+        assert yielded[0]["choices"][0]["delta"]["content"] == "ok"
+        assert all("usage" not in chunk or chunk["usage"].get("prompt_tokens") != 999 for chunk in yielded)

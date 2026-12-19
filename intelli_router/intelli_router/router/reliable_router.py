@@ -3,7 +3,7 @@ SDK LLM Router - 可靠性路由
 
 ReliableRouter: 集成状态管理、策略选择、健康检查
 """
-from typing import Dict, List, Optional, Any, Union, Literal, AsyncIterator
+from typing import Dict, List, Optional, Any, Tuple, Union, Literal, AsyncIterator
 from dataclasses import dataclass, field
 import asyncio
 import logging
@@ -823,7 +823,9 @@ class ReliableRouter(BaseRouter):
                     start_time = time.time()
                     actual_model = selected.model_name if model == MODEL_WILDCARD else model
                     chunk_count = 0
-                    stream_usage: Optional[Dict[str, Any]] = None
+                    # 每次尝试单独累计。可见输出前失败会换部署重试，
+                    # 上一次尝试的分片用量不能留到成功的那次。
+                    stream_usage_metadata: Optional[UsageMetadata] = None
                     # 意见 B：首个可见 chunk 之前的 chunk（如 role-only 头部
                     # 块）先进缓冲、不 yield——首个可见 token 前失败切部署时，
                     # 新部署重发头部 chunk 会让消费者收到重复的 role 块，
@@ -839,11 +841,17 @@ class ReliableRouter(BaseRouter):
                         if isinstance(chunk, dict):
                             usage = chunk.get("usage")
                             if isinstance(usage, dict) and usage:
-                                # OpenAI 统一口径下 usage 通常只在最后一个
-                                # chunk 携带（或为累计值），取最后一份非空 usage
-                                # 作为整条流的用量。收集发生在 yield/缓冲决策
-                                # 之前的循环体里，与意见 B 的缓冲不冲突。
-                                stream_usage = usage
+                                # 分片用量按字段合并，不用最后一片覆盖。
+                                # Anthropic message_start 带 prompt/cache，
+                                # message_delta 带 completion 且把 prompt 填 0；
+                                # 覆盖会把 prompt_tokens 抹掉。OpenAI 累计终包
+                                # 的非零 prompt/completion 仍作为较新快照胜出，
+                                # 只上报 total_tokens 的分片由合并保留。
+                                # 收集发生在 yield/缓冲决策之前，与意见 B 不冲突。
+                                stream_usage_metadata = AssistantMessageChunk._merge_usage_metadata(
+                                    stream_usage_metadata,
+                                    self._usage_to_metadata(usage, chunk.get("model")),
+                                )
                         if not visible_output_started and self._has_visible_stream_output(chunk):
                             visible_output_started = True
                             ttfb = time.time() - start_time
@@ -894,11 +902,14 @@ class ReliableRouter(BaseRouter):
                     # 流结束后用真实数据更新 state（review 8）：latency 为整条
                     # 流的完整耗时（而非 ttfb——此前 ttfb 被当 latency、tokens
                     # 恒 0，LatencyRecord.normalized 会被放大成秒级，污染
-                    # lowest_latency/adaptive 评分）；tokens 取流式累积的 usage
-                    # （chunk 未携带 usage 时为 0，该记录不参与 normalized 统计）。
+                    # lowest_latency/adaptive 评分）；tokens 取合并后的
+                    # completion（未携带 usage 时为 0，该记录不参与 normalized
+                    # 统计）。事件 total 在有 prompt/completion 时仍是二者之和；
+                    # 只上报 total_tokens 时回退到该值，避免被记成 0。
                     latency = time.time() - start_time
-                    tokens = (stream_usage or {}).get("completion_tokens") or 0
-                    prompt_tokens = (stream_usage or {}).get("prompt_tokens") or 0
+                    prompt_tokens, tokens, total_tokens = self._accounted_stream_tokens(
+                        stream_usage_metadata
+                    )
                     self.state.on_success(selected.id, latency, tokens)
                     context.set_success(selected, None)
                     await self.event_bus.emit(RoutingEvent(
@@ -910,7 +921,7 @@ class ReliableRouter(BaseRouter):
                         latency=time.time() - overall_start,
                         prompt_tokens=prompt_tokens,
                         completion_tokens=tokens,
-                        total_tokens=prompt_tokens + tokens,
+                        total_tokens=total_tokens,
                         attempt=attempt + 1,
                         total_attempts=total_attempts,
                         chunk_count=chunk_count,
@@ -1285,6 +1296,8 @@ class ReliableRouter(BaseRouter):
                     actual_model = selected.model_name if model_name == MODEL_WILDCARD else model_name
                     chunk_count = 0
                     stream_start = time.time()
+                    # 每次尝试单独累计。可见输出前失败会换部署重试，
+                    # 上一次尝试的分片用量不能留到成功的那次。
                     stream_usage_metadata: Optional[UsageMetadata] = None
                     # 意见 B：首个可见 chunk 之前的 chunk（如 role-only 头部
                     # 块）先进缓冲、不 yield——首个可见 token 前失败切部署时，
@@ -1301,11 +1314,15 @@ class ReliableRouter(BaseRouter):
                         if parsed is not None:
                             chunk_count += 1
                             if parsed.usage_metadata is not None:
-                                # usage 通常只出现在最后一个 chunk（或为累计值），
-                                # 取最后一份非空 usage_metadata 作为整条流的用量。
-                                # 收集发生在 yield/缓冲决策之前的循环体里，
+                                # 与 stream_completion 同一规则：按字段合并，
+                                # 0 视为未上报。最后一片不能把先前的
+                                # prompt/cache 抹成 0；OpenAI 累计终包的非零
+                                # 字段仍胜出。收集发生在 yield/缓冲决策之前，
                                 # 与意见 B 的缓冲不冲突。
-                                stream_usage_metadata = parsed.usage_metadata
+                                stream_usage_metadata = AssistantMessageChunk._merge_usage_metadata(
+                                    stream_usage_metadata,
+                                    parsed.usage_metadata,
+                                )
                             if parsed.content or parsed.reasoning_content or parsed.tool_calls:
                                 if not route_selected_emitted:
                                     ttft = time.time() - stream_start
@@ -1351,18 +1368,12 @@ class ReliableRouter(BaseRouter):
                     pending_chunks = []
 
                     # 成功后用真实数据更新 state（review 8）：latency 为整条流的
-                    # 完整耗时（而非 ttft），tokens 取流式累积的 usage_metadata
+                    # 完整耗时（而非 ttft），tokens 取合并后的 completion
                     # （未携带时为 0，该记录不参与 normalized 统计）。
+                    # 事件 total 的口径与 stream_completion 相同。
                     latency = time.time() - stream_start
-                    tokens = (
-                        stream_usage_metadata.output_tokens
-                        if stream_usage_metadata is not None
-                        else 0
-                    )
-                    prompt_tokens = (
-                        stream_usage_metadata.input_tokens
-                        if stream_usage_metadata is not None
-                        else 0
+                    prompt_tokens, tokens, total_tokens = self._accounted_stream_tokens(
+                        stream_usage_metadata
                     )
                     self.state.on_success(selected.id, latency, tokens)
                     await self.event_bus.emit(RoutingEvent(
@@ -1374,7 +1385,7 @@ class ReliableRouter(BaseRouter):
                         latency=time.time() - overall_start,
                         prompt_tokens=prompt_tokens,
                         completion_tokens=tokens,
-                        total_tokens=prompt_tokens + tokens,
+                        total_tokens=total_tokens,
                         attempt=attempt + 1,
                         total_attempts=total_attempts,
                         chunk_count=chunk_count,
@@ -1519,6 +1530,29 @@ class ReliableRouter(BaseRouter):
             "incomplete_details",
         )
         return {key: raw[key] for key in allowed if key in raw}
+
+    @staticmethod
+    def _accounted_stream_tokens(
+        usage: Optional[UsageMetadata],
+    ) -> Tuple[int, int, int]:
+        """把合并后的流式用量拆成 (prompt, completion, total)。
+
+        有 prompt 或 completion 时 total 取二者之和，与非流式
+        REQUEST_SUCCEEDED 以及 _merge_usage_metadata 的派生规则一致，
+        OpenAI 累计终包因此仍由较新的非零拆分决定。两侧都没有拆分、
+        只上报了 total_tokens 时回退到该 total，避免记账被记成 0。
+        state.on_success 继续只接收 completion：total-only 不把
+        未拆分的总量冒充输出 token。
+        """
+        if usage is None:
+            return 0, 0, 0
+        prompt_tokens = usage.input_tokens or 0
+        completion_tokens = usage.output_tokens or 0
+        if prompt_tokens or completion_tokens:
+            total_tokens = prompt_tokens + completion_tokens
+        else:
+            total_tokens = usage.total_tokens or 0
+        return prompt_tokens, completion_tokens, total_tokens
 
     @staticmethod
     def _usage_to_metadata(
