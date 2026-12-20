@@ -184,3 +184,56 @@ def test_add_usage_metadata_does_not_mutate_operands():
     assert u2.output_tokens == 42
     assert merged.usage_metadata is not u1
     assert merged.usage_metadata is not u2
+
+
+def test_add_merges_thinking_blocks_by_index_without_mutating_operands():
+    first = {"type": "thinking", "index": 0, "thinking": "alpha"}
+    second = {"type": "thinking", "index": 0, "thinking": "-one"}
+    signature = {"type": "thinking", "index": 0, "thinking": "", "signature": "sig_alpha"}
+    other = {"type": "thinking", "index": 1, "thinking": "beta", "signature": "sig_beta"}
+    redacted = {"type": "redacted_thinking", "index": 2, "data": "BLOB"}
+    base = AssistantMessageChunk(thinking_blocks=[first], reasoning_signature="sig_alpha")
+    delta = AssistantMessageChunk(thinking_blocks=[second, signature, other])
+    tail = AssistantMessageChunk(
+        thinking_blocks=[redacted],
+        reasoning_signature="sig_beta",
+    )
+
+    merged = base + delta + tail
+
+    assert merged.thinking_blocks == [
+        {
+            "type": "thinking",
+            "index": 0,
+            "thinking": "alpha-one",
+            "signature": "sig_alpha",
+        },
+        {"type": "thinking", "index": 1, "thinking": "beta", "signature": "sig_beta"},
+        {"type": "redacted_thinking", "index": 2, "data": "BLOB"},
+    ]
+    assert merged.reasoning_signature == "sig_beta"
+    assert first == {"type": "thinking", "index": 0, "thinking": "alpha"}
+    assert second == {"type": "thinking", "index": 0, "thinking": "-one"}
+    assert signature["signature"] == "sig_alpha"
+    assert base.thinking_blocks == [first]
+    assert base.reasoning_signature == "sig_alpha"
+
+
+def test_add_keeps_existing_reasoning_signature_when_incoming_is_empty():
+    base = AssistantMessageChunk(reasoning_signature="sig_kept")
+    merged = base + AssistantMessageChunk(reasoning_signature="")
+    assert merged.reasoning_signature == "sig_kept"
+    assert (AssistantMessageChunk() + base).reasoning_signature == "sig_kept"
+
+
+def test_assistant_message_carries_thinking_replay_fields():
+    from intelli_router.types import AssistantMessage
+
+    message = AssistantMessage(
+        content="Answer",
+        reasoning_content="kept",
+        reasoning_signature="sig_kept",
+        thinking_blocks=[{"type": "thinking", "thinking": "kept", "signature": "sig_kept"}],
+    )
+    assert message.reasoning_signature == "sig_kept"
+    assert message.thinking_blocks[0]["signature"] == "sig_kept"

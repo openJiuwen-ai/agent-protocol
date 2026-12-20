@@ -123,6 +123,20 @@ class TestAnthropicThinkingReplay:
             "thinking": "already written",
             "signature": "sig_from_delta",
         }
+        signed_message = {
+            "role": "assistant",
+            "content": "Answer",
+            "reasoning_content": "SHOULD_NOT_OVERWRITE",
+            "reasoning_signature": "SHOULD_NOT_OVERWRITE",
+            "thinking_blocks": [
+                {"type": "thinking", "thinking": "kept", "signature": "sig_kept"}
+            ],
+        }
+        assert self._assistant_blocks(signed_message)[0] == {
+            "type": "thinking",
+            "thinking": "kept",
+            "signature": "sig_kept",
+        }
         assert text_block == {"type": "thinking", "thinking": "", "signature": "sig_on_block"}
         assert unsigned_block == {"type": "thinking", "thinking": "already written"}
 
@@ -182,6 +196,9 @@ class TestAnthropicThinkingReplay:
         result = self.adapter.transform_stream_chunk(chunk, "claude-3-opus", self.dep)
         assert result is not None
         assert result["choices"][0]["delta"]["reasoning_signature"] == "sig_abc"
+        assert result["choices"][0]["delta"]["thinking_blocks"] == [
+            {"type": "thinking", "thinking": "", "signature": "sig_abc", "index": 0},
+        ]
         assert result["provider_content"] is chunk
 
     def test_empty_signature_delta_is_skipped(self):
@@ -204,7 +221,7 @@ class TestAnthropicThinkingReplay:
         result = self.adapter.transform_stream_chunk(chunk, "claude-3-opus", self.dep)
         assert result is not None
         assert result["choices"][0]["delta"]["thinking_blocks"] == [
-            {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            {"type": "redacted_thinking", "data": "REDACTED_BLOB", "index": 1},
         ]
         assert result["provider_content"] is chunk
 
@@ -215,3 +232,171 @@ class TestAnthropicThinkingReplay:
             "content_block": {"type": "redacted_thinking", "data": ""},
         }
         assert self.adapter.transform_stream_chunk(chunk, "claude-3-opus", self.dep) is None
+
+    def _accumulate_stream(self, events):
+        """按调用方常见方式拼流：文本拼接，签名留最后一个，thinking_blocks 按到达顺序追加。"""
+        content_parts = []
+        reasoning_parts = []
+        signature = None
+        thinking_blocks = []
+        for event in events:
+            result = self.adapter.transform_stream_chunk(event, "claude-3-opus", self.dep)
+            if result is None:
+                continue
+            delta = result["choices"][0]["delta"]
+            if delta.get("content"):
+                content_parts.append(delta["content"])
+            if delta.get("reasoning_content"):
+                reasoning_parts.append(delta["reasoning_content"])
+            if delta.get("reasoning_signature"):
+                signature = delta["reasoning_signature"]
+            for block in delta.get("thinking_blocks") or []:
+                thinking_blocks.append(block)
+        message = {"role": "assistant", "content": "".join(content_parts)}
+        if reasoning_parts:
+            message["reasoning_content"] = "".join(reasoning_parts)
+        if signature:
+            message["reasoning_signature"] = signature
+        if thinking_blocks:
+            message["thinking_blocks"] = thinking_blocks
+        return message
+
+    def test_streamed_thinking_blocks_replay_with_their_own_signatures(self):
+        events = [
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "thinking", "thinking": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "alpha"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "-one"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "signature_delta", "signature": "sig_alpha"},
+            },
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "thinking", "thinking": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "thinking_delta", "thinking": "beta"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "signature_delta", "signature": "sig_beta"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "text_delta", "text": "Answer"},
+            },
+        ]
+        blocks = self._assistant_blocks(self._accumulate_stream(events))
+        assert blocks == [
+            {"type": "thinking", "thinking": "alpha-one", "signature": "sig_alpha"},
+            {"type": "thinking", "thinking": "beta", "signature": "sig_beta"},
+            {"type": "text", "text": "Answer"},
+        ]
+
+    def test_streamed_redacted_before_signature_replays_in_arrival_order(self):
+        events = [
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            },
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "thinking", "thinking": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "thinking_delta", "thinking": "after redacted"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "signature_delta", "signature": "sig_after"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "text_delta", "text": "Answer"},
+            },
+        ]
+        blocks = self._assistant_blocks(self._accumulate_stream(events))
+        assert blocks == [
+            {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            {"type": "thinking", "thinking": "after redacted", "signature": "sig_after"},
+            {"type": "text", "text": "Answer"},
+        ]
+
+    def test_streamed_thinking_before_redacted_replays_in_arrival_order(self):
+        events = [
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "thinking", "thinking": ""},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "before redacted"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "signature_delta", "signature": "sig_before"},
+            },
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 2,
+                "delta": {"type": "text_delta", "text": "Answer"},
+            },
+        ]
+        blocks = self._assistant_blocks(self._accumulate_stream(events))
+        assert blocks == [
+            {"type": "thinking", "thinking": "before redacted", "signature": "sig_before"},
+            {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            {"type": "text", "text": "Answer"},
+        ]
+
+    def test_scalar_signature_after_redacted_block_is_not_inserted_first(self):
+        message = {
+            "role": "assistant",
+            "content": "Answer",
+            "reasoning_content": "after redacted",
+            "reasoning_signature": "sig_after",
+            "thinking_blocks": [
+                {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            ],
+        }
+        assert self._assistant_blocks(message) == [
+            {"type": "redacted_thinking", "data": "REDACTED_BLOB"},
+            {
+                "type": "thinking",
+                "thinking": "after redacted",
+                "signature": "sig_after",
+            },
+            {"type": "text", "text": "Answer"},
+        ]

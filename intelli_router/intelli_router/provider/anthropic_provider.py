@@ -4,6 +4,7 @@ import logging
 from typing import Dict, List, Optional, Any, Mapping
 
 from ..core.deployment import Deployment
+from ..types import AssistantMessageChunk
 from ..utils.media import is_data_uri, parse_data_uri
 from .base_provider import BaseProviderAdapter
 
@@ -210,10 +211,18 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                 thinking = delta.get("thinking", "")
                 if not thinking:
                     return None
+                # 文本片段带上内容块 index，回放时才能和同块的 signature 配对。
+                fragment = self._with_block_index(
+                    {"type": "thinking", "thinking": thinking},
+                    chunk,
+                )
                 return self._with_provider_content(
                     self._build_chunk_response(
                         model=model,
-                        delta={"reasoning_content": thinking},
+                        delta={
+                            "reasoning_content": thinking,
+                            "thinking_blocks": [fragment],
+                        },
                     ),
                     chunk,
                 )
@@ -222,10 +231,17 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                 signature = delta.get("signature")
                 if not isinstance(signature, str) or not signature:
                     return None
+                fragment = self._with_block_index(
+                    {"type": "thinking", "thinking": "", "signature": signature},
+                    chunk,
+                )
                 return self._with_provider_content(
                     self._build_chunk_response(
                         model=model,
-                        delta={"reasoning_signature": signature},
+                        delta={
+                            "reasoning_signature": signature,
+                            "thinking_blocks": [fragment],
+                        },
                     ),
                     chunk,
                 )
@@ -259,7 +275,9 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                 return self._with_provider_content(
                     self._build_chunk_response(
                         model=model,
-                        delta={"thinking_blocks": [normalized]},
+                        delta={
+                            "thinking_blocks": [self._with_block_index(normalized, chunk)],
+                        },
                     ),
                     chunk,
                 )
@@ -364,23 +382,38 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
         return None
 
     @staticmethod
+    def _with_block_index(block: Dict[str, Any], chunk: Mapping[str, Any]) -> Dict[str, Any]:
+        """给流式片段标上内容块 index。缺 index 或类型不对时不编造 0。"""
+        index = chunk.get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            return block
+        tagged = dict(block)
+        tagged["index"] = index
+        return tagged
+
+    @staticmethod
     def _replay_thinking_blocks(msg: Dict[str, Any]) -> List[Dict[str, Any]]:
         """恢复下一轮必须原样带回的 thinking 块。
 
-        上一轮响应里的 thinking / redacted_thinking 若没有随 assistant
-        消息回去，Messages API 会直接 400。流式结果里正文在
-        reasoning_content，signature 在 reasoning_signature，或落在单独
-        的 thinking 块上；这里合成一块，不改调用方传入的对象。
-        只有 reasoning_content、没有 signature 时不造块，那是其它 provider
-        的思维链文本。
+        流式片段按内容块 index 合成：同一块的文本拼接，signature 配到
+        那一块上，redacted 的 data 保留。合成结果去掉 index 再送出。
+        没有 thinking 块、只有 reasoning_signature 时，合成块追加在已有
+        redacted 块之后，避免把后出现的 thinking 插到最前面。
+        单块的 thinking / signature 为空才用 reasoning_content /
+        reasoning_signature 填上，已有值不覆盖。
+        只有 reasoning_content、没有 signature 时不造块。
+        不改调用方传入的对象。
         """
         raw_blocks = msg.get("thinking_blocks")
+        merged = AssistantMessageChunk._merge_thinking_blocks(
+            raw_blocks if isinstance(raw_blocks, list) else None,
+            None,
+        ) or []
         replayed: List[Dict[str, Any]] = []
-        if isinstance(raw_blocks, list):
-            for block in raw_blocks:
-                normalized = AnthropicProviderAdapter._normalize_thinking_block(block)
-                if normalized is not None:
-                    replayed.append(normalized)
+        for block in merged:
+            normalized = AnthropicProviderAdapter._normalize_thinking_block(block)
+            if normalized is not None:
+                replayed.append(normalized)
 
         reasoning = msg.get("reasoning_content")
         if not isinstance(reasoning, str):
@@ -399,7 +432,7 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
             if signature and not target.get("signature"):
                 target["signature"] = signature
         elif not thinking_indexes and signature:
-            replayed.insert(0, {
+            replayed.append({
                 "type": "thinking",
                 "thinking": reasoning,
                 "signature": signature,
