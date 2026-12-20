@@ -327,7 +327,13 @@ get_provider_adapter(provider: str) -> BaseProviderAdapter
 
 - `anthropic`：并行 tool_calls 的多条 tool 结果合并为单条 user 消息
   （多个 `tool_result` block），满足 Messages API 的 user/assistant
-  严格交替要求。
+  严格交替要求。响应里的 `thinking` / `redacted_thinking` 保留在
+  assistant 消息的 `thinking_blocks`（含 `signature` 与 `data`），
+  `reasoning_content` 仍是思维文本。下一轮请求按原顺序把这些块放回
+  assistant content 最前面；缺签名或缺 data 时 Messages API 会拒绝
+  该轮。流式 `signature_delta` 写入 delta 的 `reasoning_signature`，
+  `redacted_thinking` 的 `content_block_start` 写入 delta 的
+  `thinking_blocks`。只有思维文本、没有 signature 时不造 thinking 块。
 - `google-gemini`：tool 结果消息的 `functionResponse.name` 依据
   assistant `tool_calls` 的 `tool_call_id` 解析（OpenAI 规范的 tool
   消息不带 name），id 无匹配时构建请求抛 `ValueError`。多模态 parts
