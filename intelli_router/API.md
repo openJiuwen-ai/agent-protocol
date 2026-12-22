@@ -407,9 +407,8 @@ class AssistantMessage:
 
 `reasoning_signature` 与 `thinking_blocks` 用来把 Anthropic extended
 thinking 原样带回下一轮。适配器返回的 OpenAI 格式 dict 已经写出这两个
-字段。`ReliableRouter.invoke()` 转成 `AssistantMessage` 时还没有抄出
-它们；走类型化接口时签名和 redacted data 仍会丢掉，要等路由器转换层
-接上，或直接使用适配器 dict。
+字段。`ReliableRouter.invoke()` 转成 `AssistantMessage` 时会抄出
+它们，签名和 redacted data 留在类型化结果上。
 
 ---
 
@@ -448,9 +447,10 @@ input+output 重算，两侧的统计都会保留。`thinking_blocks` 按
 的块各自保留。`reasoning_signature` 取后到的非空字符串，空串不覆盖
 已有值。合并不改操作数里的字典。
 
-`ReliableRouter.stream()` 转成 `AssistantMessageChunk` 时同样还没有
-抄出 `reasoning_signature` 和 `thinking_blocks`。上面的 `+` 合并对
-已经带上这两个字段的 chunk 生效；类型化流目前拿不到它们。
+`ReliableRouter.stream()` 转成 `AssistantMessageChunk` 时同样抄出
+`reasoning_signature` 和 `thinking_blocks`。只带签名或 redacted data、
+没有文本的片段也会留下，不会被当成空 chunk 丢掉。上面的 `+` 合并对
+这些 chunk 生效，累加后再交给适配器即可按原顺序回放。
 
 ---
 
