@@ -135,6 +135,8 @@ def test_get_list_flat(client):
     assert isinstance(rows, list)
     assert rows[0]["name"] == "opencode"
     assert rows[0]["version"] == "v0.2.0"  # version_key DESC，新版本在前
+    assert rows[0]["update_time"] == rows[0]["created_at"]
+    assert rows[0]["source"] == "thirdparty"
 
 
 def test_get_list_pagination_headers(client):
@@ -256,6 +258,7 @@ def test_patch_update_single_field(client):
     assert body["description"] == "更新后的描述"
     assert body["package_path"] == "/old/"  # 未给字段保留
     assert body["is_default"] is True
+    assert body["update_time"]
 
 
 def test_patch_update_runtime_spec_whole_replace(client):

@@ -277,6 +277,70 @@ def test_query_size_at_limit_boundary_ok(table_svc):
 
 # ── update_image (§8 partial update) ───────────────────────────
 
+def test_register_initializes_update_time_as_created_at(image_svc: ImageService, monkeypatch):
+    monkeypatch.setattr(
+        "a2x_registry.image.service.now_iso", lambda: "2026-01-01T00:00:00Z"
+    )
+    _reg(image_svc)
+    rows, _ = image_svc.query(name="opencode")
+    assert rows[0]["created_at"] == "2026-01-01T00:00:00Z"
+    assert rows[0]["update_time"] == "2026-01-01T00:00:00Z"
+
+
+def test_query_source_is_thirdparty_for_user_upload(image_svc: ImageService):
+    _reg(image_svc)
+    rows, _ = image_svc.query(name="opencode")
+    assert rows[0]["source"] == "thirdparty"
+
+
+def test_query_source_falls_back_for_legacy_row_without_source(image_svc: ImageService):
+    _reg(image_svc)
+    row = image_svc._table_svc.query("images", {"name": "opencode"})[0]
+    data = dict(row["data"])
+    data.pop("source")
+    image_svc._table_svc.patch("images", row["service_id"], {"data": data})
+    rows, _ = image_svc.query(name="opencode")
+    assert rows[0]["source"] == "thirdparty"
+
+
+def test_update_refreshes_update_time_and_keeps_created_at(image_svc: ImageService, monkeypatch):
+    monkeypatch.setattr(
+        "a2x_registry.image.service.now_iso", lambda: "2026-01-01T00:00:00Z"
+    )
+    _reg(image_svc, description="旧描述")
+    monkeypatch.setattr(
+        "a2x_registry.image.service.now_iso", lambda: "2026-01-02T00:00:00Z"
+    )
+    entry = image_svc.update_image("opencode", "v0.2.0", {"description": "新描述"})
+    assert entry["created_at"] == "2026-01-01T00:00:00Z"
+    assert entry["update_time"] == "2026-01-02T00:00:00Z"
+
+
+def test_update_framework_only_keeps_update_time(image_svc: ImageService, monkeypatch):
+    """仅改 framework 不触碰 data，update_time 保持不变。"""
+    monkeypatch.setattr(
+        "a2x_registry.image.service.now_iso", lambda: "2026-01-01T00:00:00Z"
+    )
+    _reg(image_svc, description="旧描述")
+    monkeypatch.setattr(
+        "a2x_registry.image.service.now_iso", lambda: "2026-01-02T00:00:00Z"
+    )
+    entry = image_svc.update_image("opencode", "v0.2.0", {"framework": "renamed-fw"})
+    assert entry["framework"] == "renamed-fw"
+    assert entry["description"] == "旧描述"
+    assert entry["update_time"] == "2026-01-01T00:00:00Z"
+
+
+def test_query_update_time_falls_back_to_created_at_for_legacy_row(image_svc: ImageService):
+    _reg(image_svc)
+    row = image_svc._table_svc.query("images", {"name": "opencode"})[0]
+    data = dict(row["data"])
+    data.pop("update_time")
+    image_svc._table_svc.patch("images", row["service_id"], {"data": data})
+    rows, _ = image_svc.query(name="opencode")
+    assert rows[0]["update_time"] == rows[0]["created_at"]
+
+
 def test_update_single_data_field(image_svc: ImageService):
     """只改一个字段（description），其余保留旧值。"""
     _reg(image_svc, description="旧描述", package_path="/old/")
