@@ -38,7 +38,10 @@ def _post_user_authorizer_sync(path: str, payload: dict[str, Any]) -> dict[str, 
 
 async def register_browser_key() -> None:
     """Relay one registration ceremony between A4P Server and User Authorizer."""
-    a4p_client = A4PClient()
+    registration_token = os.getenv("A4P_DEMO_REGISTRATION_TOKEN")
+    if not registration_token:
+        raise SystemExit("Set A4P_DEMO_REGISTRATION_TOKEN to the token used by the demo server.")
+    a4p_client = A4PClient(registration_authorization=f"Bearer {registration_token}")
     options_payload = await a4p_client.webauthn_registration_options(
         {
             "userId": USER_ID,

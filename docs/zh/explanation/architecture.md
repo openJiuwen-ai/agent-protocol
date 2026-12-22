@@ -16,7 +16,7 @@ agent-protocol/
 │   A4P-python-sdk      可验证用户授权（Operation / Intent Mandate）
 │   A4P-java-sdk        支付意图协议（服务端，JVM）
 │   A4P-arkts-sdk       支付意图协议（端侧，HarmonyOS）
-│   openjiuwen-e2a      E2A 统一信封（内部共享数据包）
+│   e2a-python-sdk      E2A 统一信封（内部共享数据包）
 ├── 服务设施 ──────────────────────────────────────────────────
 │   AgentRegistry/      A2X Registry：服务注册、发现与协同
 │   intelli_router/     IntelliRouter：LLM 部署池化与智能路由

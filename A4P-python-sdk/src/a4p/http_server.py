@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -59,6 +60,7 @@ class _HTTPRequest:
     method: str
     path: str
     body: bytes
+    authorization: str
 
 
 def a4p_http_host() -> str:
@@ -98,6 +100,8 @@ def a4p_http_read_timeout() -> float:
 
 
 class A4PHTTPServer:
+    """Serve A4P over HTTP with deployment-provided registration authentication."""
+
     def __init__(
         self,
         a4p_server: A4PServer,
@@ -105,10 +109,12 @@ class A4PHTTPServer:
         host: str | None = None,
         port: int | None = None,
         read_timeout_seconds: float | None = None,
+        authenticate_registration: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> None:
         self.a4p_server = a4p_server
         self.host = host or a4p_http_host()
         self.port = a4p_http_port() if port is None else port
+        self._authenticate_registration = authenticate_registration
         self.read_timeout_seconds = (
             a4p_http_read_timeout() if read_timeout_seconds is None else float(read_timeout_seconds)
         )
@@ -170,7 +176,9 @@ class A4PHTTPServer:
                     {"error": "bad_request", "message": str(exc)},
                 )
                 return
-            status, response = await self._dispatch(request.path, payload)
+            status, response = await self._dispatch(
+                request.path, payload, authorization=request.authorization
+            )
             await self._send_json(writer, status, response)
         except _PayloadTooLarge:
             await self._send_json(writer, 413, {"error": "payload_too_large"})
@@ -251,7 +259,12 @@ class A4PHTTPServer:
             body = await self._read_body(reader, body_size)
         else:
             body = b"{}"
-        return _HTTPRequest(method=method.upper(), path=path, body=body)
+        return _HTTPRequest(
+            method=method.upper(),
+            path=path,
+            body=body,
+            authorization=headers.get("authorization", ""),
+        )
 
     async def _read_headers(self, reader: asyncio.StreamReader) -> dict[str, str]:
         headers: dict[str, str] = {}
@@ -274,6 +287,8 @@ class A4PHTTPServer:
                 name = name.strip().lower()
                 if name == "content-length" and name in headers:
                     raise _BadRequest("duplicate Content-Length")
+                if name == "authorization" and name in headers:
+                    raise _BadRequest("duplicate Authorization")
                 headers[name] = value.strip()
 
     @staticmethod
@@ -283,9 +298,11 @@ class A4PHTTPServer:
             raise _BadRequest("request body must be a JSON object")
         return decoded
 
-    async def _dispatch(self, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    async def _dispatch(
+        self, path: str, payload: dict[str, Any], *, authorization: str = ""
+    ) -> tuple[int, dict[str, Any]]:
         try:
-            return await self._dispatch_checked(path, payload)
+            return await self._dispatch_checked(path, payload, authorization)
         except A4PProtocolError as exc:
             return exc.http_status, {
                 "error": exc.code,
@@ -294,22 +311,68 @@ class A4PHTTPServer:
         except ValueError as exc:
             return 400, {"error": "bad_request", "message": str(exc)}
 
-    async def _dispatch_checked(self, path: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        # Credential endpoints touch a JSON file guarded by a cross-process
-        # lock: waiting for that lock (up to LOCK_TIMEOUT_SECONDS) must not
-        # stall every other connection on this event loop, so the blocking
-        # store calls run in a worker thread.
+    async def _register(
+        self,
+        handler: Callable[[dict[str, Any]], dict[str, Any]],
+        payload: dict[str, Any],
+        authorization: str,
+    ) -> tuple[int, dict[str, Any]]:
+        user_id = None
+        if self._authenticate_registration is not None and authorization:
+            try:
+                authentication = asyncio.ensure_future(
+                    self._authenticate_registration(authorization)
+                )
+                authentication.add_done_callback(self._finish_authentication)
+                try:
+                    # Bound the connection's wait even if the callback delays
+                    # cancellation while cleaning up an external request.
+                    user_id = await asyncio.wait_for(
+                        asyncio.shield(authentication), timeout=self.read_timeout_seconds
+                    )
+                finally:
+                    if not authentication.done():
+                        authentication.cancel()
+            except (asyncio.TimeoutError, TimeoutError):
+                return 503, {"error": "registration_authentication_timeout"}
+            except Exception:
+                # An authenticator error may contain credentials from the request.
+                raise RuntimeError("Registration authenticator failed") from None
+        if not isinstance(user_id, str) or not user_id:
+            return 401, {"error": "registration_authentication_required"}
+
+        requested_user_id = payload.get("userId")
+        if not isinstance(requested_user_id, str) or not requested_user_id.strip():
+            raise ValueError("userId must be a non-empty string")
+        if requested_user_id != requested_user_id.strip():
+            raise ValueError("userId must not have leading or trailing whitespace")
+        if requested_user_id != user_id:
+            return 403, {"error": "registration_user_mismatch"}
+
+        # The credential store can block on a cross-process lock.
+        return 200, await asyncio.to_thread(handler, payload)
+
+    @staticmethod
+    def _finish_authentication(authentication: asyncio.Future[str | None]) -> None:
+        if not authentication.cancelled():
+            # Retrieve exceptions even if the request timed out before the
+            # callback finished. Its exception may contain credentials.
+            authentication.exception()
+
+    async def _dispatch_checked(
+        self, path: str, payload: dict[str, Any], authorization: str
+    ) -> tuple[int, dict[str, Any]]:
         if path == "/a4p/v1/user-credentials/ed25519/register":
-            return 200, await asyncio.to_thread(
-                self.a4p_server.register_ed25519_credential, payload
+            return await self._register(
+                self.a4p_server.register_ed25519_credential, payload, authorization
             )
         if path == "/a4p/v1/user-credentials/webauthn/register/options":
-            return 200, await asyncio.to_thread(
-                self.a4p_server.webauthn_registration_options, payload
+            return await self._register(
+                self.a4p_server.webauthn_registration_options, payload, authorization
             )
         if path == "/a4p/v1/user-credentials/webauthn/register/verify":
-            return 200, await asyncio.to_thread(
-                self.a4p_server.verify_webauthn_registration, payload
+            return await self._register(
+                self.a4p_server.verify_webauthn_registration, payload, authorization
             )
         if path == "/a4p/v1/intent-authorizations/prepare":
             return 200, to_payload(await self.a4p_server.prepare_intent_authorization(payload))
@@ -328,18 +391,23 @@ class A4PHTTPServer:
         reason = {
             200: "OK",
             400: "Bad Request",
+            401: "Unauthorized",
+            403: "Forbidden",
             404: "Not Found",
             405: "Method Not Allowed",
             409: "Conflict",
             413: "Payload Too Large",
             500: "Internal Server Error",
+            503: "Service Unavailable",
         }.get(status, "OK")
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        challenge = "WWW-Authenticate: Bearer\r\n" if status == 401 else ""
         writer.write(
             (
                 f"HTTP/1.1 {status} {reason}\r\n"
                 "Content-Type: application/json; charset=utf-8\r\n"
                 f"Content-Length: {len(body)}\r\n"
+                f"{challenge}"
                 "Connection: close\r\n\r\n"
             ).encode("ascii")
             + body

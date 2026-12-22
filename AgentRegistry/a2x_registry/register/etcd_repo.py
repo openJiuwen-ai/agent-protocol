@@ -230,12 +230,44 @@ class EtcdTableRepo:
     def _rows(self, name: str) -> List[dict]:
         return [v for _, v in self._client.range(f"{name}/") if isinstance(v, dict)]
 
-    def query(self, name: str, query_filter: Optional[dict] = None) -> List[dict]:
+    def _filtered_rows(
+        self,
+        name: str,
+        query_filter: Optional[dict] = None,
+        only_status: Optional[str] = None,
+    ) -> List[dict]:
+        """Range the prefix then apply equality + persisted-status filters.
+
+        Shared by ``query`` / ``query_paginated`` / ``count`` so the filter
+        semantics stay identical. Unknown registry → ``[]``.
+        """
         kind = self.get_kind(name)
         if kind is None:
             return []
-        _check_filter_keys(kind, query_filter)
-        return [row for row in self._rows(name) if _matches(row, query_filter)]
+        rows = self._rows(name)
+        # filter (equality on promoted / service_id / data.<key>)
+        if query_filter is not None:
+            _check_filter_keys(kind, query_filter)
+            rows = [r for r in rows if _matches(r, query_filter)]
+        # keep only rows with the given persisted data.status (missing → 运行)
+        if only_status is not None:
+            rows = [
+                r for r in rows
+                if ((r.get("data") or {}).get("status") or "运行") == only_status
+            ]
+        return rows
+
+    def query(self, name: str, query_filter: Optional[dict] = None) -> List[dict]:
+        return self._filtered_rows(name, query_filter)
+
+    def count(
+        self,
+        name: str,
+        query_filter: Optional[dict] = None,
+        only_status: Optional[str] = None,
+    ) -> int:
+        """Filtered row count without sorting or slicing."""
+        return len(self._filtered_rows(name, query_filter, only_status))
 
     def query_paginated(
         self,
@@ -246,23 +278,7 @@ class EtcdTableRepo:
         limit: int = -1,
         offset: int = 0,
     ) -> Tuple[List[dict], int]:
-        kind = self.get_kind(name)
-        if kind is None:
-            return [], 0
-        rows = self._rows(name)
-
-        # filter (equality on promoted / service_id / data.<key>)
-        if query_filter is not None:
-            _check_filter_keys(kind, query_filter)
-            rows = [r for r in rows if _matches(r, query_filter)]
-
-        # keep only rows with the given persisted data.status (missing → 运行)
-        if only_status is not None:
-            rows = [
-                r for r in rows
-                if ((r.get("data") or {}).get("status") or "运行") == only_status
-            ]
-
+        rows = self._filtered_rows(name, query_filter, only_status)
         total = len(rows)
 
         # structured ordering (stable sorts from least- to most-significant)

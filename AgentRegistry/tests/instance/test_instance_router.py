@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from a2x_registry.instance.deps import set_instance_service
 from a2x_registry.instance.router import router as instance_router
+from a2x_registry.instance.service import InstanceService
 
 from .conftest import make_entry
 
@@ -137,3 +138,41 @@ def test_get_list_unknown_filter_keys_ignored(client):
         r = client.get(f"/api/instances?{q}")
         assert r.status_code == 200
         assert len(r.json()) == 2
+
+
+# ── GET /api/instances 分页 + size 上限 → 400 ───────────────────
+
+def _limited_client(table_svc, limit=3):
+    set_instance_service(InstanceService(table_svc, max_page_size=limit))
+    return TestClient(_make_app())
+
+
+def test_get_list_pagination_headers(table_svc):
+    c = _limited_client(table_svc, limit=10)
+    for i in range(3):
+        _register(c, make_entry(user=f"u{i}", framework="langchain"))
+    r = c.get("/api/instances", params={"size": 2, "page": 1})
+    assert r.status_code == 200
+    assert r.headers["X-Total-Count"] == "3"
+    assert len(r.json()) == 2
+    set_instance_service(None)
+
+
+def test_get_list_size_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for i in range(4):
+        _register(c, make_entry(user=f"u{i}", framework="langchain"))
+    r = c.get("/api/instances", params={"size": 4})
+    assert r.status_code == 400
+    assert "size" in r.json()["detail"]
+    set_instance_service(None)
+
+
+def test_get_list_all_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for i in range(4):
+        _register(c, make_entry(user=f"u{i}", framework="langchain"))
+    r = c.get("/api/instances")
+    assert r.status_code == 400
+    assert "result set" in r.json()["detail"]
+    set_instance_service(None)

@@ -235,7 +235,7 @@ void TaskManager::AddEventCallback(const std::string& taskId, EventCb callback)
 
 void TaskManager::CancelTask(const std::shared_ptr<Task>& task)
 {
-    if (IsFinal(task->status.state)) {
+    if (IsFinal(task->status.state) && task->status.state != TaskState::CANCELED) {
         // Agent may have already cancelled this task
         A2A_LOG(A2A_LOG_LEVEL::DEBUG, "Task already canceled by agent, task id: " + task->id);
         return;

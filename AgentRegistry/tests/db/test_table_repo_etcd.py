@@ -422,6 +422,31 @@ def test_query_paginated_data_field_sort(repo):
     assert [r["version"] for r in rows] == ["v2", "v1"]
 
 
+# ── repo 契约：count（只计数，与 query_paginated total 一致）──
+
+def test_count_matches_query_paginated_total(repo):
+    _seed_instances(repo)
+    assert repo.count("instances") == 3
+    assert repo.count("instances", {"node": "n1"}) == 2
+    assert repo.count("instances") == repo.query_paginated("instances")[1]
+
+
+def test_count_only_status(repo):
+    _seed_instances(repo)
+    assert repo.count("instances", only_status="运行") == 3
+    repo.register("instances", {
+        "service_id": "i_a", "kind": "三方", "framework": "opencode",
+        "framework_version": "v0.1.0", "node": "n1", "user": "u1",
+        "data": {"status": "停止"},
+    })
+    assert repo.count("instances", only_status="运行") == 2
+    assert repo.count("instances", only_status="停止") == 1
+
+
+def test_count_unknown_registry_zero(repo):
+    assert repo.count("nope") == 0
+
+
 # ── 真实 etcd 客户端原语（未起 etcd 则 skip） ─────────────────
 
 def _etcd_endpoint() -> str:

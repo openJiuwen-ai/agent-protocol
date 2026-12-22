@@ -57,6 +57,9 @@ public:
     std::future<Task> GetTask(const TaskQueryParams& params, const ClientCallContext* context = nullptr,
         int timeout = 0) override;
 
+    std::future<ListTasksResponse> ListTasks(const ListTasksRequest& params,
+        const ClientCallContext* context = nullptr, int timeout = 0);
+
     /**
     * @brief cancel a task by task id
     *

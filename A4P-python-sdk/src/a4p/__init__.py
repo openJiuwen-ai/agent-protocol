@@ -13,6 +13,7 @@ from a4p.credential_store import (
 from a4p.errors import (
     A4PProtocolError,
     CredentialKeyConflictError,
+    IntentPendingCapacityError,
     SignatureMethodNotEnabledError,
     UserCredentialNotRegisteredError,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "IntentAuthorizationRequest",
     "IntentAuthorizationResponse",
     "IntentMandate",
+    "IntentPendingCapacityError",
     "IntentToken",
     "JsonFileCredentialStore",
     "LegacyCredentialStoreAdapter",

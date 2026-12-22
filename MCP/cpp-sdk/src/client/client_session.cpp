@@ -107,6 +107,71 @@ void ClientSession::SetSamplingCreateMessageCallback(McpClient::SamplingCreateMe
     samplingCapability_ = capability;
 }
 
+void ClientSession::CancelDiscovery()
+{
+    FinishDiscovery(nullptr, std::make_exception_ptr(std::runtime_error("Discovery cancelled")));
+}
+
+void ClientSession::FinishDiscovery(std::shared_ptr<InitializeResult> result, std::exception_ptr error)
+{
+    std::lock_guard<std::mutex> lock(discoveryMutex_);
+    if (discovered_ || discoveryError_) {
+        return;
+    }
+    discovered_ = result;
+    discoveryError_ = error;
+    for (const auto& waiter : waiters_) {
+        if (error) {
+            waiter->set_exception(error);
+        } else {
+            waiter->set_value(result);
+        }
+    }
+    waiters_.clear();
+}
+
+void ClientSession::CompleteInitialization(const std::shared_ptr<InitPromise>& promise,
+    const std::shared_ptr<Result>& resultPtr)
+{
+    try {
+        auto err = std::dynamic_pointer_cast<ErrorResult>(resultPtr);
+        if (err != nullptr) {
+            throw MCPError(*err);
+        }
+        auto initPtr = std::dynamic_pointer_cast<InitializeResult>(resultPtr);
+        if (initPtr == nullptr) {
+            throw std::runtime_error("Result type mismatch: cannot cast to InitializeResult");
+        }
+        if (initPtr->protocolVersion == DISCOVERY_VERSION &&
+            clientConfig_.protocolMode != ProtocolMode::Legacy) {
+            discoveryEnabled_ = true;
+        } else if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
+            initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
+            throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
+        }
+        // Persist server capabilities for users to query later.
+        {
+            std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+            serverCapabilities_ = initPtr->capabilities;
+            initialized_ = true;
+        }
+        if (!discoveryEnabled_) {
+            SendInitializedNotification();
+        }
+        if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+            promise->set_value(initPtr);
+        } else {
+            FinishDiscovery(initPtr, nullptr);
+        }
+    } catch (...) {
+        if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+            promise->set_exception(std::current_exception());
+        } else {
+            FinishDiscovery(nullptr, std::current_exception());
+        }
+    }
+}
+
 // Initialize implementation
 std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
 {
@@ -118,37 +183,58 @@ std::future<std::shared_ptr<InitializeResult>> ClientSession::Initialize()
     auto promise = std::make_shared<std::promise<std::shared_ptr<InitializeResult>>>();
     auto future = promise->get_future();
 
-    auto completion = [this, promise](std::shared_ptr<Result> resultPtr) {
-        try {
-            auto err = std::dynamic_pointer_cast<ErrorResult>(resultPtr);
-            if (err != nullptr) {
-                throw MCPError(*err);
-            }
-            auto initPtr = std::dynamic_pointer_cast<InitializeResult>(resultPtr);
-            if (initPtr == nullptr) {
-                throw std::runtime_error("Result type mismatch: cannot cast to InitializeResult");
-            }
-            if (std::find(SUPPORTED_PROTOCOL_VERSIONS.begin(), SUPPORTED_PROTOCOL_VERSIONS.end(),
-                          initPtr->protocolVersion) == SUPPORTED_PROTOCOL_VERSIONS.end()) {
-                throw std::runtime_error("Unsupported protocol version from the server: " + initPtr->protocolVersion);
-            }
-            // Persist server capabilities for users to query later.
-            serverCapabilities_ = initPtr->capabilities;
-            SendInitializedNotification();
-            initialized_ = true;
-            promise->set_value(initPtr);
-        } catch (...) {
-            promise->set_exception(std::current_exception());
+    if (clientConfig_.protocolMode != ProtocolMode::Legacy) {
+        std::lock_guard<std::mutex> lock(discoveryMutex_);
+        if (discoveryError_) {
+            promise->set_exception(discoveryError_);
+            return future;
         }
+        if (discovered_) {
+            promise->set_value(discovered_);
+            return future;
+        }
+        waiters_.push_back(promise);
+        if (waiters_.size() > 1) {
+            return future;
+        }
+    }
+    auto completion = [this, promise](std::shared_ptr<Result> result) {
+        CompleteInitialization(promise, result);
     };
 
-    SendRequest(std::move(request), completion);
+    if (clientConfig_.protocolMode == ProtocolMode::Legacy) {
+        SendRequest(std::move(request), completion);
+    } else {
+        auto discover = std::make_unique<Request>();
+        discover->method_ = "server/discover";
+        discover->protocolVersion = DISCOVERY_VERSION;
+        discoveryCapabilities_ = BuildClientCapabilities();
+        discover->advertisedCapabilities = discoveryCapabilities_;
+        SendRequest(std::move(discover), [this, completion](std::shared_ptr<Result> result) {
+            auto error = std::dynamic_pointer_cast<ErrorResult>(result);
+            // Older HTTP servers can reject the version header before dispatching discovery.
+            const bool unsupported = error && (error->code == -32601 ||
+                (error->code == static_cast<int>(JsonRpcErrorCode::INVALID_REQUEST) &&
+                 error->message == "HTTP error: 400"));
+            if (unsupported && clientConfig_.protocolMode == ProtocolMode::Auto) {
+                try {
+                    SendRequest(std::make_unique<InitializeRequest>(clientConfig_.name, clientConfig_.version,
+                        BuildClientCapabilities()), completion);
+                } catch (...) {
+                    FinishDiscovery(nullptr, std::current_exception());
+                }
+                return;
+            }
+            completion(result);
+        });
+    }
 
     return future;
 }
 
 ServerCapabilities ClientSession::GetServerCapabilities() const
 {
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
     if (serverCapabilities_.has_value()) {
         return serverCapabilities_.value();
     }
@@ -180,7 +266,7 @@ std::future<std::shared_ptr<CallToolResult>> ClientSession::CallTool(const std::
             if (callToolPtr == nullptr) {
                 throw std::runtime_error("Result type mismatch: cannot cast to CallToolResult");
             }
-            if (callToolPtr->isError == false && toolOutputSchemas_.find(name) != toolOutputSchemas_.end()) {
+            if (callToolPtr->isError == false) {
                 ValidateToolResult(name, *callToolPtr);
             }
             promise->set_value(callToolPtr);
@@ -221,7 +307,7 @@ std::future<std::shared_ptr<ListToolsResult>> ClientSession::ListTools(const std
                     throw std::runtime_error("Result type mismatch: cannot cast to ListToolsResult");
                 }
             }
-            CacheToolSchemas(*listToolPtr);
+            CacheToolSchemas(listToolPtr->tools);
             promise->set_value(listToolPtr);
         } catch (...) {
             promise->set_exception(std::current_exception());
@@ -242,6 +328,36 @@ void ClientSession::SendInitializedNotification()
     // Delegate to BaseSession notification sending. Related request id is
     // not associated for this simple notification.
     SendNotification(std::move(notification), std::nullopt);
+}
+
+void ClientSession::ClearSessionCache()
+{
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    serverCapabilities_.reset();
+    toolOutputSchemas_.clear();
+    initialized_ = false;
+}
+
+void ClientSession::RestoreSessionCache(const ServerCapabilities& capabilities, const std::vector<Tool>& tools)
+{
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    serverCapabilities_ = capabilities;
+    toolOutputSchemas_.clear();
+    StoreToolSchemas(tools);
+    initialized_ = true;
+}
+
+void ClientSession::SetDisconnectedCallback(std::function<void(const std::string& reason)> cb)
+{
+    disconnectedCallback_ = std::move(cb);
+}
+
+void ClientSession::OnTransportDisconnected(const std::string& reason)
+{
+    MCP_LOG(MCP_LOG_LEVEL_WARN, "Client session disconnected: " + reason);
+    if (disconnectedCallback_) {
+        disconnectedCallback_(reason);
+    }
 }
 
 // send_notification implementation
@@ -410,12 +526,24 @@ void ClientSession::ReceivedRequest(const RequestId& requestId, const Request& r
     SendMethodNotFound(requestId, method, ctx);
 }
 
-void ClientSession::CacheToolSchemas(const ListToolsResult& r)
+void ClientSession::CacheToolSchemas(const std::vector<Tool>& tools)
 {
-    for (const auto& tool : r.tools) {
-        if (tool.outputSchema.has_value()) {
+    std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+    StoreToolSchemas(tools);
+}
+
+void ClientSession::StoreToolSchemas(const std::vector<Tool>& tools)
+{
+    for (const auto& tool : tools) {
+        if (!tool.outputSchema.has_value()) {
+            continue;
+        }
+        try {
             auto schemaJson = nlohmann::json::parse(tool.outputSchema.value());
             toolOutputSchemas_[tool.name] = schemaJson;
+        } catch (const std::exception& e) {
+            MCP_LOG(MCP_LOG_LEVEL_WARN,
+                    "Ignoring invalid outputSchema for tool " + tool.name + ": " + e.what());
         }
     }
 }
@@ -425,9 +553,14 @@ void ClientSession::ValidateToolResult(const std::string& name, const CallToolRe
     if (result.structuredContent.has_value() == false) {
         return;
     }
-    auto it = toolOutputSchemas_.find(name);
-    if (it == toolOutputSchemas_.end()) {
-        return;
+    JsonValue schema;
+    {
+        std::lock_guard<std::mutex> lock(sessionCacheMutex_);
+        auto it = toolOutputSchemas_.find(name);
+        if (it == toolOutputSchemas_.end()) {
+            return;
+        }
+        schema = it->second;
     }
 
     try {
@@ -436,7 +569,7 @@ void ClientSession::ValidateToolResult(const std::string& name, const CallToolRe
             throw std::runtime_error("structuredContent must be a JSON object");
         }
         nlohmann::json_schema::json_validator validator;
-        validator.set_root_schema(it->second);
+        validator.set_root_schema(schema);
         validator.validate(data);
     } catch (const std::exception& e) {
         throw std::runtime_error(std::string("Invalid structured content for tool ") + name + ": " + e.what());

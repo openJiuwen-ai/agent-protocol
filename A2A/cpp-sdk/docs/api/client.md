@@ -104,6 +104,7 @@ client->Close();
 | `GetCard()` | 获取 Agent Card（JSON-RPC `GetAgentCard` 或经传输层） |
 | `SendMessage(msg, ctx, handler, timeout)` | 发送消息（`SendMessage` / `SendStreamingMessage`） |
 | `GetTask(params)` | 查询任务（`GetTask`） |
+| `ListTasks(params)` | 异步列出调用者可见的任务，返回 `std::future<ListTasksResponse>` |
 | `CancelTask(params)` | 取消任务（`CancelTask`） |
 | `Resubscribe(params, ctx, handler)` | 重新订阅任务事件（`SubscribeToTask`） |
 | `SetTaskPushNotificationConfig` 等 | 推送通知配置 CRUD |

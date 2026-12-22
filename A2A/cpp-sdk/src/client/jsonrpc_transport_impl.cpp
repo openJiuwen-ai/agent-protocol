@@ -9,6 +9,8 @@
 #include "libcurl_conn.h"
 #include "client/jsonrpc_transport.h"
 #include "a2a_log.h"
+#include "error.h"
+#include "uuid.h"
 #include "jsonrpc_transport_impl.h"
 
 namespace A2A::Client {
@@ -65,6 +67,23 @@ void JsonRpcTransportImpl::CancelTask(const std::string& requestId, const TaskId
     Send(requestId, METHOD_TASK_CANCEL, nlohmann::json(params), context, timeout);
 }
 
+std::future<ListTasksResponse> JsonRpcTransportImpl::ListTasks(const ListTasksRequest& params,
+    const ClientCallContext* context, int timeout)
+{
+    auto promise = std::make_shared<std::promise<ListTasksResponse>>();
+    auto future = promise->get_future();
+    try {
+        Send(GenerateUuid(), METHOD_TASK_LIST, nlohmann::json(params), context, timeout, promise);
+    } catch (const std::invalid_argument& e) {
+        promise->set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS), e.what()));
+    } catch (const std::exception& e) {
+        promise->set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::A2A_TRANSPORT_EXCEPTION), e.what()));
+    }
+    return future;
+}
+
 void JsonRpcTransportImpl::SetTaskPushNotificationConfig(const std::string& requestId,
     const TaskPushNotificationConfig& config, const ClientCallContext* context, int timeout)
 {
@@ -117,6 +136,10 @@ void JsonRpcTransportImpl::SetTransportCallback(TransportEventCallback callback)
 
 void JsonRpcTransportImpl::OnTransportMessage(const ConnEventData& message, const UserData& userData)
 {
+    if (userData.listTasksPromise) {
+        CompleteListTasks(message, userData);
+        return;
+    }
     if (!transportEventCb_) {
         return;
     }
@@ -176,7 +199,13 @@ void JsonRpcTransportImpl::OnTransportMessage(const ConnEventData& message, cons
                 }
                 requestData_.erase(udata.requestId);
             }
-            OnNonStreamResp(udata, j);
+            try {
+                OnNonStreamResp(udata, j);
+            } catch (const nlohmann::json::exception& e) {
+                // This request has already been removed from requestData_.
+                transportEventCb_(udata.requestId,
+                    TransportError{static_cast<int>(A2AErrorCode::JSONRPC_PARSE_ERROR), e.what()});
+            }
         }
     } catch (const nlohmann::json::exception& e) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "invalid data from transport layer");
@@ -196,6 +225,42 @@ void JsonRpcTransportImpl::OnTransportMessage(const ConnEventData& message, cons
     }
 }
 
+void JsonRpcTransportImpl::CompleteListTasks(const ConnEventData& message, const UserData& userData)
+{
+    {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        if (requestData_.erase(userData.requestId) == 0) {
+            return;
+        }
+    }
+    auto& promise = *userData.listTasksPromise;
+    try {
+        auto data = nlohmann::json::parse(message.data, nullptr, false);
+        if (message.errCode != 0) {
+            std::string detail = message.data;
+            if (data.contains(JSON_FIELD_ERROR) && data[JSON_FIELD_ERROR].is_object()) {
+                detail = data[JSON_FIELD_ERROR].value(JSON_FIELD_MESSAGE, detail);
+            }
+            promise.set_exception(A2AClientException::Make(message.errCode, detail));
+            return;
+        }
+        if (data.at(JSON_FIELD_JSONRPC) != JSON_VERSION || data.at(JSON_FIELD_ID) != userData.requestId) {
+            promise.set_exception(A2AClientException::Make(static_cast<int>(A2AErrorCode::INVALID_AGENT_RESPONSE),
+                "Invalid ListTasks response envelope"));
+            return;
+        }
+        if (data.contains(JSON_FIELD_ERROR)) {
+            const auto error = data.at(JSON_FIELD_ERROR).get<A2AError>();
+            promise.set_exception(A2AClientException::Make(error.code, error.message.value_or("")));
+            return;
+        }
+        promise.set_value(data.at(JSON_FIELD_RESULT).get<ListTasksResponse>());
+    } catch (const std::exception& e) {
+        promise.set_exception(A2AClientException::Make(
+            static_cast<int>(A2AErrorCode::INVALID_AGENT_RESPONSE), e.what()));
+    }
+}
+
 void JsonRpcTransportImpl::Close()
 {
     conn_->Terminate();
@@ -208,7 +273,12 @@ void JsonRpcTransportImpl::Close()
     }
 
     for (auto it = tmp.begin(); it != tmp.end();) {
-        transportEventCb_(it->second->requestId, ev);
+        if (it->second->listTasksPromise) {
+            it->second->listTasksPromise->set_exception(A2AClientException::Make(
+                static_cast<int>(A2AErrorCode::A2A_STATUS_ERROR), "Transport is closed"));
+        } else {
+            transportEventCb_(it->second->requestId, ev);
+        }
         it = tmp.erase(it);
     }
 }
@@ -236,7 +306,7 @@ void JsonRpcTransportImpl::ApplyInterceptors(const std::string& method, std::str
 }
 
 int JsonRpcTransportImpl::Send(const std::string& requestId, const std::string& method, const nlohmann::json& payload,
-    const ClientCallContext* context, int timeout)
+    const ClientCallContext* context, int timeout, std::shared_ptr<std::promise<ListTasksResponse>> listTasksPromise)
 {
     nlohmann::json rpc {
         {JSON_FIELD_JSONRPC, JSON_VERSION},
@@ -252,6 +322,7 @@ int JsonRpcTransportImpl::Send(const std::string& requestId, const std::string& 
     std::shared_ptr<UserData> userData = std::make_shared<UserData>();
     userData->requestId = requestId;
     userData->method = method;
+    userData->listTasksPromise = std::move(listTasksPromise);
     if (method == METHOD_MESSAGE_STREAM || method == METHOD_TASK_RESUBSCRIBE) {
         userData->isStream = true;
     }
@@ -259,11 +330,22 @@ int JsonRpcTransportImpl::Send(const std::string& requestId, const std::string& 
         std::lock_guard<std::mutex> lock(requestMutex_);
         requestData_[requestId] = userData;
     }
-    auto ret = conn_->SendMessage(data, headers, userData, timeout);
+    int ret;
+    try {
+        ret = conn_->SendMessage(data, headers, userData, timeout);
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
+        throw;
+    }
     if (ret != 0) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "ret: " + std::to_string(ret));
         std::lock_guard<std::mutex> lock(requestMutex_);
-        requestData_.erase(requestId);
+        if (requestData_.erase(requestId) == 0 && userData->listTasksPromise) {
+            return 0;
+        }
         throw std::runtime_error("transport exception");
     }
     return 0;
@@ -422,6 +504,12 @@ void JsonRpcTransport::CancelTask(const std::string& requestId, const TaskIdPara
     const ClientCallContext* context, int timeout)
 {
     impl_->CancelTask(requestId, params, context, timeout);
+}
+
+std::future<ListTasksResponse> JsonRpcTransport::ListTasks(const ListTasksRequest& params,
+    const ClientCallContext* context, int timeout)
+{
+    return impl_->ListTasks(params, context, timeout);
 }
 
 void JsonRpcTransport::SetTaskPushNotificationConfig(const std::string& requestId,

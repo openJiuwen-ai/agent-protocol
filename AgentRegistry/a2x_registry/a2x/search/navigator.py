@@ -137,7 +137,13 @@ class CategoryNavigator:
             response = self.llm.call(messages, temperature=0.0, max_tokens=200)
             stats.update(llm_calls=1, tokens=response.tokens)
 
-            selected_indices = parse_selection(response.content, len(child_ids), self.mode)
+            selected_indices = parse_selection(
+                response.content, len(child_ids), self.mode,
+                query=query,
+                candidates=[
+                    self._get_category_info(cid) for cid in child_ids
+                ],
+            )
 
             selected_ids = []
             pruned_ids = []

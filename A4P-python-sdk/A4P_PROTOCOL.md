@@ -148,7 +148,11 @@ sequenceDiagram
 
 Prepare 响应与 Operation 一样一次返回 `mandate + signingOptions`。Intent mandate 使用高熵 `mandateId`，完整 `intent`、有效期、用户授权策略和最终 `displayText` 都进入 Server 签名。
 
+Python SDK 的 Intent prepare 会去掉 `userId` 的首尾空白，凭据查询、验签和 token 签发都使用该值。
+
 Complete 请求仅为 `{"signedMandate": {...}}`。
+
+Python SDK 每个服务实例最多保留 128 条待完成的 Intent 授权。待完成状态在 mandate 到期或开始准备满 10 分钟时失效，取较早者。达到容量上限时，HTTP prepare 返回 `503` 和 `INTENT_PENDING_LIMIT_REACHED`。已失效的待完成授权需要重新 prepare。
 
 成功 complete 后签发的 token 通过 `mandateId` 引用来源授权，并复制 subject、user、intent、有效期和执行策略。Tool Server 提交 token 及当前 `action + params`；A4P Server 验证 token 签名、有效期、身份绑定和范围。若存在 `maxExecutions`，所有无状态检查成功后必须原子消费一次额度；存储不可用时 fail closed。
 
@@ -225,7 +229,7 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 }
 ```
 
-凭据注册时，Ed25519 使用一次注册接口提交 `userId + OKP JWK + metadata`；Server 生成随机 credential ID，同用户同公钥幂等，跨用户冲突返回 `CREDENTIAL_KEY_CONFLICT`。WebAuthn 保留 options/verify 两阶段注册。注册接口的认证、登录态、CSRF 和防滥用应由额外的部署层负责。
+凭据注册时，Ed25519 使用一次注册接口提交 `userId + OKP JWK + metadata`；Server 生成随机 credential ID，同用户同公钥幂等，跨用户冲突返回 `CREDENTIAL_KEY_CONFLICT`。WebAuthn 保留 options/verify 两阶段注册。注册接口的认证、登录态、CSRF 和防滥用由部署层负责。每个注册请求的 `userId` 必须绑定到已认证的身份，WebAuthn 的两个注册阶段均须校验。
 
 ## 6. HTTP 端点
 
@@ -256,3 +260,5 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 | `/a4p/v1/user-credentials/webauthn/register/verify` | 凭据注册客户端 | 转发 registration credential，由 Server 验证并保存。 |
 
 调用与当前实例载体不匹配的注册接口返回 HTTP 409、`SIGNATURE_METHOD_NOT_ENABLED`。当前用户没有已注册凭据时，prepare 返回 `USER_CREDENTIAL_NOT_REGISTERED` 且不创建 pending。JSON credential store 使用 `schemaVersion: 2`。
+
+Python SDK 的内置 HTTP 服务在注册接口上使用部署层提供的认证回调。缺少回调、没有认证凭证或回调未返回有效身份时返回 HTTP 401，认证身份与请求中的 `userId` 不一致时返回 HTTP 403，`userId` 首尾含空白时返回 HTTP 400。重复的 `Authorization` 请求头返回 HTTP 400。认证超时返回 HTTP 503 和 `registration_authentication_timeout`。

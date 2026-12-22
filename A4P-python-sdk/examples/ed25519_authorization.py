@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -23,6 +24,13 @@ from a4p.http_server import A4PHTTPServer
 
 
 async def main() -> int:
+    registration_authorization = f"Bearer {secrets.token_urlsafe(32)}"
+
+    async def authenticate_registration(authorization: str) -> str | None:
+        if secrets.compare_digest(authorization.encode(), registration_authorization.encode()):
+            return "user-1"
+        return None
+
     signature_method = RegisteredEd25519Method(InMemoryCredentialStore())
     http_server = A4PHTTPServer(
         A4PServer(
@@ -31,11 +39,15 @@ async def main() -> int:
         ),
         host="127.0.0.1",
         port=0,
+        authenticate_registration=authenticate_registration,
     )
     exit_code = 0
     try:
         await http_server.start()
-        client = A4PClient(base_url=f"http://127.0.0.1:{http_server.port}")
+        client = A4PClient(
+            base_url=f"http://127.0.0.1:{http_server.port}",
+            registration_authorization=registration_authorization,
+        )
 
         # The caller owns this private key. The SDK neither persists nor unlocks it.
         private_key = Ed25519PrivateKey.generate()

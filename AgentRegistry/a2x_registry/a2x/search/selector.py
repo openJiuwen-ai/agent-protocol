@@ -167,10 +167,20 @@ class ServiceSelector:
             response = self.llm.call(messages, temperature=0.0, max_tokens=200)
             stats.update(llm_calls=1, tokens=response.tokens)
 
-            selected_indices = parse_selection(response.content, len(group.service_ids), self.mode)
+            selected_indices = parse_selection(
+                response.content, len(group.service_ids), self.mode,
+                query=query,
+                candidates=[
+                    self._get_service_info(sid) for sid in group.service_ids
+                ],
+            )
 
             results = []
             for idx in selected_indices:
+                # Post-validation: only services from the candidate set that
+                # was embedded in the prompt can be returned.
+                if not 0 <= idx < len(group.service_ids):
+                    continue
                 svc_id = group.service_ids[idx]
                 svc = self._get_service_info(svc_id)
                 results.append(SearchResult(

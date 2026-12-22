@@ -19,12 +19,14 @@ description: 在 agent-protocol 各项目中落实已确认方案，编写实现
    改动被下游以 git+rev 引用的项目（如 openjiuwen-e2a）时，核对下游消费与兼容，并在 feature 记录实际验证的下游版本。
 3. 契约变化及时维护 `.agents/agent-docs/specs/<project>/`；写法见
    [spec-template.md](references/spec-template.md)。spec 描述当前有效约束，不积累进度日志。
-4. 设计是开发前资产；features 是开发落地后的实施与决策归档。一次连贯特性在
+4. 用户可见行为、公开 API、配置或示例变化时，按 [jw-docs](../jw-docs/SKILL.md) 审视并同步
+   根 README、所在项目 README 与项目内 docs、根 docs/ 及 examples/；纯内部改动在交付说明记录核对结论，不机械改写文档。
+5. 设计是开发前资产；features 是开发落地后的实施与决策归档。一次连贯特性在
    `.agents/agent-docs/features/` 记录实际实现、实际决策及 why / why-not、设计偏差、验证和遗留；
    引用稳定设计标识与相关 spec，不复制整篇设计，不向设计回填实际结果。
    根因涉及契约或定位过程值得复用的修复，在 `.agents/agent-docs/bugfix/<project>/` 留存现象、根因和证据。
    可复制 [feature.md](assets/templates/feature.md)；详细结构及文档记忆规则见 [development-memory.md](references/development-memory.md)。
-5. 读到文档与代码不一致时，核实后修订当前 spec / 记忆，明确设计意图、实际实现和验证结果。
+6. 读到文档与代码不一致时，核实后修订当前 spec / 记忆，明确设计意图、实际实现和验证结果。
    归档设计的方向不重写；偏差写在开发记录，方向变化交回设计阶段。
 
 ## 决策归属、行为证据与故障复用
@@ -60,7 +62,7 @@ description: 在 agent-protocol 各项目中落实已确认方案，编写实现
 feature 的写法还可参考 [feature-design-template.md](../jw-design/references/feature-design-template.md)
 中明确标注供开发阶段使用的证据、偏差与归档指导；设计正文唯一模板不作为实施归档模板重复复制。
 
-完成后交给检视阶段：变更范围、设计/spec 依据、测试证据、已知风险、未完成项。
+完成后交给检视阶段：变更范围、设计/spec 依据、测试证据、用户文档同步结论、已知风险、未完成项。
 需要转测文档时，将实际实现版本、范围和测试证据交给 [jw-testing](../jw-testing/SKILL.md)；
 转测资料的撰写与状态维护由该 skill 负责，开发阶段继续维护实现和测试本身。
 遵循 [git-workflow.md](../../rules/git-workflow.md) 的提交规范，先展示具体提交计划并取得用户确认；不自动提交或创建 PR。

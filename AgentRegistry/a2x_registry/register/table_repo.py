@@ -110,3 +110,17 @@ class TableRepo(Protocol):
         This is a **required** method on every backend (image/instance list
         depends on it); a backend that cannot implement it must not be used.
         """
+
+    def count(
+        self,
+        name: str,
+        query_filter: Optional[dict] = None,
+        only_status: Optional[str] = None,
+    ) -> int:
+        """Return the filtered row count without materializing / sorting rows.
+
+        ``only_status`` semantics match ``query_paginated`` (a row without
+        ``data.status`` defaults to ``运行``). Unknown registry → ``0``.
+        Used by the list endpoints' count-first early rejection so an
+        over-limit unpaginated request is refused before fetching rows.
+        """

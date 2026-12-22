@@ -17,6 +17,6 @@
 
 ## 文档同步
 
-- 公共行为变化同步各项目 API/用户文档（API.md、docs/、README）与示例。
+- 公共行为变化同步各项目 API/用户文档（API.md、docs/、README）与示例；审视口径见 `.agents/skills/jw-docs/SKILL.md` 的触发对照。
 - 开发过程资产（D/F/B/S）按 `.agents/skills/` 流程维护；`modules` 以项目目录为一级路径。
 - 文档不写入个人信息与本机绝对路径；作者未确认前 frontmatter author 保持 null。

@@ -132,3 +132,15 @@ ctest -R LoggerTest --output-on-failure
 - [README.md](../README.md) — 快速入门与构建选项
 - [api/README.md](api/README.md) — 公开 API 索引
 - [logging.md](logging.md) — 日志说明
+## A2A 1.0 HTTP JSON-RPC 互通测试
+
+从 `A2A/cpp-sdk` 执行。使用 Linux、GCC、Python 3.12 虚拟环境和 Node.js 22.16。确保本机回环端口 18765 可用。将 npm 依赖安装在测试目录或其上级目录。
+
+```bash
+python -m pip install a2a-sdk==1.4.1 starlette uvicorn httpx sse-starlette
+npm install --no-save --package-lock=false @a2a-js/sdk@1.3.0 express
+bash scripts/run_ut.sh --no-coverage
+bash tests/interop/run.sh
+```
+
+脚本分别启动 C++、Python、Node 服务，运行 C++ 双端与两个官方 SDK 的四组双向调用。每组使用独立内存存储，验证发现、发送、查询、流式响应、等待输入时订阅、分页与产物投影、取消后回查和错误响应。任一客户端失败或超时，脚本以非零状态退出。

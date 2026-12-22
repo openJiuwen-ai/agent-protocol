@@ -32,7 +32,7 @@ struct TaskStore {
      * @brief Retrieve a task by ID.
      * @param[in] taskId  Task identifier.
      * @param[in] context Server call context.
-     * @return Shared pointer to the task, or nullptr if not found.
+     * @return Task snapshot or nullptr if not found. Persist changes explicitly with Save().
      */
     virtual std::shared_ptr<Task> Get(const std::string& taskId, std::shared_ptr<ServerCallContext> context) = 0;
 
@@ -42,6 +42,21 @@ struct TaskStore {
      * @param[in] context Server call context.
      */
     virtual void Delete(const std::string& taskId, std::shared_ptr<ServerCallContext> context) = 0;
+};
+
+/** @brief Optional atomic cancellation for stores with concurrent writers. */
+struct TaskCancellationStore {
+    virtual ~TaskCancellationStore() = default;
+    virtual std::shared_ptr<Task> CancelIfActive(const std::string& id,
+        std::shared_ptr<ServerCallContext> context) = 0;
+};
+
+/** @brief Optional task enumeration capability for TaskStore implementations. */
+struct TaskQueryStore {
+    virtual ~TaskQueryStore() = default;
+
+    /** @brief Apply the trusted scope before counting, filtering, or paginating. */
+    virtual ListTasksResponse ListTasks(const ListTasksRequest& request, const TaskListScope& scope) = 0;
 };
 
 } // namespace A2A::Server

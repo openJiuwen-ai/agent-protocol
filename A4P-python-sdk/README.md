@@ -32,7 +32,7 @@ A4P（Agentic Authentication, Authorization, and Audit Protocol）是一套面�
   - Intent 和 Operation 统一采用 prepare/complete 两阶段接口，支持授权服务与用户确认异步完成。
   - Operation 授权由受保护的 Tool Server 发起和完成；Intent 授权由 Agent 发起，授权结果在后续工具调用中验证。
   - SDK 内置异步 HTTP 客户端、轻量 HTTP 服务端和可定制的授权展示文本，便于嵌入现有 Agent 与工具服务。
-
+- 与 ATH 协议互通，支持通过 ATH Gateway 完成 Agent 注册、用户授权和服务访问。
 
 ## 快速开始
 
@@ -56,7 +56,6 @@ uv sync
   `demo` 额外依赖；
 - `examples/note_mcp_a4p/smoke_test.py`：使用测试签名器覆盖笔记 MCP 的
   prepare/complete 流程，不启动 Web UI，需要安装 `demo` 额外依赖。
-
 
 ### 最小 Ed25519 注册与授权全链路示例
 
@@ -82,6 +81,9 @@ Ed25519 私钥，依次完成凭据注册、operation mandate 准备、用户签
 进程执行完毕后会停止临时 HTTP Server。示例使用内存凭据存储且只生成临时私钥；
 生产私钥应由调用方自己的密钥系统管理，SDK 不负责持久化或解锁。
 
+集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调、缺少凭证或回调未返回有效身份时，三个凭据注册入口均返回 401。业务 `userId` 与认证身份不一致时返回 403，首尾含空白时返回 400。已有服务可通过该回调接入现有身份系统。
+
+认证回调超时返回 503。等待时间从读完请求后开始，使用 `read_timeout_seconds` 的值，默认为 10 秒。回调应在取消时及时释放与身份服务的连接。
 
 ### 笔记 MCP 服务器示例（基于 WebAuthn 的签名）
 
@@ -98,6 +100,9 @@ uv sync --extra demo
 ```
 
 运行示例需要三个终端。
+
+首次注册前生成随机的演示 token。在终端 1 和执行注册的终端 3 分别设置相同的
+`A4P_DEMO_REGISTRATION_TOKEN`。该 token 仅授予本地演示用户 `demo-user` 的注册权限。
 
 终端 1，启动 A4P Server：
 
@@ -163,6 +168,14 @@ note_mcp_a4p smoke tests passed
 ```
 
 该示例可在 Windows、macOS、Linux 环境中运行。
+
+### ATH Gateway 集成
+
+安装 `a4p[ath]` 或运行 `uv sync --extra ath`，即可使用
+`a4p.integrations.ath` 异步客户端。独立商城示例演示通过 Gateway 注册 Agent、
+获得浏览器授权、查找商品、加入购物车、查看购物车和订单，以及可选的模拟下单。[运行商城 Demo](examples/ath_shop/README.md)
+
+This product is developed based on OpenATH protocol. [Official ATH Python SDK](https://github.com/ath-protocol/python-sdk)
 
 ### JSON 凭据文件恢复
 

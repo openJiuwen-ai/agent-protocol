@@ -15,7 +15,8 @@ description: 串联 openJiuwen AI coding 的需求澄清、设计、开发、检
 ## 强制要求
 
 - **改动代码必须经过 jw-dev**：实现特性、修复缺陷、重构、补写测试等任何改代码的任务，动手前读取
-  [jw-dev](../jw-dev/SKILL.md) 并按其流程执行：验收场景、实现与测试、spec / feature / bugfix 维护、提交计划确认。
+  [jw-dev](../jw-dev/SKILL.md) 并按其流程执行：验收场景、实现与测试、spec / feature / bugfix 维护、
+  用户文档审视（[jw-docs](../jw-docs/SKILL.md)）、提交计划确认。
   不得跳过 jw-dev 直接改代码。
 - **大特性或较大范围改动必须先经过 jw-design**：开发前评估改动规模，命中下列任一情况即应先用
   [jw-design](../jw-design/SKILL.md) 形成设计文档，经用户确认后再进入 jw-dev，并按设计生命周期归档。
@@ -31,7 +32,8 @@ description: 串联 openJiuwen AI coding 的需求澄清、设计、开发、检
 
 - 目标、范围或关键方案未明确：先询问用户是否进入设计阶段，同意后使用 [jw-design](../jw-design/SKILL.md)，形成可评审的方案。
   用户只要求计划或设计时停在该阶段；进入实现必须符合用户已给出的授权。
-- 已有确认方案或明确的开发任务：使用 [jw-dev](../jw-dev/SKILL.md)，执行实现、测试与开发记忆维护。
+- 已有确认方案或明确的开发任务：使用 [jw-dev](../jw-dev/SKILL.md)，执行实现、测试与开发记忆维护；
+  用户可见行为变化时按 [jw-docs](../jw-docs/SKILL.md) 同步根 README、各项目 README、docs 与示例。
   日常明确修复可以直接接入，不为齐全流程补造设计文档或批准记录。
 - 进入检视：读取 [jw-review](../jw-review/SKILL.md)。固定本地改动或已确认提交范围，核对需求与设计契约、
   agent-protocol 技术定位、项目 AGENTS/spec、基线与候选的行为差异、实际调用链、兼容性、失败恢复及测试证据，输出问题、覆盖范围与复查条件。

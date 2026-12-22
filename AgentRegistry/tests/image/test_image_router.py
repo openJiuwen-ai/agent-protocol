@@ -149,6 +149,43 @@ def test_get_list_pagination_headers(client):
     assert len(r.json()) == 2
 
 
+# ── GET /api/images size 上限 → 400 ─────────────────────────────
+
+def _limited_client(table_svc, limit=3):
+    set_image_service(ImageService(table_svc, max_page_size=limit))
+    return TestClient(_make_app())
+
+
+def test_get_list_size_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images", params={"size": 4})
+    assert r.status_code == 400
+    assert "size" in r.json()["detail"]
+    set_image_service(None)
+
+
+def test_get_list_all_over_limit_400(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images")
+    assert r.status_code == 400
+    assert "result set" in r.json()["detail"]
+    set_image_service(None)
+
+
+def test_get_list_size_at_limit_ok(table_svc):
+    c = _limited_client(table_svc)
+    for ver in ["v0.3.0", "v0.2.0", "v0.1.0"]:
+        _register(c, ver=ver)
+    r = c.get("/api/images", params={"size": 3, "page": 1})
+    assert r.status_code == 200
+    assert r.headers["X-Total-Count"] == "3"
+    set_image_service(None)
+
+
 # ── GET /api/images/{name}/launch-spec ──────────────────────────
 
 def test_get_launch_spec_with_version(client):
@@ -340,6 +377,56 @@ def test_delete_in_use_409(client, image_svc):
 def test_delete_not_found(client):
     r = client.delete("/api/images/nonexistent/v0.0.0")
     assert r.status_code == 404
+
+
+# ── 内置（system）行不可被 API 改写 → 400 ─────────────────────────
+
+def _register_system_row(image_svc):
+    image_svc.register_image(
+        name="jiuwenswarm",
+        version="default",
+        runtime_spec={"builtin": True},
+        uploaded_by="system",
+        framework="jiuwenswarm",
+        description="Built-in jiuwenswarm agent runtime",
+    )
+
+
+def test_delete_system_row_400(client, image_svc):
+    _register_system_row(image_svc)
+    r = client.delete("/api/images/jiuwenswarm/default")
+    assert r.status_code == 400
+    assert "system-owned" in r.json()["detail"]
+
+
+def test_patch_system_row_400(client, image_svc):
+    _register_system_row(image_svc)
+    r = client.patch(
+        "/api/images/jiuwenswarm/default", json={"description": "hijack"}
+    )
+    assert r.status_code == 400
+    assert "system-owned" in r.json()["detail"]
+
+
+def test_register_with_reserved_system_uploader_400(client, image_svc):
+    """HTTP 注册路径不得携带保留身份 system：既不能覆写内置行，也不能创建
+    接口后续无法删除/改写的伪造 system 行。"""
+    _register_system_row(image_svc)
+
+    hijack = make_register_body(
+        name="jiuwenswarm", version="default", uploaded_by="system"
+    )
+    hijack["runtime_spec"] = {"source": "user"}
+    r = client.post("/api/images", json=hijack)
+    assert r.status_code == 400
+    assert "reserved" in r.json()["detail"]
+
+    forged = make_register_body(name="fake", version="v1", uploaded_by="system")
+    assert client.post("/api/images", json=forged).status_code == 400
+
+    rows = client.get("/api/images", params={"name": "jiuwenswarm"}).json()
+    assert rows[0]["runtime_spec"] == {"builtin": True}
+    assert client.get("/api/images", params={"name": "fake"}).json() == []
 
 
 # ── 未装配镜像模块 -> 404 ─────────────────────────────────────────

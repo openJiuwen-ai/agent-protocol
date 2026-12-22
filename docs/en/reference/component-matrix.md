@@ -33,7 +33,7 @@ This page summarizes the agent-protocol components as a matrix: directory, langu
 | Component | External interface |
 | --- | --- |
 | MCP C++ SDK | Streamable HTTP (default endpoint `http://127.0.0.1:8000/mcp`), stdio; tools / resources / prompts / sampling / roots / progress notifications |
-| A2A C++ SDK | HTTP + JSON-RPC (example default endpoint `http://127.0.0.1:8888/jsonrpc`), Agent Card (`/.well-known/agent-card.json`), SSE streaming, push-notification config, custom `TaskStore` extension |
+| A2A C++ SDK | HTTP + JSON-RPC (example default endpoint `http://127.0.0.1:8888/jsonrpc`), Agent Card (`/.well-known/agent-card.json`), SSE streaming, opt-in task listing, push-notification config, custom `TaskStore` extension |
 | A2X Registry | REST API (`/api/...`, Swagger at `/docs`), WebSocket streaming search, SSE build logs, Python client, web UI |
 | A4P Python SDK | 8 POST endpoints (`/a4p/v1/...`) plus an in-process facade (`A4PServer`) |
 | A4P Java / ArkTS SDKs | In-process static APIs (`A4p.*`); context JSON is for local persistence only, never a network message |
@@ -74,7 +74,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 
 ### openjiuwen-e2a (`openjiuwen-e2a`)
 
-[README](../../../openjiuwen-e2a/README.md) (package role, layout, consumption; the full E2A protocol spec lives in the agent-gateway repository at `docs/zh|en/reference/e2a-protocol.md`)
+[README](../../../e2a-python-sdk/README.md) (package role, layout, consumption; the full E2A protocol spec lives in the agent-gateway repository at `docs/zh|en/reference/e2a-protocol.md`)
 
 ---
 

@@ -60,10 +60,10 @@ First-run bootstrap admin key (save now, will not be shown again):
 #### (2) [注册中心主机] 启动 server
 
 ```bash
-a2x-registry --host 0.0.0.0 --port 8000
+A2X_REGISTRY_BIND=<本机 IP> a2x-registry --port 8000
 ```
 
-`--host 0.0.0.0` 监听所有网卡，方便其他机器的 provider / user 客户端连进来；防火墙 / 安全组要放行 8000。注册中心地址 = `http://<本机 IP 或域名>:8000`，下面记作 `$REGISTRY_URL`。本机调试只用 127.0.0.1 时去掉 `--host` 即可。
+监听地址由环境变量 `A2X_REGISTRY_BIND` 指定（CLI 没有 `--host` 参数），填本机对外网卡 IP 即可让其他机器的 provider / user 客户端连进来；`0.0.0.0` 会被启动校验拒绝。防火墙 / 安全组要放行 8000。注册中心地址 = `http://<本机 IP 或域名>:8000`，下面记作 `$REGISTRY_URL`。本机调试只用 127.0.0.1 时去掉该环境变量即可。
 
 > server 进程随便起停都不影响已生成的 token —— token 在 `auth_data/` 文件里，不在内存。所以 (1) 和 (2) 可以颠倒顺序（先启 server 再 `auth init` 也行），但**先 `auth init` 拿 token 再起 server**是最常见的部署顺序。
 
@@ -445,13 +445,14 @@ while True:
 
 ---
 
-#### `deregister_agent(dataset, service_id)`
+#### `deregister_agent(dataset, service_id, *, timeout=None)`
 
 注销服务。成功后清本地 `_owned` + L1 endpoint 缓存。
 
 **输入**：
 - `dataset: str`
 - `service_id: str`
+- `timeout: float | None`，本次请求的超时秒数，省略或传 `None` 时使用客户端配置。
 
 **返回**：`DeregisterResponse(service_id, status)`，`status` 仅 `"deregistered"`（不存在的 sid 走 `NotFoundError` 分支，**不会返回 200 + `"not_found"`**）
 **错误**：
@@ -573,7 +574,7 @@ with client.reserve_blank_agents("workers", n=1, extra_filters={"role":"image-en
 **`drain(dataset, service_id, *, reason="drain")`** — 置 `status=offline` 停止接流量，但**保留注册**。用于 K8s preStop / 优雅退出：先 drain 停新活、做完在途请求，再调 `shutdown()` 彻底摘除。返回 `PatchResponse`。（`reason` 预留给审计日志，当前服务端未使用。）
 
 **`shutdown(*, sids=None, dataset=None, permanent=False, reason="explicit", timeout=2.0, raise_on_error=False)`** — 批量撤销租约（默认）或彻底注销（`permanent=True`）。选择范围：`sids=[(ds, sid), ...]` 显式列表 / `dataset="x"` 该数据集下全部自有 sid / 都不传则全部自有 sid。
-**best-effort**：单次调用受 `timeout` 限制，失败只打 warning，除非 `raise_on_error=True`；心跳 TTL 是最终兜底。返回 `{"ok": [...], "failed": [...]}`。
+同步和异步客户端都对每个撤销或注销请求使用 `timeout`（秒）。默认记录 warning 并继续处理后续目标，返回 `{"revoked": [(dataset, service_id)], "errors": [(dataset, service_id, message)]}`。设置 `raise_on_error=True` 时抛出首个错误。心跳 TTL 是最终兜底。
 
 ---
 

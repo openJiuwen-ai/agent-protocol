@@ -153,6 +153,7 @@ def validate_dataset_name(name: str, *, enforce_max_length: bool = True) -> str:
 
 BUILD_CONFIG_FILE = "build_config.json"
 TAXONOMY_FILE    = "taxonomy.json"
+CLASS_FILE       = "class.json"
 
 DEFAULT_RESERVATION_TTL = 30  # seconds
 
@@ -894,23 +895,64 @@ class RegistryService:
             return self._taxonomy_states.get(dataset)
 
     def check_taxonomy_state(self, dataset: str) -> Optional[TaxonomyState]:
-        """Return taxonomy state, resolving STALE by re-checking the hash.
+        """Return taxonomy state, re-checking STALE and NONEXISTENT states.
 
         Returns None for datasets not managed by this registry instance.
+        Datasets registered after startup never went through the startup
+        state pass, so a managed dataset with no cached state is resolved
+        lazily here instead of being reported as unmanaged.
+
+        NONEXISTENT is re-derived on every call: ``a2x-build`` and other
+        external builders write the tree without going through this process,
+        so a cached NONEXISTENT would otherwise block search until restart.
         """
         with self._lock:
+            managed = dataset in self._entries
             state = self._taxonomy_states.get(dataset)
-        if state is None:
+        if not managed:
+            # Pre-built datasets are validated by the search side's file
+            # checks; never report a cached state for them.
             return None
-        if state != TaxonomyState.STALE:
+        if state is None:
+            state = self._compute_taxonomy_state(dataset)
+            with self._lock:
+                self._taxonomy_states[dataset] = state
+            logger.info("Dataset '%s': taxonomy state resolved, state=%s",
+                        dataset, state.value)
+            return state
+        if state not in (TaxonomyState.STALE, TaxonomyState.NONEXISTENT):
             return state
 
-        # Stale → recompute
+        # Stale (services changed) or NONEXISTENT (an external build may have
+        # written the tree since) → recompute from the files on disk.
         new_state = self._compute_taxonomy_state(dataset)
         with self._lock:
             self._taxonomy_states[dataset] = new_state
         logger.info("Dataset '%s': taxonomy re-checked, state=%s", dataset, new_state.value)
         return new_state
+
+    def refresh_taxonomy_state(self, dataset: str) -> Optional[TaxonomyState]:
+        """Recompute and cache taxonomy state after a build writes new output.
+
+        Called from the build runner on success so a cached NONEXISTENT /
+        UNAVAILABLE state does not outlive the build that fixed it. Returns
+        None for datasets that do not exist and for datasets this registry
+        does not manage: ``_output_cache`` has no service list for those, so
+        hashing it would never match build_config.json and would pin a freshly
+        built pre-built dataset as UNAVAILABLE.
+        """
+        with self._lock:
+            managed = dataset in self._entries
+            if not managed:
+                self._taxonomy_states.pop(dataset, None)
+        if not managed or not self.dataset_exists(dataset):
+            return None
+        state = self._compute_taxonomy_state(dataset)
+        with self._lock:
+            self._taxonomy_states[dataset] = state
+        logger.info("Dataset '%s': taxonomy state refreshed, state=%s",
+                    dataset, state.value)
+        return state
 
     # -----------------------------------------------------------------------
     # Query (read-only, return snapshots)
@@ -1193,6 +1235,11 @@ class RegistryService:
             holder_id = caller.principal_id
         elif holder_id is None:
             holder_id = f"holder_{uuid.uuid4().hex}"
+
+        if n == 0:
+            # n=0 means "claim nothing"; the claim loop below appends before
+            # checking the limit, so it would otherwise lease one service.
+            return holder_id, time.time() + ttl_seconds, []
 
         now_mono = time.monotonic()
         now_wall = time.time()
@@ -1482,8 +1529,13 @@ class RegistryService:
         taxonomy_dir      = self.dataset_dir(dataset) / "taxonomy"
         build_config_path = taxonomy_dir / BUILD_CONFIG_FILE
         taxonomy_path     = taxonomy_dir / TAXONOMY_FILE
+        class_path        = taxonomy_dir / CLASS_FILE
 
-        if not build_config_path.exists() or not taxonomy_path.exists():
+        # A2XSearch opens all three files; a half-written build must read as
+        # NONEXISTENT, not AVAILABLE, or the search path raises FileNotFoundError.
+        if not (build_config_path.exists()
+                and taxonomy_path.exists()
+                and class_path.exists()):
             return TaxonomyState.NONEXISTENT
 
         stored_hash = _read_build_hash(build_config_path)
@@ -2310,9 +2362,9 @@ class RegistryTableService(TableRepo):
             return [], 0
 
         where, args = self._build_where(name, kind, query_filter)
-        if only_status is not None:
-            where += " AND COALESCE(json_extract(data, '$.status'), '运行') = ?"
-            args.append(only_status)
+        status_sql, status_args = self._status_where(only_status)
+        where += status_sql
+        args += status_args
 
         sql = f"SELECT * FROM {kind} WHERE {where}"
         count_args = tuple(args)
@@ -2331,6 +2383,36 @@ class RegistryTableService(TableRepo):
         else:
             total = len(entries)
         return entries, total
+
+    def count(
+        self,
+        name: str,
+        query_filter: Optional[dict] = None,
+        only_status: Optional[str] = None,
+    ) -> int:
+        """Filtered row count without materializing or sorting rows.
+
+        ``only_status`` semantics match ``query_paginated`` (missing
+        ``data.status`` defaults to 运行). Unknown registry → 0.
+        """
+        kind = self.get_kind(name)
+        if kind is None:
+            return 0
+        where, args = self._build_where(name, kind, query_filter)
+        status_sql, status_args = self._status_where(only_status)
+        return self._count_where(
+            kind, where + status_sql, tuple(args + status_args)
+        )
+
+    @staticmethod
+    def _status_where(only_status: Optional[str]) -> tuple[str, list]:
+        """WHERE fragment + args for the persisted-status push-down."""
+        if only_status is None:
+            return "", []
+        return (
+            " AND COALESCE(json_extract(data, '$.status'), '运行') = ?",
+            [only_status],
+        )
 
     def _count_where(
         self, kind: str, where: str, args: tuple,

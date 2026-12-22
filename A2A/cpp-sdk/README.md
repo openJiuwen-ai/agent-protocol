@@ -16,7 +16,7 @@
 
 A2A C++ SDK 是 [Agent-to-Agent 协议 v1.0](https://a2a-protocol.org/v1.0.0/specification/) 的 C++ 实现，提供 A2A 客户端与服务器能力，支持基于 **HTTP + JSON-RPC** 的智能体间通信。
 
-- 构建 A2A 客户端：发现 Agent Card、发送消息、查询/取消任务、接收流式事件
+- 构建 A2A 客户端：发现 Agent Card、发送消息、列出可见任务、查询或取消任务、接收流式事件
 - 构建 A2A 服务器：注册 `AgentExecutor`、管理任务生命周期、暴露 JSON-RPC 端点
 - 支持多模态 `Part`、推送通知配置、请求拦截器、自定义 `TaskStore` 等扩展能力（详见示例与 API 文档）
 
@@ -223,3 +223,28 @@ Copyright (c) 2025-2026 Huawei Technologies Co., Ltd. All rights reserved.
 ## Third-Party Notices
 
 本项目包含或依赖第三方开源软件，其版权和许可证信息均归原作者所有，并在相应文件中予以说明。
+
+## SQLite 任务存储 / SQLite task storage
+
+服务端使用 `-DA2A_ENABLE_SQLITE=ON` 并安装 SQLite 3.24 或更高版本的开发包。默认使用内存后端。以下代码使用已有的服务配置、Agent Card 和执行器。
+
+Build the server with `-DA2A_ENABLE_SQLITE=ON` and SQLite 3.24+ development files. Pass a dedicated writable file to the optional store factory.
+
+```cpp
+#include "server/sqlite_task_store.h"
+#include "server/http_server_builder.h"
+
+auto store = A2A::Server::CreateSqliteTaskStore("tasks.db");
+auto server = A2A::Server::HttpServerBuilder::Build(config, card, {}, executor, store);
+```
+
+重启时打开同一文件即可查询已提交的任务、历史和产物。分页令牌在重启后失效。调用方负责恢复执行、管理文件权限和保留周期。锁等待上限为一秒，写入失败会回滚并抛出异常。
+
+Reopen the same file to read committed snapshots, history and artifacts. Restart pagination after reopening. The application owns execution recovery, file permissions and retention. Writes roll back on error and report exceptions after a one-second lock wait limit.
+
+使用现有互通测试的 Python 环境，从 SDK 根目录验证重启。Run the restart check from the SDK root with the interop Python environment.
+
+```bash
+g++ -std=c++17 -fsanitize=address -DA2A_ENABLE_SQLITE -Iinclude tests/interop/server.cpp -Loutput/lib -Wl,-rpath,"$PWD/output/lib" -la2a -o build/restart-server
+python tests/interop/restart.py build/restart-server
+```

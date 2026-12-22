@@ -378,5 +378,38 @@ inline bool ReadChannelFdRaw(int fd, uint64_t& outValue)
 #endif
 }
 
+/**
+ * @brief Flush file data and metadata to stable storage.
+ *        Linux and other POSIX: fsync. macOS: F_FULLFSYNC, falling back to fsync.
+ * @return 0 on success; -1 on failure (errno set).
+ */
+inline int FsyncFd(int fd)
+{
+#if defined(__APPLE__)
+    while (::fcntl(fd, F_FULLFSYNC) != 0) {
+        if (errno != EINTR) {
+            return ::fsync(fd);
+        }
+    }
+    return 0;
+#else
+    return ::fsync(fd);
+#endif
+}
+
+/**
+ * @brief Open a directory for fsync of the directory entry after rename.
+ * @return fd on success; -1 on failure (errno set).
+ */
+inline int OpenDirectoryFd(const char* path)
+{
+#if defined(O_DIRECTORY)
+    const int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+#else
+    const int flags = O_RDONLY | O_CLOEXEC;
+#endif
+    return ::open(path, flags);
+}
+
 } // namespace Mcp::Platform
 #endif

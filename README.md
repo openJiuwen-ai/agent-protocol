@@ -16,7 +16,7 @@ The Model Context Protocol (MCP) C++ SDK provides both client and server capabil
 
 ### Agent communication with A2A
 
-The Agent2Agent (A2A) C++ SDK implements agent communication over **HTTP and JSON-RPC**. Clients can discover Agent Cards, send messages, query or cancel tasks, and receive streaming events. Servers can register an `AgentExecutor`, manage task lifecycles, and expose JSON-RPC endpoints, with extension points such as request interceptors and custom task stores.
+The Agent2Agent (A2A) C++ SDK implements agent communication over **HTTP and JSON-RPC**. Clients can discover Agent Cards, send messages, list visible tasks, query or cancel tasks, and receive streaming events. Servers can register an `AgentExecutor`, manage task lifecycles, and expose JSON-RPC endpoints, with extension points such as request interceptors and custom task stores.
 
 ### Service registration and discovery with A2X
 
@@ -73,7 +73,7 @@ agent-protocol/
 ├── A4P-java-sdk/         # A4P Java payment-intent SDK, canonical JSON rules, and examples
 ├── A4P-arkts-sdk/        # A4P ArkTS (HarmonyOS) payment-intent HAR library and on-device tests
 ├── intelli_router/       # IntelliRouter LLM proxy SDK, tests, and examples
-├── openjiuwen-e2a/       # E2A unified-envelope shared data package (internal; consumed by jiuwenswarm / agent-gateway)
+├── e2a-python-sdk/       # E2A unified-envelope shared data package (distribution: openjiuwen-e2a; internal, consumed by jiuwenswarm / agent-gateway)
 ├── scripts/              # Repository-level CI build/test entry points (build-sdk.sh, run-ut.sh)
 └── docs/                 # Top-level documentation (how-to guides, reference, architecture; quick starts live in each component's docs/)
 ```
