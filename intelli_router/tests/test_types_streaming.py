@@ -1,5 +1,12 @@
 """AssistantMessageChunk 流式累积（__add__）测试：tool_calls 与 usage_metadata 合并。"""
-from intelli_router.types import AssistantMessageChunk, ToolCall, UsageMetadata
+from dataclasses import fields
+
+from intelli_router.types import (
+    AssistantMessage,
+    AssistantMessageChunk,
+    ToolCall,
+    UsageMetadata,
+)
 
 
 # -------- 意见 10: tool_calls 合并不可改写操作数 --------
@@ -227,8 +234,6 @@ def test_add_keeps_existing_reasoning_signature_when_incoming_is_empty():
 
 
 def test_assistant_message_carries_thinking_replay_fields():
-    from intelli_router.types import AssistantMessage
-
     message = AssistantMessage(
         content="Answer",
         reasoning_content="kept",
@@ -237,3 +242,134 @@ def test_assistant_message_carries_thinking_replay_fields():
     )
     assert message.reasoning_signature == "sig_kept"
     assert message.thinking_blocks[0]["signature"] == "sig_kept"
+
+
+# develop 上这两个 dataclass 的字段顺序。新字段必须接在末尾。
+_DEVELOP_ASSISTANT_MESSAGE_FIELDS = (
+    "content",
+    "tool_calls",
+    "usage_metadata",
+    "finish_reason",
+    "reasoning_content",
+    "parser_content",
+    "prompt_token_ids",
+    "completion_token_ids",
+    "logprobs",
+    "response_id",
+    "response_model",
+    "provider_metadata",
+    "provider_content",
+)
+_DEVELOP_ASSISTANT_MESSAGE_CHUNK_FIELDS = (
+    "content",
+    "reasoning_content",
+    "tool_calls",
+    "usage_metadata",
+    "finish_reason",
+    "parser_content",
+    "prompt_token_ids",
+    "completion_token_ids",
+    "logprobs",
+    "response_id",
+    "response_model",
+    "provider_metadata",
+    "provider_content",
+)
+
+
+def test_assistant_message_positional_args_keep_develop_field_order():
+    """按 develop 的位置参数构造时，旧字段不错位，新字段保持默认。"""
+    tool_calls = [ToolCall(id="call_1")]
+    usage = UsageMetadata(input_tokens=3)
+    parser_content = {"parsed": 1}
+    prompt_token_ids = [1, 2]
+    completion_token_ids = [3]
+    logprobs = {"log": 1}
+    provider_metadata = {"provider": "anthropic"}
+    provider_content = {"raw": True}
+
+    message = AssistantMessage(
+        "answer",
+        tool_calls,
+        usage,
+        "tool_calls",
+        "reason",
+        parser_content,
+        prompt_token_ids,
+        completion_token_ids,
+        logprobs,
+        "resp_1",
+        "model_1",
+        provider_metadata,
+        provider_content,
+    )
+
+    assert [item.name for item in fields(AssistantMessage)] == [
+        *_DEVELOP_ASSISTANT_MESSAGE_FIELDS,
+        "reasoning_signature",
+        "thinking_blocks",
+    ]
+    assert message.content == "answer"
+    assert message.tool_calls is tool_calls
+    assert message.usage_metadata is usage
+    assert message.finish_reason == "tool_calls"
+    assert message.reasoning_content == "reason"
+    assert message.parser_content is parser_content
+    assert message.prompt_token_ids is prompt_token_ids
+    assert message.completion_token_ids is completion_token_ids
+    assert message.logprobs is logprobs
+    assert message.response_id == "resp_1"
+    assert message.response_model == "model_1"
+    assert message.provider_metadata is provider_metadata
+    assert message.provider_content is provider_content
+    assert message.reasoning_signature is None
+    assert message.thinking_blocks is None
+
+
+def test_assistant_message_chunk_positional_args_keep_develop_field_order():
+    """按 develop 的位置参数构造时，旧字段不错位，新字段保持默认。"""
+    tool_calls = [ToolCall(id="call_1")]
+    usage = UsageMetadata(output_tokens=4)
+    parser_content = {"parsed": 1}
+    prompt_token_ids = [1]
+    completion_token_ids = [2]
+    logprobs = {"log": 1}
+    provider_metadata = {"provider": "anthropic"}
+    provider_content = {"raw": True}
+
+    chunk = AssistantMessageChunk(
+        "piece",
+        "reason",
+        tool_calls,
+        usage,
+        "stop",
+        parser_content,
+        prompt_token_ids,
+        completion_token_ids,
+        logprobs,
+        "resp_1",
+        "model_1",
+        provider_metadata,
+        provider_content,
+    )
+
+    assert [item.name for item in fields(AssistantMessageChunk)] == [
+        *_DEVELOP_ASSISTANT_MESSAGE_CHUNK_FIELDS,
+        "reasoning_signature",
+        "thinking_blocks",
+    ]
+    assert chunk.content == "piece"
+    assert chunk.reasoning_content == "reason"
+    assert chunk.tool_calls is tool_calls
+    assert chunk.usage_metadata is usage
+    assert chunk.finish_reason == "stop"
+    assert chunk.parser_content is parser_content
+    assert chunk.prompt_token_ids is prompt_token_ids
+    assert chunk.completion_token_ids is completion_token_ids
+    assert chunk.logprobs is logprobs
+    assert chunk.response_id == "resp_1"
+    assert chunk.response_model == "model_1"
+    assert chunk.provider_metadata is provider_metadata
+    assert chunk.provider_content is provider_content
+    assert chunk.reasoning_signature is None
+    assert chunk.thinking_blocks is None

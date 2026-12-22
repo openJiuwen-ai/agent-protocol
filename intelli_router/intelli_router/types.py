@@ -61,8 +61,6 @@ class AssistantMessage:
     usage_metadata: Optional[UsageMetadata] = None
     finish_reason: str = "stop"
     reasoning_content: Optional[str] = None
-    reasoning_signature: Optional[str] = None
-    thinking_blocks: Optional[List[Dict[str, Any]]] = None
     parser_content: Optional[Any] = None
     prompt_token_ids: Optional[List[int]] = None
     completion_token_ids: Optional[List[int]] = None
@@ -71,6 +69,9 @@ class AssistantMessage:
     response_model: Optional[str] = None
     provider_metadata: Dict[str, Any] = field(default_factory=dict)
     provider_content: Optional[Any] = None
+    # 追加在既有字段末尾，保留旧版本的位置参数顺序。
+    reasoning_signature: Optional[str] = None
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -78,8 +79,6 @@ class AssistantMessageChunk:
     """流式响应 chunk。"""
     content: str = ""
     reasoning_content: Optional[str] = None
-    reasoning_signature: Optional[str] = None
-    thinking_blocks: Optional[List[Dict[str, Any]]] = None
     tool_calls: Optional[List[ToolCall]] = None
     usage_metadata: Optional[UsageMetadata] = None
     finish_reason: Optional[str] = None
@@ -91,6 +90,9 @@ class AssistantMessageChunk:
     response_model: Optional[str] = None
     provider_metadata: Dict[str, Any] = field(default_factory=dict)
     provider_content: Optional[Any] = None
+    # 追加在既有字段末尾，保留旧版本的位置参数顺序。
+    reasoning_signature: Optional[str] = None
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None
 
     def __add__(self, other: "AssistantMessageChunk") -> "AssistantMessageChunk":
         """拼接两个 chunk（用于流式累积）。"""
@@ -102,10 +104,6 @@ class AssistantMessageChunk:
         return AssistantMessageChunk(
             content=self.content + (other.content or ""),
             reasoning_content=(self.reasoning_content or "") + (other.reasoning_content or "") if (self.reasoning_content is not None or other.reasoning_content is not None) else None,
-            reasoning_signature=reasoning_signature,
-            thinking_blocks=AssistantMessageChunk._merge_thinking_blocks(
-                self.thinking_blocks, other.thinking_blocks
-            ),
             tool_calls=merged_tool_calls,
             usage_metadata=AssistantMessageChunk._merge_usage_metadata(self.usage_metadata, other.usage_metadata),
             finish_reason=other.finish_reason if other.finish_reason is not None else self.finish_reason,
@@ -117,6 +115,10 @@ class AssistantMessageChunk:
             response_model=other.response_model or self.response_model,
             provider_metadata={**self.provider_metadata, **other.provider_metadata},
             provider_content=other.provider_content if other.provider_content is not None else self.provider_content,
+            reasoning_signature=reasoning_signature,
+            thinking_blocks=AssistantMessageChunk._merge_thinking_blocks(
+                self.thinking_blocks, other.thinking_blocks
+            ),
         )
 
     @staticmethod

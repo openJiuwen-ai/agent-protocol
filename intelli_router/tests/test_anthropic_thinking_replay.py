@@ -140,6 +140,88 @@ class TestAnthropicThinkingReplay:
         assert text_block == {"type": "thinking", "thinking": "", "signature": "sig_on_block"}
         assert unsigned_block == {"type": "thinking", "thinking": "already written"}
 
+    def _assert_no_unsigned_thinking(self, blocks):
+        assert not any(
+            block.get("type") == "thinking"
+            and not (isinstance(block.get("signature"), str) and block["signature"])
+            for block in blocks
+        )
+
+    def test_partial_unsigned_thinking_blocks_replay_signed_only(self):
+        """多块里只有部分缺签名、且没有消息级签名时，只回放有签名的块。"""
+        signed_first = {"type": "thinking", "thinking": "one", "signature": "s1"}
+        unsigned = {"type": "thinking", "thinking": "gap"}
+        redacted = {"type": "redacted_thinking", "data": "BLOB"}
+        signed_last = {"type": "thinking", "thinking": "three", "signature": "s3"}
+        original = [signed_first, unsigned, redacted, signed_last]
+        message = {
+            "role": "assistant",
+            "content": "Answer",
+            "reasoning_content": "one gap three",
+            "thinking_blocks": original,
+        }
+
+        blocks = self._assistant_blocks(message)
+
+        assert blocks == [
+            {"type": "thinking", "thinking": "one", "signature": "s1"},
+            {"type": "redacted_thinking", "data": "BLOB"},
+            {"type": "thinking", "thinking": "three", "signature": "s3"},
+            {"type": "text", "text": "Answer"},
+        ]
+        self._assert_no_unsigned_thinking(blocks)
+        assert message["thinking_blocks"] is original
+        assert original == [
+            {"type": "thinking", "thinking": "one", "signature": "s1"},
+            {"type": "thinking", "thinking": "gap"},
+            {"type": "redacted_thinking", "data": "BLOB"},
+            {"type": "thinking", "thinking": "three", "signature": "s3"},
+        ]
+
+    def test_all_unsigned_thinking_blocks_are_not_replayed(self):
+        """多块全部缺签名时不回放 thinking；redacted 仍按 data 保留。"""
+        first = {"type": "thinking", "thinking": "one"}
+        redacted = {"type": "redacted_thinking", "data": "BLOB"}
+        second = {"type": "thinking", "thinking": "two", "signature": ""}
+        original = [first, redacted, second]
+        message = {
+            "role": "assistant",
+            "content": "Answer",
+            "reasoning_content": "one two",
+            "thinking_blocks": original,
+        }
+
+        blocks = self._assistant_blocks(message)
+
+        assert blocks == [
+            {"type": "redacted_thinking", "data": "BLOB"},
+            {"type": "text", "text": "Answer"},
+        ]
+        self._assert_no_unsigned_thinking(blocks)
+        assert message["thinking_blocks"] is original
+        assert first == {"type": "thinking", "thinking": "one"}
+        assert second == {"type": "thinking", "thinking": "two", "signature": ""}
+
+    def test_single_unsigned_block_uses_message_signature(self):
+        """单块缺签名时，消息级 reasoning_signature 仍可补齐后回放。"""
+        block = {"type": "thinking", "thinking": "already written"}
+        message = {
+            "role": "assistant",
+            "content": "Answer",
+            "reasoning_signature": "sig_from_message",
+            "thinking_blocks": [block],
+        }
+
+        blocks = self._assistant_blocks(message)
+
+        assert blocks[0] == {
+            "type": "thinking",
+            "thinking": "already written",
+            "signature": "sig_from_message",
+        }
+        self._assert_no_unsigned_thinking(blocks)
+        assert block == {"type": "thinking", "thinking": "already written"}
+
     def test_reasoning_signature_alone_builds_one_thinking_block(self):
         message = {
             "role": "assistant",

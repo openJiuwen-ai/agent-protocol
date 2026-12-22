@@ -402,6 +402,9 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
         单块的 thinking / signature 为空才用 reasoning_content /
         reasoning_signature 填上，已有值不覆盖。
         只有 reasoning_content、没有 signature 时不造块。
+        单块可用消息级 reasoning_signature 补齐；补齐之后 signature
+        仍不是非空字符串的 thinking 块不回放。redacted_thinking 靠
+        data，不因缺少 signature 被丢掉。
         不改调用方传入的对象。
         """
         raw_blocks = msg.get("thinking_blocks")
@@ -437,7 +440,16 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                 "thinking": reasoning,
                 "signature": signature,
             })
-        return replayed
+        # 多块不能用消息级签名回填。缺签名的 thinking 发给 Messages API
+        # 会 400；与「只有文本、没有 signature 就不造块」一致，这里剔除。
+        complete: List[Dict[str, Any]] = []
+        for block in replayed:
+            if block.get("type") == "thinking":
+                block_signature = block.get("signature")
+                if not isinstance(block_signature, str) or not block_signature:
+                    continue
+            complete.append(block)
+        return complete
 
     @staticmethod
     def _convert_messages(
