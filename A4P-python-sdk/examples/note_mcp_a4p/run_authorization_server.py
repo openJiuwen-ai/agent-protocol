@@ -13,6 +13,7 @@ from pathlib import Path
 from a4p import A4PServer, JsonFileCredentialStore
 from a4p.user_signature.webauthn import WebAuthnSignatureMethod
 from a4p.http_server import A4PHTTPServer
+from a4p.security import dev_signing_keys_allowed
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -30,8 +31,12 @@ def install_ephemeral_server_signing_keys() -> None:
     ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
     clean shell would fail while writing the trust configuration. Generating
     temporary keys keeps the fail-closed default and still lets the demo start
-    with a single command. Explicitly configured values are left untouched.
+    with a single command. Explicitly configured values are left untouched,
+    and when the SDK's built-in development key is opted into we leave the
+    environment unset so that documented fallback actually takes effect.
     """
+    if dev_signing_keys_allowed():
+        return
     for env_name in SERVER_SIGNING_KEY_ENVS:
         if os.getenv(env_name) is not None:
             continue

@@ -23,6 +23,7 @@ from a4p.user_signature.ed25519 import (
     ed25519_public_jwk,
 )
 from a4p.http_server import A4PHTTPServer
+from a4p.security import dev_signing_keys_allowed
 
 SERVER_SIGNING_KEY_ENV = "OPERATION_SERVER_ED25519_PRIVATE_KEY"
 
@@ -34,9 +35,11 @@ def install_ephemeral_server_signing_key() -> None:
     ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
     clean shell would fail the whole flow with an internal error. Generating a
     temporary key keeps the fail-closed default and still lets this example run
-    with a single command. An explicitly configured value is left untouched.
+    with a single command. An explicitly configured value is left untouched,
+    and when the SDK's built-in development key is opted into we leave the
+    environment unset so that documented fallback actually takes effect.
     """
-    if os.getenv(SERVER_SIGNING_KEY_ENV) is not None:
+    if os.getenv(SERVER_SIGNING_KEY_ENV) is not None or dev_signing_keys_allowed():
         return
     private_key = Ed25519PrivateKey.generate()
     os.environ[SERVER_SIGNING_KEY_ENV] = private_key.private_bytes(

@@ -26,6 +26,7 @@ from a4p.user_signature.ed25519 import (  # noqa: E402
     ed25519_public_jwk,
 )
 from a4p.http_server import A4PHTTPServer  # noqa: E402
+from a4p.security import dev_signing_keys_allowed  # noqa: E402
 
 import note_mcp_server  # noqa: E402
 
@@ -42,8 +43,12 @@ def install_ephemeral_server_signing_keys() -> None:
     ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
     clean shell would fail the very first prepare call. Generating temporary
     keys keeps the fail-closed default and still lets the smoke test run with a
-    single command. Explicitly configured values are left untouched.
+    single command. Explicitly configured values are left untouched, and when
+    the SDK's built-in development key is opted into we leave the environment
+    unset so that documented fallback actually takes effect.
     """
+    if dev_signing_keys_allowed():
+        return
     for env_name in SERVER_SIGNING_KEY_ENVS:
         if os.getenv(env_name) is not None:
             continue
