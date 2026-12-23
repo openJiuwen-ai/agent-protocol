@@ -379,7 +379,8 @@ def test_owner_can_replace_own_skill(service):
     ]
 
 
-def test_failed_extraction_keeps_previous_skill(dataset):
+@pytest.mark.parametrize("entries", [("conflict", "conflict/inner.py"), ("conflict/inner.py", "conflict")])
+def test_failed_extraction_keeps_previous_skill(dataset, entries):
     """解压中途失败（条目名冲突）不能销毁原 skill，也不能留下暂存目录。"""
     store = RegistryStore(dataset)
     store.save_skill_zip(_skill_zip("alpha", description="v1"))
@@ -391,10 +392,10 @@ def test_failed_extraction_keeps_previous_skill(dataset):
         zf.writestr("SKILL.md", "---\nname: alpha\ndescription: v2\n---\n")
         # 合法条目名，但解压时 ``conflict`` 先是文件、再被当成目录父级 ——
         # 校验阶段拦不住，只有写到一半才会失败。
-        zf.writestr("conflict", "file")
-        zf.writestr("conflict/inner.py", "x")
+        for entry in entries:
+            zf.writestr(entry, "note")
 
-    with pytest.raises(OSError):
+    with pytest.raises(ValueError, match="Conflicting ZIP entry path"):
         store.save_skill_zip(buf.getvalue())
 
     assert skill_md.read_text(encoding="utf-8") == before
@@ -612,3 +613,75 @@ def test_replace_swap_failure_keeps_previous_skill(dataset, monkeypatch):
     assert skill_md.read_text(encoding="utf-8") == before
     leftovers = [p.name for p in (dataset / "skills").iterdir() if p.name.startswith(".")]
     assert leftovers == []
+
+
+# ---------------------------------------------------------------------------
+# ZIP 解压条目数 / 单文件体积 / 总解压体积 / 路径冲突防护
+# ---------------------------------------------------------------------------
+
+
+def test_skill_zip_enforces_entry_limit_in_peek_and_save(dataset, monkeypatch):
+    monkeypatch.setattr(RegistryStore, "_MAX_ZIP_ENTRIES", 3)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SKILL.md", "---\nname: limit-demo\ndescription: x\n---\n")
+        for idx in range(3):
+            zf.writestr(f"f{idx}.txt", "ok")
+    zip_bytes = buf.getvalue()
+
+    store = RegistryStore(dataset)
+    with pytest.raises(ValueError, match="maximum entry limit"):
+        store.peek_skill_name(zip_bytes)
+    with pytest.raises(ValueError, match="maximum entry limit"):
+        store.save_skill_zip(zip_bytes)
+
+
+def test_skill_zip_enforces_file_and_total_size_limits(dataset, monkeypatch):
+    monkeypatch.setattr(RegistryStore, "_MAX_ZIP_FILE_BYTES", 256)
+    monkeypatch.setattr(RegistryStore, "_MAX_ZIP_TOTAL_BYTES", 400)
+    monkeypatch.setattr(RegistryStore, "_ZIP_READ_CHUNK_BYTES", 64)
+    store = RegistryStore(dataset)
+
+    # Oversized SKILL.md rejected in both peek_skill_name and save_skill_zip.
+    big_skill_buf = io.BytesIO()
+    with zipfile.ZipFile(big_skill_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SKILL.md", "---\nname: bomb\ndescription: x\n---\n" + ("A" * 300))
+    with pytest.raises(ValueError, match="maximum file size"):
+        store.peek_skill_name(big_skill_buf.getvalue())
+    with pytest.raises(ValueError, match="maximum file size"):
+        store.save_skill_zip(big_skill_buf.getvalue())
+
+    # Combined files exceeding total uncompressed limit rejected in both peek and save.
+    total_buf = io.BytesIO()
+    with zipfile.ZipFile(total_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SKILL.md", "---\nname: total-bomb\ndescription: x\n---\n")
+        zf.writestr("a.bin", b"a" * 200)
+        zf.writestr("b.bin", b"b" * 200)
+    with pytest.raises(ValueError, match="maximum total uncompressed size"):
+        store.peek_skill_name(total_buf.getvalue())
+    with pytest.raises(ValueError, match="maximum total uncompressed size"):
+        store.save_skill_zip(total_buf.getvalue())
+
+
+def test_skill_zip_streaming_rejects_spoofed_file_size_header(dataset, monkeypatch):
+    monkeypatch.setattr(RegistryStore, "_MAX_ZIP_FILE_BYTES", 128)
+    monkeypatch.setattr(RegistryStore, "_ZIP_READ_CHUNK_BYTES", 32)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SKILL.md", "---\nname: spoof\ndescription: x\n---\n")
+        zf.writestr("payload.bin", b"ok")
+    raw_zip = buf.getvalue()
+
+    real_open = zipfile.ZipFile.open
+
+    def inflated_open(self, name, mode="r", pwd=None, *, force_zip64=False):
+        entry_name = name.filename if isinstance(name, zipfile.ZipInfo) else name
+        if entry_name == "payload.bin":
+            return io.BytesIO(b"X" * 256)
+        return real_open(self, name, mode=mode, pwd=pwd, force_zip64=force_zip64)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", inflated_open)
+    store = RegistryStore(dataset)
+    with pytest.raises(ValueError, match="maximum file size"):
+        store.save_skill_zip(raw_zip)

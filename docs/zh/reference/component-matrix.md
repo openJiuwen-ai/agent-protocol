@@ -33,7 +33,7 @@
 | 组件 | 对外接口 |
 | --- | --- |
 | MCP C++ SDK | Streamable HTTP（默认端点 `http://127.0.0.1:8000/mcp`）、stdio；工具 / 资源 / 提示词 / Sampling / Roots / 进度通知 |
-| A2A C++ SDK | HTTP + JSON-RPC（示例默认端点 `http://127.0.0.1:8888/jsonrpc`）、Agent Card（`/.well-known/agent-card.json`）、SSE 流式、推送通知配置、自定义 `TaskStore` 扩展 |
+| A2A C++ SDK | HTTP + JSON-RPC（示例默认端点 `http://127.0.0.1:8888/jsonrpc`）、Agent Card（`/.well-known/agent-card.json`）、SSE 流式、显式启用的任务列表、推送通知配置、自定义 `TaskStore` 扩展 |
 | A2X Registry | REST API（`/api/...`，Swagger 见 `/docs`）、WebSocket 流式搜索、SSE 构建日志、Python 客户端、Web UI |
 | A4P Python SDK | 8 个 POST 端点（`/a4p/v1/...`）+ 进程内门面（`A4PServer`） |
 | A4P Java / ArkTS SDK | 进程内静态 API（`A4p.*`）；上下文 JSON 仅用于本地持久化，不作网络报文 |
@@ -74,7 +74,7 @@
 
 ### openjiuwen-e2a（`openjiuwen-e2a`）
 
-[README](../../../openjiuwen-e2a/README.md)（包定位、结构、消费方式；完整 E2A 协议规范位于 agent-gateway 仓库的 `docs/zh|en/reference/e2a-protocol.md`）
+[README](../../../e2a-python-sdk/README.md)（包定位、结构、消费方式；完整 E2A 协议规范位于 agent-gateway 仓库的 `docs/zh|en/reference/e2a-protocol.md`）
 
 ---
 

@@ -24,7 +24,7 @@ E2A（Everything-to-Agent）是面向 Agent 交互的统一载荷协议：规范
 在仓库内开发：
 
 ```bash
-cd openjiuwen-e2a
+cd e2a-python-sdk
 uv sync --group dev
 ```
 
@@ -34,11 +34,11 @@ uv sync --group dev
 dependencies = ["openjiuwen-e2a"]
 
 [tool.uv.sources]
-openjiuwen-e2a = { git = "https://gitcode.com/openJiuwen/agent-protocol.git", rev = "<commit>", subdirectory = "openjiuwen-e2a" }
+openjiuwen-e2a = { git = "https://gitcode.com/openJiuwen/agent-protocol.git", rev = "<commit>", subdirectory = "e2a-python-sdk" }
 ```
 
 ```bash
-pip install "openjiuwen-e2a @ git+https://gitcode.com/openJiuwen/agent-protocol.git@<commit>#subdirectory=openjiuwen-e2a"
+pip install "openjiuwen-e2a @ git+https://gitcode.com/openJiuwen/agent-protocol.git@<commit>#subdirectory=e2a-python-sdk"
 ```
 
 ### 构造与解析请求信封
@@ -78,7 +78,7 @@ assert call["method"] == "session/prompt"
 ### 运行测试
 
 ```bash
-cd openjiuwen-e2a
+cd e2a-python-sdk
 uv run python -m pytest -q
 ```
 

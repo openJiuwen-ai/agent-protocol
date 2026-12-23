@@ -36,6 +36,9 @@ public:
     void GetTask(const std::string& requestId, const TaskQueryParams& params,
         const ClientCallContext* context, int timeout);
 
+    std::future<ListTasksResponse> ListTasks(const ListTasksRequest& params,
+        const ClientCallContext* context, int timeout);
+
     void CancelTask(const std::string& requestId, const TaskIdParams& params,
         const ClientCallContext* context, int timeout);
 
@@ -71,7 +74,10 @@ private:
         std::map<std::string, std::string>& headers, const ClientCallContext* context) const;
 
     int Send(const std::string& requestId, const std::string& method, const nlohmann::json& payload,
-        const ClientCallContext* context, int timeout);
+        const ClientCallContext* context, int timeout,
+        std::shared_ptr<std::promise<ListTasksResponse>> listTasksPromise = nullptr);
+
+    void CompleteListTasks(const ConnEventData& message, const UserData& userData);
 
     void OnStreamResp(const ConnEventData& message, const UserData& userData);
 

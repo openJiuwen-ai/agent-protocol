@@ -21,6 +21,7 @@ MCP C++ SDK 是 [Model Context Protocol](https://modelcontextprotocol.io/) 的 C
 - 构建 MCP 客户端：连接 MCP 服务器，调用 Tool / Resource / Prompt 等
 - 构建 MCP 服务器：注册 Tool / Resource / Prompt，处理协议生命周期
 - 支持鉴权、Sampling、Progress、Roots 等扩展能力（详见示例与 API 文档）
+- 支持客户端会话状态持久化与断线恢复：`FileSessionStore` 落盘，续用会话或回退全量初始化（详见 [Client API](docs/api/client.md)）
 
 ## 文档
 
@@ -233,3 +234,19 @@ Copyright (c) 2025 Huawei Technologies Co., Ltd. All rights reserved.
 ## Third-Party Notices
 
 本项目包含或依赖第三方开源软件，其版权和许可证信息均归原作者所有，并在相应文件中予以说明。
+
+## 工具协议版本 / Tool protocol versions
+
+`ClientConfig::protocolMode` 默认使用 `ProtocolMode::Legacy`（`2025-03-26` 和 `2025-06-18`）。使用 `ProtocolMode::RequireDiscovery` 强制 `2026-07-28` 工具发现与调用。`ProtocolMode::Auto` 仅在发现返回 `-32601` 时尝试旧握手。等待 `Initialize().get()` 成功后调用工具。关闭后通过工厂新建客户端。升级后请重新编译使用 `ClientConfig` 的程序。
+
+The client defaults to legacy initialization. Select `ProtocolMode::RequireDiscovery` for 2026-07-28 tool discovery and calls. `ProtocolMode::Auto` falls back only on method-not-found during discovery. Await `Initialize().get()` before listing or calling tools. Create a fresh client after close. Rebuild consumers of `ClientConfig`.
+
+在 Linux 仓库根目录构建支持 stdio 的共享库后，运行以下双向测试。Run from the repository root after building the shared library with stdio enabled.
+
+```bash
+python3 -m venv env
+env/bin/pip install mcp==1.12.4 pydantic==2.11.7 httpx==0.28.1
+python3 -m venv modern
+modern/bin/pip install mcp==2.3.0
+bash MCP/cpp-sdk/tests/interop/run.sh
+```

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "client/client_session.h"
+#include "client/mcp_client_implement.h"
 #include "shared/jsonrpc.h"
 #include "transport/transport.h"
 
@@ -173,4 +174,75 @@ TEST_F(ClientSessionProgressTest, SendProgressNotification_WithInt64Token_SendsN
     EXPECT_DOUBLE_EQ(j.at("params").value("progress", 0.0), TEST_PROGRESS_COMPLETE);
     EXPECT_FALSE(j.at("params").contains("total"));
     EXPECT_FALSE(j.at("params").contains("message"));
+}
+
+TEST(DiscoveryTest, ClosingCompletesAllPendingWaiters)
+{
+    auto transport = std::make_shared<ProgressTestTransport>();
+    ClientConfig config;
+    config.protocolMode = ProtocolMode::RequireDiscovery;
+    McpClientImplement client(config, transport);
+    auto first = client.Initialize();
+    auto second = client.Initialize();
+    client.CloseGracefully();
+    EXPECT_EQ(first.wait_for(std::chrono::seconds(0)), std::future_status::ready);
+    EXPECT_THROW(first.get(), std::runtime_error);
+    EXPECT_THROW(second.get(), std::runtime_error);
+    EXPECT_EQ(transport->sendCount, 1);
+}
+
+TEST(DiscoveryTest, ConcurrentWaitersShareFailureAndBlockBusinessCalls)
+{
+    auto transport = std::make_shared<ProgressTestTransport>();
+    ClientConfig config;
+    config.protocolMode = ProtocolMode::RequireDiscovery;
+    McpClientImplement client(config, transport);
+    auto first = client.Initialize();
+    auto second = client.Initialize();
+    EXPECT_EQ(transport->lastMethod, "server/discover");
+    EXPECT_THROW(client.ListTools(std::nullopt), std::runtime_error);
+    auto request = nlohmann::json::parse(transport->lastSerialized);
+    JSONRPCError error;
+    error.id_ = request.at("id").get<int64_t>();
+    error.code_ = -32601;
+    transport->EmitNotification(error);
+    EXPECT_ANY_THROW(first.get());
+    EXPECT_ANY_THROW(second.get());
+    EXPECT_ANY_THROW(client.ListTools(std::nullopt));
+    EXPECT_EQ(transport->sendCount, 1);
+    client.CloseGracefully();
+    EXPECT_THROW(client.Initialize(), std::runtime_error);
+}
+
+TEST(DiscoveryTest, LegacyHandshakeOnlyForUnsupportedDiscovery)
+{
+    for (const auto& [code, message] : std::vector<std::pair<int, std::string>>{
+        {-32601, ""}, {-32022, ""}, {-32602, ""}, {-32600, "HTTP error: 400"},
+        {-32600, "HTTP error: 401"}, {-32600, "Invalid request"}}) {
+        auto transport = std::make_shared<ProgressTestTransport>();
+        ClientConfig config;
+        config.protocolMode = ProtocolMode::Auto;
+        ClientSession session(transport, config, "");
+        auto pending = session.Initialize();
+        auto request = nlohmann::json::parse(transport->lastSerialized);
+        JSONRPCError error;
+        error.id_ = request.at("id").get<int64_t>();
+        error.code_ = code;
+        error.message_ = message;
+        transport->EmitNotification(error);
+        if (code != -32601 && message != "HTTP error: 400") {
+            EXPECT_ANY_THROW(pending.get());
+            EXPECT_EQ(transport->sendCount, 1);
+            continue;
+        }
+        ASSERT_EQ(transport->lastMethod, "initialize");
+        request = nlohmann::json::parse(transport->lastSerialized);
+        JSONRPCResponse response;
+        response.id_ = request.at("id").get<int64_t>();
+        response.result_ = std::make_shared<InitializeResult>("2025-03-26", ServerCapabilities{}, Implementation{});
+        transport->EmitNotification(response);
+        EXPECT_EQ(pending.get()->protocolVersion, "2025-03-26");
+        EXPECT_EQ(transport->lastMethod, "notifications/initialized");
+        EXPECT_EQ(transport->sendCount, 3);
+    }
 }

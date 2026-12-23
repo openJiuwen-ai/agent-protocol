@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, Generator, List, Optional
 
 from a2x_registry.common import feature_flags
+from a2x_registry.common.errors import TaxonomyUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -33,24 +34,46 @@ def set_registry(registry) -> None:
 
 
 def _check_taxonomy(dataset: str) -> None:
-    """Raise ValueError if the dataset's taxonomy is unavailable or nonexistent.
+    """Raise TaxonomyUnavailableError if the taxonomy cannot serve this search.
 
     Only checked for registry-managed datasets (those _registry knows about).
-    Unmanaged datasets (e.g. ToolRet_clean pre-built) are always allowed through.
+    Unmanaged datasets (e.g. ToolRet_clean pre-built) are always allowed
+    through as long as the files A2XSearch will open are present — a missing
+    tree must surface as "build first", not as an unhandled
+    ``FileNotFoundError`` (HTTP 500) from ``A2XSearch.__init__``.
     """
     if _registry is None:
         return
     from a2x_registry.register.models import TaxonomyState
     state = _registry.check_taxonomy_state(dataset)
     if state is None:
-        return  # not registry-managed — no restriction
+        # Not tracked by this registry instance. A2XSearch still opens these
+        # files unconditionally (taxonomy.json, class.json and service.json),
+        # so check all three here instead of letting the open() failure escape
+        # as a 500.
+        if not (_registry.taxonomy_path(dataset).is_file()
+                and _registry.class_path(dataset).is_file()
+                and _registry.service_json_path(dataset).is_file()):
+            raise TaxonomyUnavailableError(
+                dataset,
+                "not_built",
+                f"Dataset '{dataset}' 尚未构建分类树，"
+                f"请先调用 POST /api/datasets/{dataset}/build 构建后再搜索",
+            )
+        return
     if state == TaxonomyState.UNAVAILABLE:
-        raise ValueError(
-            f"Dataset '{dataset}' 的分类树已过时（services 已变更），请先重新 build 再搜索"
+        raise TaxonomyUnavailableError(
+            dataset,
+            "outdated",
+            f"Dataset '{dataset}' 的分类树已过时（services 已变更），"
+            f"请重新调用 POST /api/datasets/{dataset}/build 后再搜索",
         )
     if state == TaxonomyState.NONEXISTENT:
-        raise ValueError(
-            f"Dataset '{dataset}' 尚未构建分类树，请先运行 build"
+        raise TaxonomyUnavailableError(
+            dataset,
+            "not_built",
+            f"Dataset '{dataset}' 尚未构建分类树，"
+            f"请先调用 POST /api/datasets/{dataset}/build 构建后再搜索",
         )
 
 
@@ -188,6 +211,23 @@ class SearchService:
             self._a2x_instances.clear()
             self._llm_client = None
 
+    def invalidate_dataset(self, dataset: str) -> None:
+        """Drop cached A2X instances for one dataset (e.g. after a rebuild).
+
+        A2X instances are keyed ``f"{dataset}_{mode}"`` and load the taxonomy
+        tree at construction time, so a successful build must invalidate them
+        or the next search silently serves the old tree. Dataset names may
+        contain underscores and may be a prefix of another dataset name
+        (``alpha`` vs ``alpha_beta``), so drop the exact ``{dataset}_{mode}``
+        keys of this dataset's modes rather than every key with the string
+        prefix ``{dataset}_``; other datasets (and the shared LLM client)
+        stay.
+        """
+        from a2x_registry.a2x.search.a2x_search import VALID_MODES
+        with self._lock:
+            for mode in VALID_MODES:
+                self._a2x_instances.pop(f"{dataset}_{mode}", None)
+
     def purge_dataset(self, dataset: str) -> None:
         """Drop all search-side state for a dataset (cached instances + Chroma).
 
@@ -196,28 +236,36 @@ class SearchService:
         Best-effort: ChromaDB clear failures are logged but not raised
         (the caller is mid-delete and shouldn't be blocked by side state).
 
-        Lite-safe: when ``[vector]`` is not installed, returns immediately —
-        there's nothing cached and no chroma collection to clear, so SDK
-        ``delete_dataset`` stays silent (no ImportError log noise).
+        The cached instances are dropped in every install mode: A2X and
+        Traditional are pure-LLM engines and cache in lite installs too, so a
+        deleted dataset must not stay reachable through them. Only the
+        ChromaDB clear is gated on ``[vector]``; a lite install has no vector
+        index, and the best-effort ``try/except`` below only logs a warning
+        if the import or clear fails.
+
+        A2X instances are keyed ``f"{dataset}_{mode}"``; dataset names may
+        contain underscores and may be a prefix of another dataset name
+        (``beta`` vs ``beta_extra``), so drop this dataset's exact
+        ``{dataset}_{mode}`` keys instead of every key sharing the string
+        prefix ``{dataset}_``.
         """
-        if not feature_flags.has("vector"):
-            return
-        # Clear ChromaDB collection (idempotent — collection may not exist)
-        try:
-            from a2x_registry.vector.utils.chroma_store import ChromaStore
-            collection = dataset.lower().replace("-", "_")
-            chroma_dir = str(_require_registry().chroma_dir())
-            ChromaStore(collection, chroma_dir).clear()
-            logger.info("Cleared ChromaDB collection: %s", collection)
-        except Exception as e:
-            logger.warning("Failed to clear ChromaDB for %s: %s", dataset, e)
+        if feature_flags.has("vector"):
+            # Clear ChromaDB collection (idempotent — collection may not exist)
+            try:
+                from a2x_registry.vector.utils.chroma_store import ChromaStore
+                collection = dataset.lower().replace("-", "_")
+                chroma_dir = str(_require_registry().chroma_dir())
+                ChromaStore(collection, chroma_dir).clear()
+                logger.info("Cleared ChromaDB collection: %s", collection)
+            except Exception as e:
+                logger.warning("Failed to clear ChromaDB for %s: %s", dataset, e)
 
         # Drop cached search instances (vector / a2x variants / traditional)
+        from a2x_registry.a2x.search.a2x_search import VALID_MODES
         with self._lock:
             self._vector_instances.pop(dataset, None)
-            for key in list(self._a2x_instances):
-                if key.startswith(f"{dataset}_"):
-                    self._a2x_instances.pop(key, None)
+            for mode in VALID_MODES:
+                self._a2x_instances.pop(f"{dataset}_{mode}", None)
             self._traditional_instances.pop(dataset, None)
 
     # ── Vector sync ──────────────────────────────────────────────────────────

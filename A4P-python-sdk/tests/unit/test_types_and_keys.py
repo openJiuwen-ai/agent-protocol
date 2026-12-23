@@ -6,8 +6,10 @@ from dataclasses import is_dataclass
 
 import pytest
 
+import a4p
 from a4p import (
     IntentMandate,
+    IntentPendingCapacityError,
     IntentToken,
     OperationMandate,
 )
@@ -17,6 +19,13 @@ from a4p.operation.signing import (
     operation_server_signing_key,
 )
 from a4p.types import to_payload
+
+
+def test_intent_pending_capacity_error_is_publicly_exported() -> None:
+    from a4p.errors import IntentPendingCapacityError as InternalCapacityError
+
+    assert IntentPendingCapacityError is InternalCapacityError
+    assert "IntentPendingCapacityError" in a4p.__all__
 
 
 def test_wire_types_are_plain_json_serializable_dicts() -> None:

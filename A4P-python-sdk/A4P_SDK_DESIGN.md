@@ -236,10 +236,10 @@ Intent action 约束规则：
 
 #### `src/a4p/intent/service.py`
 
-`IntentAuthorizationService` 维护 `_pending[mandateId]`，提供：
+`IntentAuthorizationService` 维护 `_pending[mandateId]`。Intent prepare 将去掉首尾空白的 `userId` 用于查询凭据并保存在 pending 中，供 complete 验签和签发 token 使用。
 
-- `prepare()`：校验请求、创建并签署 Mandate、生成 signing options、最后写入 pending；
-- `complete()`：按 submitted `mandateId` 查 pending，严格比对 Mandate，验签成功后删除 pending 并签发 token；
+- `prepare()` 校验请求、签署 Mandate 并生成 signing options，在写入 pending 前清理过期条目。每个实例最多保留 128 条。满额时进程内调用抛出 `IntentPendingCapacityError`，可通过 `from a4p import IntentPendingCapacityError` 导入并捕获，HTTP 返回 503。
+- `complete()` 清理过期条目并按 `mandateId` 查找 pending。待完成状态在 Mandate 到期或开始准备满 10 分钟时失效，取较早者。验签和签发期间通过完成占位防止重复消费。有效期内的验签失败可以重试，成功后立即释放名额。
 - `verify_token()`：先无状态验 token 和 scope，再原子消费可选执行额度；
 - `_consume_token_usage()`：把使用量写入可替换 usage store，存储失败时 fail closed。
 
@@ -494,6 +494,7 @@ WebAuthn 的 `methodOptions` 保持原生 PublicKey request options，proof 为 
 | --- | --- |
 | `MANDATE_INVALID` | prepare 字段非法，或 submitted mandate 缺少必要字段 |
 | `AUTHORIZATION_NOT_PENDING` | ID 未知、已过期、已消费、重放或服务重启丢失 pending |
+| `INTENT_PENDING_LIMIT_REACHED` | Intent pending 满额，HTTP prepare 返回 503 |
 | `MANDATE_PENDING_MISMATCH` | submitted mandate 与 prepare 时保存的内容不一致 |
 | `OPERATION_INVALID` | complete 缺失或提交了非法当前 operation |
 | `OPERATION_PENDING_MISMATCH` | 当前业务 operation 与 prepare operation 不一致 |
@@ -615,7 +616,7 @@ sequenceDiagram
 
 | 状态 | 索引 | 默认存储 | 生命周期和故障行为 |
 | --- | --- | --- | --- |
-| Intent pending | `mandateId` | service 内存字典 | complete 成功删除；重启丢失并拒绝 |
+| Intent pending | `mandateId` | 最多 128 条的进程内字典 | prepare/complete 清理过期条目，complete 成功删除，重启丢失并拒绝 |
 | Operation pending | `operationId` | service 内存字典 | 过期清理；complete 成功删除；并发只有一次成功 |
 | Registration challenge | `registrationRequestId` | WebAuthn method 内存字典 | verify 时先 pop，一次性；重启丢失 |
 | User credential | `credentialId` | 内存；demo 可用 schema v2 JSON | 通用 record；方法专属状态位于 `details` |

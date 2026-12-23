@@ -102,6 +102,10 @@ auto server = A2A::Server::HttpServerBuilder::Build(
 
 默认 `nullptr` 使用内存 `InMemoryTaskStore`。
 
+`ListTasks` 默认关闭。服务端可在 `HttpConfig::resolveTaskScope` 中验证请求凭据并返回可信的租户和调用者标识。公开单租户服务可通过 `HttpConfig::publicTaskScope` 显式开启。请求中的 `tenant` 仅用于匹配服务端授予的范围。没有归属记录的旧任务不出现在列表中。
+
+自定义存储可同时实现 `TaskStore` 和 `TaskQueryStore`。查询实现须先按可信范围过滤，再计数、排序和分页。任务创建及更新时可从 `ServerCallContext` 读取任务归属。
+
 ## 配置要点
 
 `HttpConfig`：

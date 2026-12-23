@@ -29,6 +29,27 @@ class LLMNotConfiguredError(A2XRegistryError):
     """
 
 
+class TaxonomyUnavailableError(A2XRegistryError, ValueError):
+    """A2X search needs a taxonomy that is missing or out of date.
+
+    ``reason`` is a stable machine-readable code the HTTP layer maps to a
+    409 response body:
+
+      - ``not_built`` — the dataset has no usable taxonomy (never built, or
+        build output is incomplete)
+      - ``outdated``  — services changed since the last build; a rebuild is
+        required before search can use the tree
+
+    Subclasses ``ValueError`` as well so callers of the Python API that
+    already catch ``ValueError`` keep working.
+    """
+
+    def __init__(self, dataset: str, reason: str, detail: str):
+        self.dataset = dataset
+        self.reason = reason
+        super().__init__(detail)
+
+
 class FeatureNotInstalledError(A2XRegistryError):
     """A heavy backend feature was hit but its optional extras are not installed.
 

@@ -36,9 +36,7 @@ public:
 
     void OnMessageReceived(const JSONRPCMessage& message, RequestContext& ctx) override;
 
-    void OnDisconnected([[maybe_unused]] const std::string& reason) override
-    {
-    }
+    void OnDisconnected(const std::string& reason) override;
 
 private:
     BaseSession* session_;
@@ -132,6 +130,14 @@ public:
 
     void OnTransportMessage(const JSONRPCMessage& message, RequestContext& ctx);
 
+    /**
+     * Called when the transport reports that the connection to the peer is gone.
+     */
+    virtual void OnTransportDisconnected(const std::string& reason)
+    {
+        (void)reason;
+    }
+
     std::string GetSessionId() const
     {
         return sessionId_;
@@ -174,6 +180,8 @@ protected:
     void ProcessIncomingNotification(const JSONRPCNotification& notification);
 
     std::shared_ptr<ClientTransport> clientTransport_;
+    ClientCapabilities discoveryCapabilities_{};
+    std::atomic<bool> discoveryEnabled_{false};
     std::shared_ptr<ServerTransport> serverTransport_;
 
     // Unique session identifier
@@ -199,6 +207,13 @@ inline void SessionTransportCallback::OnMessageReceived(const JSONRPCMessage& me
 {
     if (session_ != nullptr) {
         session_->OnTransportMessage(message, ctx);
+    }
+}
+
+inline void SessionTransportCallback::OnDisconnected(const std::string& reason)
+{
+    if (session_ != nullptr) {
+        session_->OnTransportDisconnected(reason);
     }
 }
 

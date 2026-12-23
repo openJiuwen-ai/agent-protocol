@@ -5,7 +5,7 @@
 """
 import re
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 
 from .base import BaseOutputParser
 from ..types import AssistantMessage, AssistantMessageChunk
@@ -124,6 +124,23 @@ class MarkdownOutputParser(BaseOutputParser):
         """提取所有 Markdown 元素并排序。"""
         elements = []
 
+        # Code blocks（记录区间，供行内 code 扫描时剔除）
+        code_spans = []
+        fence_pattern = r'(?P<fence>`{3,}|~{3,})([^\r\n]*)\r?\n(.*?)(?:\r?\n(?P=fence)|\Z)'
+        for m in re.finditer(fence_pattern, text, re.DOTALL):
+            elements.append(MarkdownElement(
+                type=MarkdownElementType.CODE_BLOCK,
+                content={"language": m.group(2).strip() or "text", "code": m.group(3)},
+                start_pos=m.start(), end_pos=m.end(), raw=m.group(0),
+            ))
+            code_spans.append((m.start(), m.end()))
+
+        # Mask fenced text without shifting offsets or line boundaries.
+        visible = list(text)
+        for start, end in code_spans:
+            visible[start:end] = re.sub(r"[^\n]", " ", text[start:end])
+        text = "".join(visible)
+
         # Headers
         for m in re.finditer(r'^(#{1,6})\s+(.+)$', text, re.MULTILINE):
             elements.append(MarkdownElement(
@@ -132,22 +149,8 @@ class MarkdownOutputParser(BaseOutputParser):
                 start_pos=m.start(), end_pos=m.end(), raw=m.group(0),
             ))
 
-        # Code blocks（记录区间，供行内 code 扫描时剔除）
-        code_spans = []
-        for m in re.finditer(r'```(\w*)\n(.*?)\n```', text, re.DOTALL):
-            elements.append(MarkdownElement(
-                type=MarkdownElementType.CODE_BLOCK,
-                content={"language": m.group(1) or "text", "code": m.group(2)},
-                start_pos=m.start(), end_pos=m.end(), raw=m.group(0),
-            ))
-            code_spans.append((m.start(), m.end()))
-
-        # Inline code（跳过围栏代码块区间内的反引号，
-        # 等价于先剔除围栏块、再在剩余文本上扫描，同时保持位置信息准确）
+        # Inline code
         for m in re.finditer(r'`([^`\n]+)`', text):
-            if any(start <= m.start() and m.end() <= end
-                   for start, end in code_spans):
-                continue
             elements.append(MarkdownElement(
                 type=MarkdownElementType.INLINE_CODE,
                 content={"code": m.group(1)},
@@ -171,31 +174,38 @@ class MarkdownOutputParser(BaseOutputParser):
             ))
 
         # Tables and lists (multiline)
-        self._extract_multiline_elements(text, elements)
+        self._extract_multiline_elements(text, elements, code_spans)
 
         elements.sort(key=lambda x: x.start_pos)
         md.elements = elements
 
-    def _extract_multiline_elements(self, text: str, elements: List) -> None:
-        """提取多行元素（表格、列表）。"""
+    def _extract_multiline_elements(
+        self, text: str, elements: List[MarkdownElement], code_spans: List[Tuple[int, int]]
+    ) -> None:
+        """提取多行元素（表格、列表），忽略围栏代码块内部的行。"""
         lines = text.split("\n")
         current_pos = 0
+        span_index = 0
 
         table_lines = []
         list_lines = []
         table_start = -1
         list_start = -1
 
-        for i, line in enumerate(lines):
+        for line in lines:
             line_start = current_pos
             line_end = current_pos + len(line)
             current_pos = line_end + 1
 
+            while span_index < len(code_spans) and code_spans[span_index][1] <= line_start:
+                span_index += 1
+            in_code = span_index < len(code_spans) and code_spans[span_index][0] < line_end
+
             # Table detection
-            if "|" in line.strip() and line.strip():
+            if "|" in line:
                 if not table_lines:
                     table_start = line_start
-                table_lines.append(line)
+                table_lines.append(line.rstrip() if in_code else line)
             else:
                 if table_lines:
                     content = "\n".join(table_lines)
@@ -207,11 +217,11 @@ class MarkdownOutputParser(BaseOutputParser):
                     table_lines = []
 
             # List detection
-            if re.match(r'^\s*[-*+]\s+', line) or re.match(r'^\s*\d+\.\s+', line):
+            if re.match(r'^\s*(?:[-*+]|\d+\.)\s+', line):
                 if not list_lines:
                     list_start = line_start
-                list_lines.append(line)
-            elif re.match(r'^\s*$', line) and list_lines:
+                list_lines.append(line.rstrip() if in_code else line)
+            elif not in_code and list_lines and not line.strip():
                 list_lines.append(line)
             else:
                 if list_lines:

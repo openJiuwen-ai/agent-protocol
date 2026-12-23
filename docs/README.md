@@ -55,7 +55,7 @@
 | A4P Java SDK | [README（中文）](../A4P-java-sdk/README_zh.md) · [API 参考（中文）](../A4P-java-sdk/docs/API_zh.md) · [规范化 JSON 与签名规则](../A4P-java-sdk/docs/serialization_and_signature_rules_zh.md) |
 | A4P ArkTS SDK | [README（中文）](../A4P-arkts-sdk/README_zh.md) |
 | IntelliRouter | [README](../intelli_router/README.md) · [API 参考](../intelli_router/API.md) |
-| openjiuwen-e2a | [README](../openjiuwen-e2a/README.md) |
+| openjiuwen-e2a | [README](../e2a-python-sdk/README.md) |
 
 完整清单（含各模块设计文档、测试说明与部署文档）见[组件清单参考](zh/reference/component-matrix.md)第 4 节。
 

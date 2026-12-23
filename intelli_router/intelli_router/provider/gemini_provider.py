@@ -20,7 +20,8 @@ class GeminiProviderAdapter(BaseProviderAdapter):
         "FINISH_REASON_UNSPECIFIED": "stop",
     }
 
-    TOOL_CHOICE_MODE_MAP = {"auto": "AUTO", "any": "ANY", "none": "NONE"}
+    # OpenAI "required"（必须调用至少一个工具）与 "any" 同义，对应 Gemini ANY。
+    TOOL_CHOICE_MODE_MAP = {"auto": "AUTO", "any": "ANY", "none": "NONE", "required": "ANY"}
 
     def get_api_url(self, deployment: Deployment, stream: bool = False) -> str:
         base = deployment.api_base.rstrip("/")

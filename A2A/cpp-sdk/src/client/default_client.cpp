@@ -9,9 +9,34 @@
 #include "uuid.h"
 #include "a2a_log.h"
 #include "jsonrpc.h"
+#include "client/jsonrpc_transport.h"
 #include "default_client.h"
 
 namespace A2A::Client {
+
+std::future<ListTasksResponse> Client::ListTasks(const ListTasksRequest& params,
+    const ClientCallContext* context, int timeout)
+{
+    if (auto* client = dynamic_cast<DefaultClient*>(this)) {
+        return client->ListTasks(params, context, timeout);
+    }
+    std::promise<ListTasksResponse> promise;
+    promise.set_exception(A2AClientException::Make(static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION),
+        "Client does not support ListTasks"));
+    return promise.get_future();
+}
+
+std::future<ListTasksResponse> DefaultClient::ListTasks(const ListTasksRequest& params,
+    const ClientCallContext* context, int timeout)
+{
+    if (auto transport = std::dynamic_pointer_cast<JsonRpcTransport>(transport_)) {
+        return transport->ListTasks(params, context, timeout);
+    }
+    std::promise<ListTasksResponse> promise;
+    promise.set_exception(CreateExceptionPtr(static_cast<int>(A2AErrorCode::UNSUPPORTED_OPERATION),
+        "Transport does not support ListTasks"));
+    return promise.get_future();
+}
 
 DefaultClient::DefaultClient(const AgentCard& card, const ClientConfig& config,
     std::shared_ptr<ClientTransport> transport, const std::vector<Consumer>& consumers)
@@ -460,6 +485,9 @@ void DefaultClient::HandlerErrorResp(std::shared_ptr<CallbackInfo> cb, const Tra
         err.code = e.errorCode;
         err.message = e.errInfo;
         cb->handler(err, card_);
+        if (cb->method == METHOD_TASK_RESUBSCRIBE) {
+            return; // Subscription errors are delivered through the handler only.
+        }
         auto p = std::get_if<std::shared_ptr<std::promise<void>>>(&cb->promise);
         (*p)->set_exception(CreateExceptionPtr(e.errorCode, e.errInfo));
     } else if (cb->method == METHOD_TASK_GET || cb->method == METHOD_TASK_CANCEL) {
@@ -498,6 +526,11 @@ void DefaultClient::HandlerSuccessResp(std::shared_ptr<CallbackInfo> cb, const T
         auto p = std::get_if<std::shared_ptr<std::promise<void>>>(&cb->promise);
         (*p)->set_value();
     } else if (cb->method == METHOD_MESSAGE_STREAM || cb->method == METHOD_TASK_RESUBSCRIBE) {
+        const auto endsStream = [](TaskState state) {
+            return state == TaskState::COMPLETED || state == TaskState::CANCELED ||
+                state == TaskState::FAILED || state == TaskState::REJECTED ||
+                state == TaskState::INPUT_REQUIRED || state == TaskState::AUTH_REQUIRED;
+        };
         ClientEvent ev;
         bool end = false;
         if (std::holds_alternative<Message>(event)) {
@@ -506,16 +539,13 @@ void DefaultClient::HandlerSuccessResp(std::shared_ptr<CallbackInfo> cb, const T
             Task t = std::get<Task>(event);
             cb->mgr->SaveTaskEvent(t);
             ev = std::make_pair(t, std::monostate{});
+            end = cb->method == METHOD_TASK_RESUBSCRIBE && endsStream(t.status.state);
         } else if (std::holds_alternative<TaskStatusUpdateEvent>(event)) {
             auto e = std::get<TaskStatusUpdateEvent>(event);
             cb->mgr->SaveTaskEvent(e);
             Task tsk = cb->mgr->GetTaskOrRaise();
             ev = std::make_pair(tsk, e);
-            if (e.status.state == TaskState::COMPLETED || e.status.state == TaskState::CANCELED ||
-                e.status.state == TaskState::FAILED || e.status.state == TaskState::REJECTED ||
-                e.status.state == TaskState::INPUT_REQUIRED || e.status.state == TaskState::AUTH_REQUIRED) {
-                end = true;
-            }
+            end = endsStream(e.status.state);
         } else if (std::holds_alternative<TaskArtifactUpdateEvent>(event)) {
             auto e = std::get<TaskArtifactUpdateEvent>(event);
             cb->mgr->SaveTaskEvent(e);
@@ -525,8 +555,10 @@ void DefaultClient::HandlerSuccessResp(std::shared_ptr<CallbackInfo> cb, const T
         cb->handler(ev, card_);
         Consume(ev);
         if (end) {
-            auto p = std::get_if<std::shared_ptr<std::promise<void>>>(&cb->promise);
-            (*p)->set_value();
+            if (cb->method == METHOD_MESSAGE_STREAM) {
+                auto p = std::get_if<std::shared_ptr<std::promise<void>>>(&cb->promise);
+                (*p)->set_value();
+            }
             std::lock_guard<std::mutex> g(mutex_);
             callbackInfo_.erase(cb->requestId);
         }

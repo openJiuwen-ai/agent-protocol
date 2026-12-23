@@ -545,7 +545,7 @@ JSON 输出解析器 - 从 LLM 输出中提取 JSON。
 ```python
 class JsonOutputParser(BaseOutputParser):
     async def parse(self, llm_output: Union[str, AssistantMessage]) -> Any
-    async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Optional[dict]]
+    async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Any]
 ```
 
 **解析规则**:
@@ -554,6 +554,8 @@ class JsonOutputParser(BaseOutputParser):
   换行，如 `` ```json {...}``` ``），亦支持无语言标记的裸 `` ``` `` 块；
   其他语言标记（如 `` ```python ``）的块不会被解析为 JSON
 - 解析失败返回 `None`
+- 流式解析会按顺序产出已完整接收的对象、数组和围栏 JSON 值，即使同一分片含有多个结果。
+  裸标量等到流结束后解析；未完成的尾部不产出结果。
 
 ---
 
@@ -566,6 +568,8 @@ class MarkdownOutputParser(BaseOutputParser):
     async def parse(self, llm_output: Union[str, AssistantMessage]) -> Optional[MarkdownContent]
     async def stream_parse(self, streaming_inputs: AsyncIterator) -> AsyncIterator[Optional[MarkdownContent]]
 ```
+
+已识别的围栏代码块保留在 `code_blocks`，块内的列表和表格不进入正文的 `lists` 和 `tables`。
 
 ---
 
@@ -986,6 +990,14 @@ LocalCache(
 )
 ```
 
+`max_size` 必须是正整数。零和负数会触发 `ValueError`，非整数会触发 `TypeError`。
+
+`default_ttl` 必须是有限正数（`int` 或 `float`）。`bool`、非数字和 `None` 触发 `TypeError`；小于等于 0，以及 NaN、正负无穷触发 `ValueError`。
+
+`set_cache` / `async_set_cache` 的 `ttl=None` 使用 `default_ttl`。显式 `ttl<=0` 表示该条目立即过期。`bool`、非数字触发 `TypeError`，NaN 与正负无穷触发 `ValueError`，并在写入前拒绝。
+
+`get_cache_with_ttl` 的剩余 TTL 在该值能与 `float` 相减时仍为 `float`。整数大到无法转为 `float` 时，按已过去的整秒扣减并返回 `int`，不抛 `OverflowError`。
+
 **同步方法**:
 
 | 方法 | 签名 | 说明 |
@@ -995,9 +1007,11 @@ LocalCache(
 | `delete_cache` | `delete_cache(key: str) -> bool` | 删除缓存 |
 | `clear_cache` | `clear_cache() -> None` | 清空缓存 |
 | `get_cache_with_ttl` | `get_cache_with_ttl(key: str) -> Tuple[Optional[Any], Optional[float]]` | 获取缓存及剩余TTL |
-| `keys` | `keys() -> list` | 获取所有缓存键 |
-| `size` | `size() -> int` | 获取缓存大小 |
-| `cleanup_expired` | `cleanup_expired() -> int` | 清理过期条目，返回清理数量 |
+| `keys` | `keys() -> list` | 返回未过期的键，判定与 `get_cache` 相同；不删除过期条目 |
+| `size` | `size() -> int` | 返回未过期条目数，判定与 `get_cache` 相同；不删除过期条目 |
+| `cleanup_expired` | `cleanup_expired() -> int` | 删除过期条目并返回本次删除数量；没有则返回 0 |
+
+`keys()` / `size()` 持锁只读。过期条目仍占用 `max_size`，直到 `get_cache`、`get_cache_with_ttl` 访问该键，或 `cleanup_expired()` 批量删除。
 
 **异步方法**:
 

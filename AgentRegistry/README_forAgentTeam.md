@@ -43,9 +43,11 @@ a2x-registry                    # 默认监听 127.0.0.1:8000
 **分布式部署**（Agent 分散在多台机器上，需要跨机访问注册中心）：
 
 ```bash
-a2x-registry --host 0.0.0.0              # 监听所有网卡，默认端口 8000
-a2x-registry --host 0.0.0.0 --port 8080  # 指定端口
+A2X_REGISTRY_BIND=<后端机器的局域网 IP> a2x-registry              # 监听指定网卡，默认端口 8000
+A2X_REGISTRY_BIND=<后端机器的局域网 IP> a2x-registry --port 8080  # 指定端口
 ```
+
+> `a2x-registry` 没有 `--host` 参数，监听地址由 `A2X_REGISTRY_BIND` 指定。`0.0.0.0` 会被启动校验拒绝，需填写本机具体的网卡 IP（如 `192.168.1.10`）；不设置时默认只监听 `127.0.0.1`。
 
 分布式部署下各端需要关注：
 
@@ -81,6 +83,8 @@ curl -X POST http://localhost:8000/api/datasets/team_pool/lease-config \
      -H "Content-Type: application/json" \
      -d '{"enabled": true, "min_ttl": 10, "max_ttl": 120, "grace_period": 30}'
 ```
+
+> 若后端用 `A2X_REGISTRY_BIND` 绑定了具体网卡，本机访问也要用该 IP（如 `http://192.168.1.10:8000`），文中 `127.0.0.1` / `localhost` 示例仅适用于默认监听。
 
 之后 teammate 注册时声明 TTL 并启用 auto-renew，SDK 会自动维护后台续约线程：
 

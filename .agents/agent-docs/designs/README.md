@@ -28,7 +28,7 @@ files: []
 新设计是开发前资产，使用 jw-design 的唯一 design.md 模板；管理字段留在设计 frontmatter，
 评审与方案修订按日期记录，不要求递增版本。开发后的实施、实际决策、偏差和验证证据写入 features，
 不回填设计；设计保留验证方案与通过条件。
-`modules` 以项目目录为一级路径（如 `AgentRegistry/a2x_registry`、`openjiuwen-e2a/e2a`），不省略项目前缀，跨仓模块保留仓库前缀。
+`modules` 以项目目录为一级路径（如 `AgentRegistry/a2x_registry`、`e2a-python-sdk/e2a`），不省略项目前缀，跨仓模块保留仓库前缀。
 跨模块设计在各模块下展示；缺少该字段的设计归入“未分类”，`domain` 仅作为领域信息保留。
 
 全局设计文档（overview / architecture）尚未建立；架构事实以各项目 AGENTS.md、docs 与代码为准，建立后在此登记入口。

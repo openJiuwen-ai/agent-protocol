@@ -246,6 +246,27 @@ struct TaskQueryParams {
     std::optional<std::string> metadata;
 };
 
+/** @brief Filters and pagination parameters for ListTasks. */
+struct ListTasksRequest {
+    static constexpr int MAX_PAGE_SIZE = 100;
+    std::optional<std::string> tenant;
+    std::optional<std::string> contextId;
+    std::optional<TaskState> status;
+    std::optional<int> pageSize;
+    std::optional<std::string> pageToken;
+    std::optional<int> historyLength;
+    std::optional<std::string> statusTimestampAfter;
+    std::optional<bool> includeArtifacts;
+};
+
+/** @brief A page of tasks and its continuation information. */
+struct ListTasksResponse {
+    std::vector<Task> tasks;
+    std::string nextPageToken;
+    int pageSize = 0;
+    int totalSize = 0;
+};
+
 /**
  * @brief Push-notification config bound to a specific task.
  */

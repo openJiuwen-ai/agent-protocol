@@ -1,6 +1,7 @@
 import argparse
+from mcp.types import Completion
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 import logging;
 import sys;
@@ -57,6 +58,29 @@ def main() -> None:
     @mcp.tool(name="echo", description="Echoes back the input message")
     def echo(user_query: str = "", message: str = "") -> str:
         return user_query or message
+
+    @mcp.tool()
+    async def async_echo(user_query: str) -> str:
+        return user_query
+
+    @mcp.tool()
+    async def progress_tool(task_name: str, steps: int, ctx: Context) -> str:
+        if not 1 <= steps <= 100:
+            raise ValueError("steps must be between 1 and 100")
+        for step in range(1, steps + 1):
+            await ctx.report_progress(progress=step, total=steps)
+        return f"{task_name} completed"
+
+    @mcp.prompt()
+    def code_generator(language: str, framework: str) -> str:
+        return f"Generate {language} code using {framework}."
+
+    @mcp.completion()
+    async def complete(ref, argument, context):
+        if getattr(ref, "name", None) != "code_generator" or argument.name != "language":
+            return Completion(values=[])
+        languages = ["python", "javascript", "java"]
+        return Completion(values=[lang for lang in languages if lang.startswith(argument.value.lower())])
 
     @mcp.prompt(name="example_prompt", description="Generate a personalized greeting message")
     def example_prompt(name: str, language: str) -> str:

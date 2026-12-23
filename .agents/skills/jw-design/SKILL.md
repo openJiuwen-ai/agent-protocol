@@ -41,7 +41,7 @@ description: 在 agent-protocol 各项目中分析需求、制定架构或特性
   时间使用 Asia/Singapore，精确到分钟；slug 为小写英文短横线主题，属于完整标识的一部分。
   完整名称存在时，先辨认是同一设计的续写还是不同设计；不同设计使用更具体的 slug，不覆盖、不分配递增号。
 - 每目录含 `design.md` 和可选 `assets/`，初始位置是 `designs/proposals/`。
-- `modules` 填相关模块目录列表，以项目目录为一级路径，例如 `[AgentRegistry/a2x_registry, openjiuwen-e2a/e2a]`，
+- `modules` 填相关模块目录列表，以项目目录为一级路径，例如 `[AgentRegistry/a2x_registry, e2a-python-sdk/e2a]`，
   不省略项目前缀；跨仓模块保留仓库前缀。INDEX 按模块分组，模块内展示生命周期。跨模块可在多个分组检索，
   缺失时进入“未分类”；`domain` 仍表示领域，不代替模块目录。
 - 已有 SDD 编号及历史文件名保持不变。`REGISTRY.md` 仅是历史台账，新设计不登记、不取号。

@@ -23,6 +23,8 @@ public:
     void WriteStreamingData(const std::string& data) override;
     void WriteNonStreamingData(const std::string& data) override;
     void WriteDone() override;
+    std::optional<Server::TaskListScope> GetTaskScope() const override { return taskScope_; }
+    void SetTaskScope(const std::optional<Server::TaskListScope>& scope) { taskScope_ = scope; }
 
     // Emits an SSE error event inside the open stream. Not part of TransportEmitter: callers
     // that hold the concrete emitter use this instead of hand-building a response, so the
@@ -43,6 +45,7 @@ private:
     // Set by WriteDone. The terminating chunk ends the response, so anything written after it
     // would land outside the body and corrupt the stream; later writes are dropped instead.
     std::atomic<bool> streamDone_{false};
+    std::optional<Server::TaskListScope> taskScope_;
 
     void BuildAndSend(const std::string &body) const;
 };

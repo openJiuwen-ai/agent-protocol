@@ -13,7 +13,7 @@
 | A4P-arkts-sdk | hypium（@ohos/hypium），`scripts/build.sh` 生成 on-device test hap | 需外部 HarmonyOS SDK 与 java，缺前提如实说明 |
 | AgentRegistry | 项目 `.venv` 内 `pytest tests/` | 按功能域分目录（auth/backend/cluster/register/reserve/e2e 等） |
 | intelli_router | 项目 `.venv` 内 `pytest`（asyncio auto） | tests/test_*.py 扁平按模块命名 |
-| openjiuwen-e2a | 项目 `.venv` 内 `pytest tests/` | 扁平 test_*.py；dev 依赖 pytest |
+| e2a-python-sdk | 项目 `.venv` 内 `pytest tests/` | 扁平 test_*.py；dev 依赖 pytest |
 
 仓级 `scripts/run-ut.sh` 覆盖 A4P-java-sdk 与 MCP/cpp-sdk；`scripts/build-sdk.sh` 分发构建。
 
