@@ -14,8 +14,42 @@ from a4p import A4PServer, JsonFileCredentialStore
 from a4p.user_signature.webauthn import WebAuthnSignatureMethod
 from a4p.http_server import A4PHTTPServer
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+SERVER_SIGNING_KEY_ENVS = (
+    "INTENT_SERVER_ED25519_PRIVATE_KEY",
+    "OPERATION_SERVER_ED25519_PRIVATE_KEY",
+)
+
+
+def install_ephemeral_server_signing_keys() -> None:
+    """Give the local demo server throw-away mandate signing keys.
+
+    The SDK refuses to fall back to the built-in development key unless
+    ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
+    clean shell would fail while writing the trust configuration. Generating
+    temporary keys keeps the fail-closed default and still lets the demo start
+    with a single command. Explicitly configured values are left untouched.
+    """
+    for env_name in SERVER_SIGNING_KEY_ENVS:
+        if os.getenv(env_name) is not None:
+            continue
+        private_key = Ed25519PrivateKey.generate()
+        os.environ[env_name] = private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        print(
+            f"{env_name} is unset; using a temporary server signing key generated "
+            "for this demo process.",
+            file=sys.stderr,
+        )
+
 
 async def main() -> None:
+    install_ephemeral_server_signing_keys()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1", help="A4P server host.")
     parser.add_argument("--port", type=int, default=8961, help="A4P server port.")

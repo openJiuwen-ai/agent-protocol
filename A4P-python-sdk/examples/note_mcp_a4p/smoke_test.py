@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 from a4p import (  # noqa: E402
@@ -27,6 +28,36 @@ from a4p.user_signature.ed25519 import (  # noqa: E402
 from a4p.http_server import A4PHTTPServer  # noqa: E402
 
 import note_mcp_server  # noqa: E402
+
+SERVER_SIGNING_KEY_ENVS = (
+    "INTENT_SERVER_ED25519_PRIVATE_KEY",
+    "OPERATION_SERVER_ED25519_PRIVATE_KEY",
+)
+
+
+def install_ephemeral_server_signing_keys() -> None:
+    """Give the temporary in-process servers throw-away mandate signing keys.
+
+    The SDK refuses to fall back to the built-in development key unless
+    ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
+    clean shell would fail the very first prepare call. Generating temporary
+    keys keeps the fail-closed default and still lets the smoke test run with a
+    single command. Explicitly configured values are left untouched.
+    """
+    for env_name in SERVER_SIGNING_KEY_ENVS:
+        if os.getenv(env_name) is not None:
+            continue
+        private_key = Ed25519PrivateKey.generate()
+        os.environ[env_name] = private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        print(
+            f"{env_name} is unset; using a temporary server signing key generated "
+            "for this smoke test process.",
+            file=sys.stderr,
+        )
 
 
 def _explicit_test_server() -> tuple[A4PServer, Ed25519UserSigner]:
@@ -270,6 +301,7 @@ async def _delete_without_authorization_fails() -> None:
 
 
 async def main() -> None:
+    install_ephemeral_server_signing_keys()
     await _operation_delete_succeeds()
     await _operation_params_mismatch_fails()
     await _intent_token_deletes_multiple_notes()

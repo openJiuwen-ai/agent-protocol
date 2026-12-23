@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import secrets
 import sys
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from a4p import (
@@ -22,8 +24,35 @@ from a4p.user_signature.ed25519 import (
 )
 from a4p.http_server import A4PHTTPServer
 
+SERVER_SIGNING_KEY_ENV = "OPERATION_SERVER_ED25519_PRIVATE_KEY"
+
+
+def install_ephemeral_server_signing_key() -> None:
+    """Give the local example server its own throw-away mandate signing key.
+
+    The SDK refuses to fall back to the built-in development key unless
+    ``A4P_ALLOW_DEV_KEYS=1`` (or a non-production ``A4P_ENV``) is set, so a
+    clean shell would fail the whole flow with an internal error. Generating a
+    temporary key keeps the fail-closed default and still lets this example run
+    with a single command. An explicitly configured value is left untouched.
+    """
+    if os.getenv(SERVER_SIGNING_KEY_ENV) is not None:
+        return
+    private_key = Ed25519PrivateKey.generate()
+    os.environ[SERVER_SIGNING_KEY_ENV] = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    print(
+        f"{SERVER_SIGNING_KEY_ENV} is unset; using a temporary server signing key "
+        "generated for this example process.",
+        file=sys.stderr,
+    )
+
 
 async def main() -> int:
+    install_ephemeral_server_signing_key()
     registration_authorization = f"Bearer {secrets.token_urlsafe(32)}"
 
     async def authenticate_registration(authorization: str) -> str | None:

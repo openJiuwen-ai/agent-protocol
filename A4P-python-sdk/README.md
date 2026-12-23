@@ -81,6 +81,13 @@ Ed25519 私钥，依次完成凭据注册、operation mandate 准备、用户签
 进程执行完毕后会停止临时 HTTP Server。示例使用内存凭据存储且只生成临时私钥；
 生产私钥应由调用方自己的密钥系统管理，SDK 不负责持久化或解锁。
 
+服务器签名密钥默认 fail-closed：未配置 `OPERATION_SERVER_ED25519_PRIVATE_KEY`
+时 SDK 不会隐式回落到内置开发密钥。为让示例开箱即用，脚本在未设置该变量时会为
+本次进程生成一把临时 Ed25519 服务器签名密钥并打印提示，同时不会覆盖已显式配置的值。
+如需改用 SDK 内置的开发签名密钥（会打印高风险告警），可设置 `A4P_ALLOW_DEV_KEYS=1`；
+生产环境必须通过 `INTENT_SERVER_ED25519_PRIVATE_KEY` 与
+`OPERATION_SERVER_ED25519_PRIVATE_KEY` 配置独立密钥。
+
 集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调、缺少凭证或回调未返回有效身份时，三个凭据注册入口均返回 401。业务 `userId` 与认证身份不一致时返回 403，首尾含空白时返回 400。已有服务可通过该回调接入现有身份系统。
 
 认证回调超时返回 503。等待时间从读完请求后开始，使用 `read_timeout_seconds` 的值，默认为 10 秒。回调应在取消时及时释放与身份服务的连接。
