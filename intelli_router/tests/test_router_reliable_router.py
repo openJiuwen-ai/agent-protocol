@@ -449,6 +449,68 @@ async def test_stream_all_fail_maps_to_503(reliable_router):
     assert get_status_code(exc_info.value) == 503
 
 
+# -------- stream() 终态事件 model 口径与 RoutingContext 契约（回归） --------
+
+@pytest.mark.asyncio
+async def test_stream_terminal_exhausted_event_uses_resolved_model_name(
+    deployment_gpt4_1, deployment_gpt4_2,
+):
+    """不传 model（依赖 _resolve_model_name 默认解析为首个部署的模型名）时，
+    可见输出后失败的终态 ALL_DEPLOYMENTS_EXHAUSTED 事件必须携带解析后的
+    模型名——此前两处 _emit_terminal_exhausted 误传原始 None 形参，违反
+    RoutingEvent.model 必填 str 契约，且 metrics by_model 的失败归因
+    分裂出 None 键（STARTED 记到 'gpt-4'，失败记到 None）。"""
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1, deployment_gpt4_2],
+        num_retries=1,
+    )
+    recorder = _RecordingEventHandler()
+    router.event_bus.register(recorder)
+
+    async def mock_stream(model, messages, deployment, **kwargs):
+        yield {"choices": [{"delta": {"content": "partial"}, "finish_reason": None}]}
+        raise DeploymentNetworkError(deployment.id, "stream interrupted")
+
+    with patch.object(router, "acompletion_stream", new=mock_stream):
+        with pytest.raises(DeploymentNetworkError):
+            async for _ in router.stream([{"role": "user", "content": "hi"}]):
+                pass
+
+    started = recorder.events_of_type(RoutingEventType.STREAM_STARTED)
+    exhausted = recorder.events_of_type(RoutingEventType.ALL_DEPLOYMENTS_EXHAUSTED)
+    assert len(started) == 1
+    assert len(exhausted) == 1
+    assert exhausted[0].model is not None
+    assert exhausted[0].model == "gpt-4"
+    # 终态与起始事件的 model 一致（同一请求的口径配对）
+    assert exhausted[0].model == started[0].model
+
+
+@pytest.mark.asyncio
+async def test_stream_strict_failfast_terminal_event_uses_resolved_model_name(
+    deployment_gpt4_1,
+):
+    """strict 策略（ordered-failover）fail-fast 路径的终态事件同样使用
+    解析后的 model_name，不传原始 Optional 形参。"""
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1],
+        strategy="ordered-failover",
+        num_retries=1,
+    )
+    recorder = _RecordingEventHandler()
+    router.event_bus.register(recorder)
+
+    with patch.object(router, "acompletion_stream", new=_failing_stream(ValueError("bad request"))):
+        with pytest.raises(ValueError):
+            async for _ in router.stream([{"role": "user", "content": "hi"}]):
+                pass
+
+    exhausted = recorder.events_of_type(RoutingEventType.ALL_DEPLOYMENTS_EXHAUSTED)
+    assert len(exhausted) == 1
+    assert exhausted[0].model == "gpt-4"
+    assert exhausted[0].model is not None
+
+
 # -------- request-side vs deployment-side error classification (PR #358 review 7) --------
 
 @pytest.mark.asyncio

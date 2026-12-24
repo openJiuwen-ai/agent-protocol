@@ -1394,10 +1394,15 @@ class ReliableRouter(BaseRouter):
                     if visible_output_started:
                         # 可见输出已交付，重试不安全直接抛：STARTED 已发，
                         # raise 前补 EXHAUSTED 终态（断流检测等"内容已见
-                        # 随后报错"的场景都会走到这里，不补则口径永久泄漏）
+                        # 随后报错"的场景都会走到这里，不补则口径永久泄漏）。
+                        # model 必须传解析后的 model_name：stream() 的 model
+                        # 形参是 Optional（不传时由 _resolve_model_name 解析
+                        # 为首个部署的模型名），传原始值会把 None 发进终态
+                        # 事件——违反 RoutingEvent.model 必填契约，且 metrics
+                        # by_model 的失败归因会分裂出 None 键。
                         await self._emit_terminal_exhausted(
                             request_id=request_id,
-                            model=model,
+                            model=model_name,
                             overall_start=overall_start,
                             attempt=attempt + 1,
                             total_attempts=total_attempts,
@@ -1409,10 +1414,11 @@ class ReliableRouter(BaseRouter):
                         )
                         raise
                     if self._uses_strict_fallback_errors() and not self._is_fallbackable_error(e):
-                        # strict fail-fast：STARTED 已发，raise 前补终态口径
+                        # strict fail-fast：STARTED 已发，raise 前补终态口径。
+                        # 同上：model 传解析后的 model_name，不传原始形参。
                         await self._emit_terminal_exhausted(
                             request_id=request_id,
-                            model=model,
+                            model=model_name,
                             overall_start=overall_start,
                             attempt=attempt + 1,
                             total_attempts=total_attempts,
