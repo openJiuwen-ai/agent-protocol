@@ -4,6 +4,7 @@ import logging
 from typing import Dict, List, Optional, Any, Mapping
 
 from ..core.deployment import Deployment
+from ..types import AssistantMessageChunk
 from ..utils.media import is_data_uri, parse_data_uri
 from .base_provider import BaseProviderAdapter
 
@@ -120,13 +121,27 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
     ) -> Dict[str, Any]:
         content = []
         reasoning_content = []
+        thinking_blocks = []
         tool_calls = []
-        for block in raw_response.get("content", []):
-            if block.get("type") == "text":
+        raw_blocks = raw_response.get("content") or []
+        if not isinstance(raw_blocks, list):
+            raw_blocks = []
+        for block in raw_blocks:
+            if not isinstance(block, dict):
+                continue
+            block_type = block.get("type")
+            if block_type == "text":
                 content.append(block.get("text", ""))
-            elif block.get("type") == "thinking":
+            elif block_type == "thinking":
                 reasoning_content.append(block.get("thinking", ""))
-            elif block.get("type") == "tool_use":
+                normalized = self._normalize_thinking_block(block)
+                if normalized is not None:
+                    thinking_blocks.append(normalized)
+            elif block_type == "redacted_thinking":
+                normalized = self._normalize_thinking_block(block)
+                if normalized is not None:
+                    thinking_blocks.append(normalized)
+            elif block_type == "tool_use":
                 tool_calls.append({
                     "id": block["id"],
                     "type": "function",
@@ -142,6 +157,8 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
         }
         if reasoning_content:
             message["reasoning_content"] = "".join(reasoning_content)
+        if thinking_blocks:
+            message["thinking_blocks"] = thinking_blocks
         if tool_calls:
             message["tool_calls"] = tool_calls
 
@@ -194,15 +211,40 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                 thinking = delta.get("thinking", "")
                 if not thinking:
                     return None
+                # 文本片段带上内容块 index，回放时才能和同块的 signature 配对。
+                fragment = self._with_block_index(
+                    {"type": "thinking", "thinking": thinking},
+                    chunk,
+                )
                 return self._with_provider_content(
                     self._build_chunk_response(
                         model=model,
-                        delta={"reasoning_content": thinking},
+                        delta={
+                            "reasoning_content": thinking,
+                            "thinking_blocks": [fragment],
+                        },
                     ),
                     chunk,
                 )
             elif delta.get("type") == "signature_delta":
-                return None
+                # signature 只在这个事件里出现。丢掉之后下一轮无法回放 thinking 块。
+                signature = delta.get("signature")
+                if not isinstance(signature, str) or not signature:
+                    return None
+                fragment = self._with_block_index(
+                    {"type": "thinking", "thinking": "", "signature": signature},
+                    chunk,
+                )
+                return self._with_provider_content(
+                    self._build_chunk_response(
+                        model=model,
+                        delta={
+                            "reasoning_signature": signature,
+                            "thinking_blocks": [fragment],
+                        },
+                    ),
+                    chunk,
+                )
             elif delta.get("type") == "input_json_delta":
                 return self._with_provider_content(
                     self._build_chunk_response(
@@ -223,6 +265,19 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                             "type": "function",
                             "function": {"name": block.get("name", ""), "arguments": ""},
                         }]},
+                    ),
+                    chunk,
+                )
+            if block.get("type") == "redacted_thinking":
+                normalized = self._normalize_thinking_block(block)
+                if normalized is None:
+                    return None
+                return self._with_provider_content(
+                    self._build_chunk_response(
+                        model=model,
+                        delta={
+                            "thinking_blocks": [self._with_block_index(normalized, chunk)],
+                        },
                     ),
                     chunk,
                 )
@@ -299,6 +354,104 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
         return system_blocks, non_system
 
     @staticmethod
+    def _normalize_thinking_block(block: Any) -> Optional[Dict[str, Any]]:
+        """收成可回放的 thinking / redacted_thinking。
+
+        空 thinking 且没有 signature、或 redacted 没有 data 时返回 None。
+        只保留协议字段，不把上游附加字段原样送回去。
+        """
+        if not isinstance(block, dict):
+            return None
+        block_type = block.get("type")
+        if block_type == "thinking":
+            thinking = block.get("thinking", "")
+            if not isinstance(thinking, str):
+                thinking = "" if thinking is None else str(thinking)
+            signature = block.get("signature")
+            has_signature = isinstance(signature, str) and bool(signature)
+            if not thinking and not has_signature:
+                return None
+            normalized: Dict[str, Any] = {"type": "thinking", "thinking": thinking}
+            if has_signature:
+                normalized["signature"] = signature
+            return normalized
+        if block_type == "redacted_thinking":
+            data = block.get("data")
+            if isinstance(data, str) and data:
+                return {"type": "redacted_thinking", "data": data}
+        return None
+
+    @staticmethod
+    def _with_block_index(block: Dict[str, Any], chunk: Mapping[str, Any]) -> Dict[str, Any]:
+        """给流式片段标上内容块 index。缺 index 或类型不对时不编造 0。"""
+        index = chunk.get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            return block
+        tagged = dict(block)
+        tagged["index"] = index
+        return tagged
+
+    @staticmethod
+    def _replay_thinking_blocks(msg: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """恢复下一轮必须原样带回的 thinking 块。
+
+        流式片段按内容块 index 合成：同一块的文本拼接，signature 配到
+        那一块上，redacted 的 data 保留。合成结果去掉 index 再送出。
+        没有 thinking 块、只有 reasoning_signature 时，合成块追加在已有
+        redacted 块之后，避免把后出现的 thinking 插到最前面。
+        单块的 thinking / signature 为空才用 reasoning_content /
+        reasoning_signature 填上，已有值不覆盖。
+        只有 reasoning_content、没有 signature 时不造块。
+        单块可用消息级 reasoning_signature 补齐；补齐之后 signature
+        仍不是非空字符串的 thinking 块不回放。redacted_thinking 靠
+        data，不因缺少 signature 被丢掉。
+        不改调用方传入的对象。
+        """
+        raw_blocks = msg.get("thinking_blocks")
+        merged = AssistantMessageChunk._merge_thinking_blocks(
+            raw_blocks if isinstance(raw_blocks, list) else None,
+            None,
+        ) or []
+        replayed: List[Dict[str, Any]] = []
+        for block in merged:
+            normalized = AnthropicProviderAdapter._normalize_thinking_block(block)
+            if normalized is not None:
+                replayed.append(normalized)
+
+        reasoning = msg.get("reasoning_content")
+        if not isinstance(reasoning, str):
+            reasoning = ""
+        signature = msg.get("reasoning_signature")
+        if not isinstance(signature, str):
+            signature = ""
+
+        thinking_indexes = [
+            index for index, block in enumerate(replayed) if block.get("type") == "thinking"
+        ]
+        if len(thinking_indexes) == 1:
+            target = replayed[thinking_indexes[0]]
+            if not target.get("thinking") and reasoning:
+                target["thinking"] = reasoning
+            if signature and not target.get("signature"):
+                target["signature"] = signature
+        elif not thinking_indexes and signature:
+            replayed.append({
+                "type": "thinking",
+                "thinking": reasoning,
+                "signature": signature,
+            })
+        # 多块不能用消息级签名回填。缺签名的 thinking 发给 Messages API
+        # 会 400；与「只有文本、没有 signature 就不造块」一致，这里剔除。
+        complete: List[Dict[str, Any]] = []
+        for block in replayed:
+            if block.get("type") == "thinking":
+                block_signature = block.get("signature")
+                if not isinstance(block_signature, str) or not block_signature:
+                    continue
+            complete.append(block)
+        return complete
+
+    @staticmethod
     def _convert_messages(
         messages: List[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
@@ -337,6 +490,8 @@ class AnthropicProviderAdapter(BaseProviderAdapter):
                     result.append({"role": "user", "content": [tool_result_block]})
             elif role == "assistant":
                 blocks: List[Dict[str, Any]] = []
+                # thinking / redacted_thinking 必须排在 text 和 tool_use 前面。
+                blocks.extend(AnthropicProviderAdapter._replay_thinking_blocks(msg))
                 if content:
                     blocks.append({"type": "text", "text": content})
                 for tc_id, tc_name, tc_input in AnthropicProviderAdapter._iter_tool_call_inputs(

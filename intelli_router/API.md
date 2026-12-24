@@ -327,7 +327,24 @@ get_provider_adapter(provider: str) -> BaseProviderAdapter
 
 - `anthropic`：并行 tool_calls 的多条 tool 结果合并为单条 user 消息
   （多个 `tool_result` block），满足 Messages API 的 user/assistant
-  严格交替要求。
+  严格交替要求。响应里的 `thinking` / `redacted_thinking` 保留在
+  assistant 消息的 `thinking_blocks`（含 `signature` 与 `data`），
+  `reasoning_content` 仍是思维文本。下一轮请求按原顺序把这些块放回
+  assistant content 最前面；缺签名或缺 data 时 Messages API 会拒绝
+  该轮。流式 `thinking_delta` 同时写入 `reasoning_content` 和带内容块
+  `index` 的 `thinking_blocks` 片段；`signature_delta` 写入
+  `reasoning_signature`，并带上同一 `index`、文本为空的 thinking 片段，
+  用来和前面的文本配对。`redacted_thinking` 的 `content_block_start`
+  写入带 `index` 的 `thinking_blocks`。调用方把每个 delta 的
+  `thinking_blocks` 按到达顺序追加后，回放按 `(type, index)` 合成
+  同一块（文本拼接，signature / data 只填空位），再去掉 `index` 送给
+  Messages API。多块时不能把各块文本拼成一块再配上最后一个 signature。
+  只有标量 `reasoning_signature`、还没有 thinking 块时，合成块追加在
+  已有 `redacted_thinking` 之后，不插到最前面。单块已有非空 thinking
+  或 signature 时，不用 `reasoning_content` / `reasoning_signature`
+  覆盖。只有思维文本、没有 signature 时不造 thinking 块。已有
+  thinking 块在补齐后 signature 仍不是非空字符串的，也不回放。
+  事件没给 index 时不编造 0。
 - `google-gemini`：tool 结果消息的 `functionResponse.name` 依据
   assistant `tool_calls` 的 `tool_call_id` 解析（OpenAI 规范的 tool
   消息不带 name），id 无匹配时构建请求抛 `ValueError`。多模态 parts
@@ -385,7 +402,16 @@ class AssistantMessage:
     usage_metadata: Optional[UsageMetadata] = None     # Token 使用统计
     finish_reason: str = "stop"                        # 结束原因 ("stop" / "tool_calls" / "length")
     reasoning_content: Optional[str] = None            # 思维链内容 (DeepSeek 等)
+    # ... 其余既有字段 ...
+    reasoning_signature: Optional[str] = None          # 追加在末尾：Anthropic thinking 块签名
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None  # 追加在末尾：可回放的 thinking / redacted_thinking
 ```
+
+`reasoning_signature` 与 `thinking_blocks` 追加在 dataclass 末尾
+（`provider_content` 之后），旧的位置参数顺序不变。二者用来把
+Anthropic extended thinking 原样带回下一轮。适配器返回的 OpenAI
+格式 dict 已经写出这两个字段。`ReliableRouter.invoke()` 转成
+`AssistantMessage` 时会抄出它们，签名和 redacted data 留在类型化结果上。
 
 ---
 
@@ -401,6 +427,9 @@ class AssistantMessageChunk:
     tool_calls: Optional[List[ToolCall]] = None        # 工具调用片段
     usage_metadata: Optional[UsageMetadata] = None     # Token 使用统计 (通常在最后一个 chunk)
     finish_reason: Optional[str] = None                # 结束原因 (通常在最后一个 chunk)
+    # ... 其余既有字段 ...
+    reasoning_signature: Optional[str] = None          # 追加在末尾：本片段携带的 thinking 签名
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None  # 追加在末尾：带 index 的 thinking 片段
 ```
 
 **累积用法**:
@@ -416,7 +445,18 @@ ToolCall 对象不被改写，重复累加安全）；`usage_metadata` 按字段
 而非整体覆盖——流式场景下不同阶段上报不同字段（如 Anthropic
 message_start 携带 input/cache 统计、message_delta 只携带最终
 output_tokens），数值字段取较新的非零快照，`total_tokens` 按
-input+output 重算，两侧的统计都会保留。
+input+output 重算，两侧的统计都会保留。`thinking_blocks` 按
+`(type, index)` 合并：同一内容块的文本拼接，signature / data 只在
+目标为空时写入，首次出现顺序保留，合并结果仍带 index；没有 index
+的块各自保留。`reasoning_signature` 取后到的非空字符串，空串不覆盖
+已有值。合并不改操作数里的字典。
+
+`reasoning_signature` 与 `thinking_blocks` 同样追加在 dataclass 末尾
+（`provider_content` 之后），旧的位置参数顺序不变。
+`ReliableRouter.stream()` 转成 `AssistantMessageChunk` 时抄出这两个
+字段。只带签名或 redacted data、没有文本的片段也会留下，不会被当成
+空 chunk 丢掉。上面的 `+` 合并对这些 chunk 生效，累加后再交给适配器
+即可按原顺序回放。
 
 ---
 
