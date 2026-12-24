@@ -40,7 +40,7 @@ from .deps import get_heartbeat_store
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/datasets", tags=["heartbeat"])
+router = APIRouter(prefix="/api/datasets", tags=["heartbeat"], deprecated=True)
 
 
 class HeartbeatRequest(BaseModel):

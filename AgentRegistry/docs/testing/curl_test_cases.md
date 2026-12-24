@@ -993,3 +993,83 @@ curl -X DELETE http://127.0.0.1:8000/api/images/opencode/v0.2.0
 > `401` / `403` 鉴权错误不在 730 范围（不启鉴权），后续版本启用 `auth/` 模块后补充。
 > 注：`/api/nodes/{node}/heartbeat` 与 `/api/lease-config` 已移除，调用返回 `404`。
 > 模式 B 错误体的 `detail` 为对象 `{"code","detail"}`（FastAPI 包装在顶层 `detail` 下）；模式 A / 镜像侧错误体 `detail` 为字符串。
+
+---
+
+## 7. 运行模式路由裁剪与接口废弃标记
+
+### 7.1 Appliance 模式不挂载 `/api/datasets` 路由
+
+```bash
+# 终端 A：以 appliance 模式启动（memory 存储无需外部 etcd）
+export A2X_REGISTRY_HOME="$(mktemp -d)"
+A2X_REGISTRY_MODE=appliance A2X_REGISTRY_DB_KIND=memory A2X_REGISTRY_PORT=18003 a2x-registry
+
+# 终端 B：等待镜像路由就绪（最多约 15s）后，验证数据集、构建、心跳接口均为路由级 404
+for _ in $(seq 1 30); do
+  curl -sf http://127.0.0.1:18003/api/images >/dev/null && break
+  sleep 0.5
+done
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18003/api/datasets
+curl -s -w '\n%{http_code}\n' -X POST http://127.0.0.1:18003/api/datasets/ds/build \
+  -H 'Content-Type: application/json' -d '{}'
+curl -s -w '\n%{http_code}\n' -X POST http://127.0.0.1:18003/api/datasets/ds/services/svc/heartbeat \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+预期：三个请求都返回 `404`，且响应体为 `{"detail":"Not Found"}`。
+
+```bash
+# OpenAPI 中不含任何 /api/datasets 路径，且保留镜像/实例路由
+curl -s http://127.0.0.1:18003/openapi.json | python3 -c '
+import sys, json
+paths = json.load(sys.stdin)["paths"]
+assert not any(p.startswith("/api/datasets") for p in paths), paths.keys()
+assert "/api/images" in paths and "/api/instances" in paths
+print("appliance OpenAPI check: OK")
+'
+```
+
+预期：输出 `appliance OpenAPI check: OK`。
+
+### 7.2 Generic 模式保留挂载且标记 deprecated
+
+```bash
+# 终端 A：不带 A2X_REGISTRY_MODE（或为空）以 generic 模式启动
+export A2X_REGISTRY_HOME="$(mktemp -d)"
+unset A2X_REGISTRY_MODE
+a2x-registry
+
+# 终端 B：等待 dataset 服务初始化完成后，GET /api/datasets 仍正常返回 200，且 OpenAPI 中 34 个 /api/datasets HTTP 操作全部 deprecated
+for _ in $(seq 1 30); do
+  curl -sf http://127.0.0.1:8000/api/datasets >/dev/null && break
+  sleep 0.5
+done
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/api/datasets
+curl -s http://127.0.0.1:8000/openapi.json | python3 -c '
+import sys, json
+spec = json.load(sys.stdin)
+ops = [op for p, item in spec["paths"].items() if p.startswith("/api/datasets") for m, op in item.items() if m in ("get", "post", "put", "patch", "delete")]
+assert len(ops) == 34 and all(op.get("deprecated") is True for op in ops)
+print("generic deprecated check: OK (34 operations)")
+'
+```
+
+预期：`GET /api/datasets` 返回 `200`，Python 校验输出 `generic deprecated check: OK (34 operations)`。
+
+### 7.3 非法 `A2X_REGISTRY_MODE` 全入口拒绝启动
+
+验证绕过 `__main__` 的直接 `uvicorn` 启动路径也不会静默回落 generic（命令可直接在前台执行）：
+
+```bash
+# 大小写错误（appliance 拼成了 Appliance）：进程立即非 0 退出
+A2X_REGISTRY_HOME="$(mktemp -d)" A2X_REGISTRY_MODE=Appliance \
+  python -m uvicorn a2x_registry.backend.app:app --port 18004
+echo "exit=$?"
+
+# 拼写错误（appliacne）：同样立即非 0 退出
+A2X_REGISTRY_HOME="$(mktemp -d)" A2X_REGISTRY_MODE=appliacne a2x-registry
+echo "exit=$?"
+```
+
+预期：两条命令均立即失败退出（退出码非 `0`），错误信息包含 `ValueError: unknown A2X_REGISTRY_MODE=...; accepts only '' (generic) or 'appliance'`，不会启动 HTTP 服务。

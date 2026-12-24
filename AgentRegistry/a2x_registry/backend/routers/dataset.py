@@ -34,7 +34,7 @@ from a2x_registry.register.models import (
 from a2x_registry.register.service import RegistryService
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/datasets", tags=["datasets"])
+router = APIRouter(prefix="/api/datasets", tags=["datasets"], deprecated=True)
 
 _service: Optional[RegistryService] = None
 _DEFAULT_DATASET_WORKERS = 2
