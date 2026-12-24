@@ -1249,11 +1249,15 @@ class ReliableRouter(BaseRouter):
         selected: Optional[Deployment] = None
         chunk_count = 0
 
+        # 与 completion()/stream_completion() 同口径（API.md 契约）：
+        # 请求级单例 context，尝试部署经 mark_attempt 累积（策略可见
+        # attempted_deployments），成败经 set_success/set_failure 记录。
+        # 此前每次尝试新建 context 且从不标记，策略看到的
+        # attempted_deployments 恒为空、context.error 恒 None。
+        context = RoutingContext(model=model_name, messages=messages, kwargs=params)
         try:
             for attempt in range(total_attempts):
-                selected = await self._select_deployment(available, RoutingContext(
-                    model=model_name, messages=messages, kwargs=params,
-                ))
+                selected = await self._select_deployment(available, context)
                 if selected is None:
                     if errors:
                         break
@@ -1267,6 +1271,7 @@ class ReliableRouter(BaseRouter):
                         extra=request_extra,
                     ))
                     raise NoDeploymentAvailable(model_name, "No deployment matched routing strategy")
+                context.mark_attempt(selected)
                 # 在 try 外初始化：request_defaults 校验（try 内首行）抛
                 # ValueError 时 except 分支也要引用 visible_output_started。
                 visible_output_started = False
@@ -1365,6 +1370,7 @@ class ReliableRouter(BaseRouter):
                         else 0
                     )
                     self.state.on_success(selected.id, latency, tokens)
+                    context.set_success(selected, None)
                     await self.event_bus.emit(RoutingEvent(
                         event_type=RoutingEventType.STREAM_SUCCEEDED,
                         request_id=request_id,
@@ -1429,6 +1435,7 @@ class ReliableRouter(BaseRouter):
                             ),
                         )
                         raise
+                    context.set_failure(e)
                     last_fallback_reason = self._fallback_reason_from_error(e)
                     # errors 统一为二元组 (deployment_id, error_message)，
                     # 与 completion()/stream_completion() 一致；fallback_reason
