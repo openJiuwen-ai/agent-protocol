@@ -2140,6 +2140,32 @@ class TestGeminiMessageConversion:
         assert {"text": "real"} in parts
         assert any("inlineData" in p for p in parts)
 
+    def test_multipart_degenerate_text_variants_filtered(self):
+        """multipart 空文本的三种退化形态均不产出无效 part：
+        {"type":"text"}（缺失 text 键）、content=[""]（裸空串）、
+        {"type":"text","text":None}（None 值——此前会产出 {"text": null}，
+        Gemini 以 400 拒绝）；非空 text 与 inlineData 正常保留。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": [
+                    {"type": "text"},
+                    "",
+                    {"type": "text", "text": None},
+                    {"type": "text", "text": "real"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGk="}},
+                ]},
+            ],
+            deployment=self.dep,
+        )
+        parts = result["contents"][0]["parts"]
+        assert {"text": ""} not in parts
+        assert {"text": None} not in parts
+        assert parts == [
+            {"text": "real"},
+            {"inlineData": {"mimeType": "image/png", "data": "aGk="}},
+        ]
+
     def test_assistant_with_tool_calls(self):
         result = self.adapter.transform_request(
             model="gemini-1.5-pro",
