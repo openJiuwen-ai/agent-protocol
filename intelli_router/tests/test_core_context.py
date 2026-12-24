@@ -96,3 +96,28 @@ def test_to_log_dict_keys_stable():
     log = ctx.to_log_dict()
     expected_keys = {"model", "selected_deployment", "latency", "attempted", "success"}
     assert set(log.keys()) == expected_keys
+
+
+def test_latency_uses_monotonic_clock(monkeypatch):
+    """latency 由私有单调时钟字段测量（固定时钟下确定性断言，稳定拦截
+    回退为 time.time() 或改变测量基准的回归）；start_time/end_time 保持
+    墙钟 epoch 语义，显式传 start_time=time.time() 的旧调用方不受影响。"""
+    import intelli_router.core.context as context_module
+    perf_ticks = iter([12.0, 12.25])
+    monkeypatch.setattr(context_module.time, "perf_counter", lambda: next(perf_ticks))
+    monkeypatch.setattr(context_module.time, "time", lambda: 1000.0)
+
+    # 显式传墙钟 start_time 的旧调用形态：latency 不受影响
+    context = RoutingContext(model="m", messages=[], start_time=1000.0)
+    assert context.start_time == 1000.0
+    context.set_failure(RuntimeError("boom"))
+    assert context.end_time == 1000.0  # end_time 保持墙钟语义
+    assert context.latency == 0.25     # 延迟来自单调时钟（12.25 - 12.0）
+
+
+def test_latency_is_zero_before_terminal_state():
+    """set_success/set_failure 未调用时 latency 为 0.0（私有单调时钟
+    字段未写入）。"""
+    ctx = RoutingContext(model="m", messages=[])
+    assert ctx.latency == 0.0
+    assert ctx._end_perf is None
