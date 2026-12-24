@@ -213,7 +213,10 @@ class TestFetchAgentCardHardening:
         assert elapsed < 1.0, f"Trickle response blocked reader for {elapsed:.2f}s"
 
     def test_pinned_http_and_https_connections_connect_to_validated_ip_and_keep_sni(self):
-        pinned = {("agent.example.com", 80): "93.184.216.34", ("agent.example.com", 443): "93.184.216.34"}
+        pinned = {
+            ("agent.example.com", 80): ["93.184.216.34"],
+            ("agent.example.com", 443): ["93.184.216.34"],
+        }
         fake_sock = MagicMock()
 
         with patch("a2x_registry.register.agent_card.socket.create_connection", return_value=fake_sock) as mock_conn:
@@ -235,9 +238,50 @@ class TestFetchAgentCardHardening:
         mock_conn2.assert_called_once_with(("93.184.216.34", 443), 5, None)
         fake_ctx.wrap_socket.assert_called_once_with(fake_sock, server_hostname="agent.example.com")
 
+    def test_pinned_connection_falls_back_across_dual_stack_validated_ips(self):
+        pinned = {
+            ("dual.example.com", 443): ["2606:2800:220:1:248:1893:25c8:1946", "93.184.216.34"],
+        }
+        fake_sock = MagicMock()
+        fake_ctx = MagicMock()
+        fake_ctx.wrap_socket.return_value = MagicMock()
+
+        def _connect_side_effect(addr, _timeout, _src):
+            if addr[0].startswith("2606:"):
+                raise OSError("IPv6 unreachable")
+            return fake_sock
+
+        with patch(
+            "a2x_registry.register.agent_card.socket.create_connection",
+            side_effect=_connect_side_effect,
+        ) as mock_conn:
+            https_conn = _PinnedHTTPSConnection(
+                "dual.example.com",
+                443,
+                timeout=5,
+                context=fake_ctx,
+                pinned_ips=pinned,
+            )
+            https_conn.connect()
+
+        assert mock_conn.call_count == 2
+        assert mock_conn.call_args_list[0].args[0] == ("2606:2800:220:1:248:1893:25c8:1946", 443)
+        assert mock_conn.call_args_list[1].args[0] == ("93.184.216.34", 443)
+        fake_ctx.wrap_socket.assert_called_once_with(fake_sock, server_hostname="dual.example.com")
+
+    def test_dns_pool_rejects_fast_when_saturated(self):
+        with patch("a2x_registry.register.agent_card._DNS_SEMAPHORE") as mock_sem:
+            mock_sem.acquire.return_value = False
+            with pytest.raises(ValueError, match="DNS resolution pool saturated"):
+                _resolve_host_with_timeout("busy.example.test", 443, timeout=1.0)
+            mock_sem.acquire.assert_called_once_with(blocking=False)
+
     def test_redirect_handler_pins_validated_ip_and_enforces_shared_deadline(self):
-        pinned: dict[tuple[str, int], str] = {}
-        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        pinned: dict[tuple[str, int], list[str]] = {}
+        fake_addr = [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:2800:220:1:248:1893:25c8:1946", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+        ]
         handler = _SafeRedirectHandler(
             allow_private_networks=False,
             timeout=5.0,
@@ -258,7 +302,10 @@ class TestFetchAgentCardHardening:
                 {},
                 "https://redir.example.com/card.json",
             )
-        assert pinned[("redir.example.com", 443)] == "93.184.216.34"
+        assert pinned[("redir.example.com", 443)] == [
+            "2606:2800:220:1:248:1893:25c8:1946",
+            "93.184.216.34",
+        ]
 
         expired_handler = _SafeRedirectHandler(
             allow_private_networks=False,
@@ -275,6 +322,40 @@ class TestFetchAgentCardHardening:
                 {},
                 "https://redir.example.com/card.json",
             )
+
+    def test_redirect_302_closes_fp_without_unbounded_body_read(self):
+        pinned: dict[tuple[str, int], list[str]] = {}
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        handler = _SafeRedirectHandler(
+            allow_private_networks=False,
+            timeout=5.0,
+            deadline=time.monotonic() + 5.0,
+            pinned_ips=pinned,
+        )
+        handler.parent = MagicMock()
+        final_resp = MagicMock()
+        handler.parent.open.return_value = final_resp
+
+        req = MagicMock()
+        req.full_url = "https://origin.example.com/card.json"
+        req.get_method.return_value = "GET"
+        req.headers = {}
+        req.unredirected_hdrs = {}
+        req.redirect_dict = {}
+
+        fp = MagicMock()
+        fp.read.side_effect = AssertionError("3xx redirect body must not be read unboundedly")
+        headers = Message()
+        headers["Location"] = "https://redir.example.com/card.json"
+
+        with patch("a2x_registry.register.agent_card.socket.getaddrinfo", return_value=fake_addr):
+            result = handler.http_error_302(req, fp, 302, "Found", headers)
+
+        assert result is final_resp
+        fp.read.assert_not_called()
+        fp.close.assert_called_once()
+        open_kwargs = handler.parent.open.call_args.kwargs
+        assert 0 < open_kwargs["timeout"] <= 5.0
 
     def test_fetch_installs_pinned_handlers_and_records_validated_ip(self):
         fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
