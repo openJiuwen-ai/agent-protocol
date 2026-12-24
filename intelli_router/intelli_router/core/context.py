@@ -23,8 +23,8 @@ class RoutingContext:
     kwargs: Dict[str, Any] 其他参数
     selected_deployment: Optional[Deployment] 选中的部署
     attempted_deployments: List[str] 尝试过的部署
-    start_time: float 开时时间
-    end_time: Optional[float] 束时间
+    start_time: float 开始时刻（单调时钟 perf_counter，仅用于延迟计算）
+    end_time: Optional[float] 结束时刻（同上）
     response: Optional[Any] 果果
     error: Optional[Exception] 误
     request_tags: List[str] 求签
@@ -38,8 +38,10 @@ class RoutingContext:
     selected_deployment: Optional[Deployment] = None
     attempted_deployments: List[str] = field(default_factory=list)
 
-    # 时间追踪
-    start_time: float = field(default_factory=time.time)
+    # 时间追踪（单调时钟 perf_counter，仅用于 latency 计算；
+    # 不用 time.time()：其分辨率下两次调用可能返回同一值，
+    # 瞬时完成时 latency 会算出 0.0）
+    start_time: float = field(default_factory=time.perf_counter)
     end_time: Optional[float] = None
     # 结果
     response: Optional[Any] = None
@@ -56,12 +58,12 @@ class RoutingContext:
         """标记成功"""
         self.selected_deployment = deployment
         self.response = response
-        self.end_time = time.time()
+        self.end_time = time.perf_counter()
 
     def set_failure(self, error: Exception) -> None:
         """标记失败"""
         self.error = error
-        self.end_time = time.time()
+        self.end_time = time.perf_counter()
 
     @property
     def latency(self) -> float:
