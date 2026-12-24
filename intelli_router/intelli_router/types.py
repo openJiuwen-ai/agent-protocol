@@ -69,6 +69,9 @@ class AssistantMessage:
     response_model: Optional[str] = None
     provider_metadata: Dict[str, Any] = field(default_factory=dict)
     provider_content: Optional[Any] = None
+    # 追加在既有字段末尾，保留旧版本的位置参数顺序。
+    reasoning_signature: Optional[str] = None
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -87,10 +90,17 @@ class AssistantMessageChunk:
     response_model: Optional[str] = None
     provider_metadata: Dict[str, Any] = field(default_factory=dict)
     provider_content: Optional[Any] = None
+    # 追加在既有字段末尾，保留旧版本的位置参数顺序。
+    reasoning_signature: Optional[str] = None
+    thinking_blocks: Optional[List[Dict[str, Any]]] = None
 
     def __add__(self, other: "AssistantMessageChunk") -> "AssistantMessageChunk":
         """拼接两个 chunk（用于流式累积）。"""
         merged_tool_calls = self._merge_tool_calls(self.tool_calls, other.tool_calls)
+        if isinstance(other.reasoning_signature, str) and other.reasoning_signature:
+            reasoning_signature = other.reasoning_signature
+        else:
+            reasoning_signature = self.reasoning_signature
         return AssistantMessageChunk(
             content=self.content + (other.content or ""),
             reasoning_content=(self.reasoning_content or "") + (other.reasoning_content or "") if (self.reasoning_content is not None or other.reasoning_content is not None) else None,
@@ -105,6 +115,10 @@ class AssistantMessageChunk:
             response_model=other.response_model or self.response_model,
             provider_metadata={**self.provider_metadata, **other.provider_metadata},
             provider_content=other.provider_content if other.provider_content is not None else self.provider_content,
+            reasoning_signature=reasoning_signature,
+            thinking_blocks=AssistantMessageChunk._merge_thinking_blocks(
+                self.thinking_blocks, other.thinking_blocks
+            ),
         )
 
     @staticmethod
@@ -152,6 +166,67 @@ class AssistantMessageChunk:
                     by_index[idx] = new_tc
 
         return result
+
+    @staticmethod
+    def _thinking_block_index(block: Dict[str, Any]) -> Optional[int]:
+        index = block.get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            return None
+        return index
+
+    @staticmethod
+    def _merge_thinking_blocks(
+        existing: Optional[List[Dict[str, Any]]],
+        incoming: Optional[List[Dict[str, Any]]],
+    ) -> Optional[List[Dict[str, Any]]]:
+        """按 index 合并同一 thinking / redacted 块，保留首次出现顺序。
+
+        流式片段用内容块 index 配对文本和 signature。没有 index 的块
+        各自保留，避免把调用方已经分好的多块并成一块。合并结果仍带
+        index，方便后续 ``+`` 继续配对；回放给 Messages API 时再去掉。
+        不修改入参里的列表和字典。
+        """
+        if not existing and not incoming:
+            return None
+
+        result: List[Dict[str, Any]] = []
+        positions: Dict[tuple, int] = {}
+
+        def _absorb(block: Any) -> None:
+            if not isinstance(block, dict):
+                return
+            copied = dict(block)
+            index = AssistantMessageChunk._thinking_block_index(copied)
+            block_type = copied.get("type")
+            if index is None or not isinstance(block_type, str):
+                result.append(copied)
+                return
+            key = (block_type, index)
+            if key not in positions:
+                positions[key] = len(result)
+                result.append(copied)
+                return
+            target = result[positions[key]]
+            if block_type == "thinking":
+                extra = copied.get("thinking") or ""
+                if isinstance(extra, str) and extra:
+                    current = target.get("thinking") or ""
+                    if not isinstance(current, str):
+                        current = ""
+                    target["thinking"] = current + extra
+                signature = copied.get("signature")
+                if isinstance(signature, str) and signature and not target.get("signature"):
+                    target["signature"] = signature
+            elif block_type == "redacted_thinking":
+                data = copied.get("data")
+                if isinstance(data, str) and data and not target.get("data"):
+                    target["data"] = data
+
+        for block in existing or []:
+            _absorb(block)
+        for block in incoming or []:
+            _absorb(block)
+        return result or None
 
     @staticmethod
     def _merge_usage_metadata(

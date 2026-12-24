@@ -1595,6 +1595,8 @@ class ReliableRouter(BaseRouter):
         content = message.get("content") or ""
         finish_reason = choice.get("finish_reason") or "stop"
         reasoning_content = message.get("reasoning_content")
+        reasoning_signature = message.get("reasoning_signature")
+        thinking_blocks = message.get("thinking_blocks")
 
         # Parse tool_calls
         tool_calls = None
@@ -1620,6 +1622,8 @@ class ReliableRouter(BaseRouter):
             usage_metadata=usage_metadata,
             finish_reason=finish_reason,
             reasoning_content=reasoning_content,
+            reasoning_signature=reasoning_signature,
+            thinking_blocks=thinking_blocks,
             logprobs=choice.get("logprobs"),
             response_id=raw.get("id"),
             response_model=raw.get("model"),
@@ -1657,6 +1661,8 @@ class ReliableRouter(BaseRouter):
 
         content = delta.get("content") or ""
         reasoning_content = delta.get("reasoning_content")
+        reasoning_signature = delta.get("reasoning_signature")
+        thinking_blocks = delta.get("thinking_blocks")
         raw_tool_calls = delta.get("tool_calls")
         usage_metadata = ReliableRouter._usage_to_metadata(chunk.get("usage"), chunk.get("model"))
 
@@ -1665,6 +1671,8 @@ class ReliableRouter(BaseRouter):
             and not finish_reason
             and not raw_tool_calls
             and not reasoning_content
+            and not reasoning_signature
+            and not thinking_blocks
             and usage_metadata is None
         ):
             return None
@@ -1685,6 +1693,8 @@ class ReliableRouter(BaseRouter):
         return AssistantMessageChunk(
             content=content,
             reasoning_content=reasoning_content,
+            reasoning_signature=reasoning_signature,
+            thinking_blocks=thinking_blocks,
             tool_calls=tool_calls,
             finish_reason=finish_reason,
             usage_metadata=usage_metadata,
