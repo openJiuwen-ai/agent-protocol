@@ -511,6 +511,58 @@ async def test_stream_strict_failfast_terminal_event_uses_resolved_model_name(
     assert exhausted[0].model is not None
 
 
+# -------- Deployment 声明的 consecutive_failures 接入 state（回归） --------
+
+def test_constructor_syncs_declared_consecutive_failures():
+    """构造时声明的 consecutive_failures 同步接入 state——持久化状态
+    恢复口径与 COOLDOWN/cooldown_until 一致（此前仅校验/序列化、从不
+    接入 state，恢复后的部署再次失败时退避从 1x 重新起步）。"""
+    dep = Deployment(
+        id="dep_failures", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com", consecutive_failures=2,
+    )
+    router = ReliableRouter(deployments=[dep])
+    assert router.state.consecutive_failures.get("dep_failures") == 2
+
+
+def test_restored_failures_escalate_cooldown():
+    """恢复的 failures=3 部署再次失败时，退避按 4x 计算（60s 基数 → 240s），
+    而非从 1x 重新起步；首次成功后计数归零。"""
+    dep = Deployment(
+        id="dep_restored", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com", consecutive_failures=3,
+    )
+    router = ReliableRouter(deployments=[dep], cooldown_time=60.0)
+    router.state.on_failure("dep_restored", RuntimeError("boom"), cooldown_time=60.0)
+    remaining = router.state.cooldown_until["dep_restored"] - time.time()
+    assert 230 < remaining <= 240  # 60 * (3+1)
+    router.state.on_success("dep_restored", 0.1, 5)
+    assert router.state.consecutive_failures.get("dep_restored") == 0
+
+
+def test_update_deployments_does_not_clobber_runtime_failures():
+    """热替换重新传入旧部署对象（构造参数是过时的 failures=2）时，
+    不得反向覆盖运行期计数；新增部署声明的 failures 正常接入。"""
+    old_dep = Deployment(
+        id="dep_old", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com", consecutive_failures=2,
+    )
+    router = ReliableRouter(deployments=[old_dep])
+    # 构造时已同步声明的 failures=2；运行期再失败 5 次 → 2+5=7
+    for _ in range(5):
+        router.state.on_failure("dep_old", RuntimeError("boom"), cooldown_time=60.0)
+    assert router.state.consecutive_failures["dep_old"] == 7
+
+    new_dep = Deployment(
+        id="dep_new", model_name="gpt-4", api_key="sk-y",
+        api_base="https://api2.example.com", consecutive_failures=2,
+    )
+    # 重新传入 stale 的 old_dep（构造参数仍是 failures=2）+ 新增 new_dep
+    router.update_deployments([old_dep, new_dep])
+    assert router.state.consecutive_failures["dep_old"] == 7  # 不被过时参数覆盖回 2
+    assert router.state.consecutive_failures["dep_new"] == 2  # 新部署正常接入
+
+
 # -------- request-side vs deployment-side error classification (PR #358 review 7) --------
 
 @pytest.mark.asyncio

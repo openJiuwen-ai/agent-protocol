@@ -110,6 +110,7 @@ class ReliableRouter(BaseRouter):
                     dep.cooldown_until if dep.cooldown_until is not None
                     else time.time() + self.cooldown_time
                 )
+            self._sync_declared_failures(dep)
         # 把部署声明的 tpm/rpm 配额接入 state（token_usage/rpm_tracker），
         # 否则 TokenUsage()/RPMTracker() 的 limit 恒 0，remaining 恒 0，
         # TokenAware/RateLimitAware/Adaptive 的配额评分完全失效
@@ -142,6 +143,24 @@ class ReliableRouter(BaseRouter):
             await self.health_checker.stop_background_check()
         await self.close()
         return False
+
+    def _sync_declared_failures(self, dep: Deployment) -> None:
+        """把 deployment 声明的 consecutive_failures 接入 state。
+
+        与 COOLDOWN/cooldown_until 的初始状态同步同属"持久化状态恢复"口径：
+        此前该字段仅被校验与序列化，从不接入 state——恢复后的部署再次失败
+        时退避从 1x 重新起步，丢失既有升级历史（failures=3 的部署首次失败
+        应冷却 cooldown_time*4，实际只冷却 *1）。
+
+        仅在 state 尚无该部署的运行期失败计数时同步（运行期 state 是唯一
+        事实源：热替换重新传入旧部署对象时，其构造参数是过时的，不能反向
+        覆盖运行期计数；首次成功后 on_success 会归零，自然接管）。
+        """
+        if (
+            dep.consecutive_failures > 0
+            and dep.id not in self.state.consecutive_failures
+        ):
+            self.state.consecutive_failures[dep.id] = dep.consecutive_failures
 
     def _sync_quota_state(self, deployments: List[Deployment]) -> None:
         """把部署声明的 tpm/rpm 配额接入/同步到 state（review 4，P0）。
@@ -1090,6 +1109,10 @@ class ReliableRouter(BaseRouter):
             # 已有条目保留累计值）。移除部署的配额条目已随上面的
             # remove_deployment 一并清理。
             self._sync_quota_state(new_deployments)
+            # 新增部署声明的 consecutive_failures 同步接入 state
+            # （运行期已有计数的部署不受影响，见 _sync_declared_failures）。
+            for dep in new_deployments:
+                self._sync_declared_failures(dep)
 
         if removed_ids:
             # 意见 E：state 之上的订阅方（metrics 等）由事件驱动清理。
