@@ -54,6 +54,15 @@ A2X Registry 读取的全部环境变量。**所有变量都在进程启动时�
 | `HF_HOME` | HuggingFace 缓存目录，影响 `[vector]` extras 的嵌入模型下载位置。默认 `~/.cache/huggingface` |
 | `NO_PROXY` | 本机访问（含集群同机调试）需要包含 `127.0.0.1,localhost`，否则请求会被系统代理拦截 |
 
-## 6. 一体机模式
+## 6. 运行模式与一体机（appliance）
 
-一体机（appliance）部署引入的 `A2X_REGISTRY_MODE` / `A2X_REGISTRY_BIND` / `A2X_REGISTRY_PORT` / `A2X_REGISTRY_DB_*` 系列变量尚未合入本分支，将在后续版本随一体机能力一起提供。
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `A2X_REGISTRY_MODE` | 空（generic 模式） | 运行模式，只接受 `""`（generic）或 `"appliance"`（忽略首尾空白，区分大小写）；非法值在应用导入/启动校验阶段抛 `ValueError` 并拒绝启动 |
+| `A2X_REGISTRY_BIND` | `127.0.0.1` | 服务监听地址；禁止 `0.0.0.0`，须绑定具体网卡 IP 或 `127.0.0.1` |
+| `A2X_REGISTRY_PORT` | `8000` | 服务监听端口（环境变量优先于 `--port` 参数） |
+
+`A2X_REGISTRY_MODE` 在进程启动时决定路由挂载范围（运行中修改无效）。模式值由 `a2x_registry/common/runtime_mode.py` 的 `resolve_registry_mode()` 统一解析，路由挂载、启动装配与 CLI 参数解析三处共用同一份校验。无论是 `a2x-registry` / `python -m a2x_registry.backend`，还是绕过 CLI 的直接 `uvicorn a2x_registry.backend.app:app` 或 `ui/launcher.py`，非法取值（如大小写不符的 `Appliance`、拼写错误 `appliacne`）都会在 `app` 导入时立即报错退出，**不会静默按 generic 挂载数据集接口**。
+
+- **Generic 模式**：挂载全部路由；其中 `/api/datasets` 前缀下的数据集、构建与服务心跳 HTTP 接口（共 34 个 HTTP 操作）在 OpenAPI 中标记为 `deprecated: true`，仅作存量兼容保留。后续关于 Team 场景的 `datasets` API 功能开发建议继续在 `feature/Agentregistry` 分支进行。
+- **Appliance 模式（`A2X_REGISTRY_MODE=appliance`）**：面向一体机镜像与实例管理，**不挂载** `dataset`、`build`、`heartbeat` 三组路由（`/api/datasets` 下全部 HTTP 接口均返回 404，且不出现在 OpenAPI 中）；`/api/images`、`/api/instances`、`/api/warmup-status` 等其余路由照常挂载。镜像与实例业务无需访问任何 `/api/datasets` 接口。
