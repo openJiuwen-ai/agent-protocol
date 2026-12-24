@@ -278,6 +278,13 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                         },
                     })
 
+            # 空 parts 消息（如 content=None 且无 tool_calls 的 assistant
+            # 消息，推理模型多轮对话常见形态）不携带任何信息：直接跳过，
+            # 不产出 {"parts": []}——Anthropic/Bedrock 适配器对空 blocks
+            # 均有防御（补空文本块），此处对齐，避免向 API 发送空内容块。
+            if not parts:
+                continue
+
             # 连续同角色合并
             if contents and contents[-1]["role"] == gemini_role:
                 contents[-1]["parts"].extend(parts)
