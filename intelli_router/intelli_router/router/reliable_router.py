@@ -514,13 +514,15 @@ class ReliableRouter(BaseRouter):
                 latency = end_time - start_time
                 # 自定义 provider 可能返回非 dict 响应：usage 按 0 处理，
                 # 而不是让 AttributeError 被当成部署失败触发冷却重试（review 6）。
-                usage = self._usage_from_response(response)
-                tokens = usage.get("completion_tokens") or 0
-                prompt_tokens = usage.get("prompt_tokens") or 0
+                prompt_tokens, tokens, total_tokens = self._accounted_response_tokens(
+                    response
+                )
                 # router 层是 state 的唯一写入方：延迟/token 统计统一在此更新。
                 # 不再调用 strategy.on_success——避免按旧契约在回调内转发
                 # state 更新的自定义策略造成双重计数。自定义策略需要路由
                 # 状态时直接读共享的 router.state。
+                # on_success 只接收 completion：total-only 不把未拆分总量
+                # 冒充输出 token，避免污染配额与 normalized latency。
                 self.state.on_success(selected.id, latency, tokens)
                 context.set_success(selected, response)
                 route_metadata = self._route_metadata(
@@ -542,7 +544,7 @@ class ReliableRouter(BaseRouter):
                     latency=latency,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=tokens,
-                    total_tokens=prompt_tokens + tokens,
+                    total_tokens=total_tokens,
                     attempt=attempt + 1,
                     total_attempts=total_attempts,
                     extra=route_metadata,
@@ -708,9 +710,9 @@ class ReliableRouter(BaseRouter):
             ))
             raise
         latency = time.time() - start_time
-        usage = self._usage_from_response(response)
-        tokens = usage.get("completion_tokens") or 0
-        prompt_tokens = usage.get("prompt_tokens") or 0
+        prompt_tokens, tokens, total_tokens = self._accounted_response_tokens(
+            response
+        )
         await self.event_bus.emit(RoutingEvent(
             event_type=RoutingEventType.REQUEST_SUCCEEDED,
             request_id=request_id,
@@ -720,7 +722,7 @@ class ReliableRouter(BaseRouter):
             latency=latency,
             prompt_tokens=prompt_tokens,
             completion_tokens=tokens,
-            total_tokens=prompt_tokens + tokens,
+            total_tokens=total_tokens,
             attempt=1,
             total_attempts=1,
             extra=self._route_metadata(deployment, attempt=1),
@@ -907,7 +909,7 @@ class ReliableRouter(BaseRouter):
                     # 统计）。事件 total 在有 prompt/completion 时仍是二者之和；
                     # 只上报 total_tokens 时回退到该值，避免被记成 0。
                     latency = time.time() - start_time
-                    prompt_tokens, tokens, total_tokens = self._accounted_stream_tokens(
+                    prompt_tokens, tokens, total_tokens = self._accounted_tokens(
                         stream_usage_metadata
                     )
                     self.state.on_success(selected.id, latency, tokens)
@@ -1372,7 +1374,7 @@ class ReliableRouter(BaseRouter):
                     # （未携带时为 0，该记录不参与 normalized 统计）。
                     # 事件 total 的口径与 stream_completion 相同。
                     latency = time.time() - stream_start
-                    prompt_tokens, tokens, total_tokens = self._accounted_stream_tokens(
+                    prompt_tokens, tokens, total_tokens = self._accounted_tokens(
                         stream_usage_metadata
                     )
                     self.state.on_success(selected.id, latency, tokens)
@@ -1531,16 +1533,24 @@ class ReliableRouter(BaseRouter):
         )
         return {key: raw[key] for key in allowed if key in raw}
 
+    def _accounted_response_tokens(
+        self, response: Any
+    ) -> Tuple[int, int, int]:
+        """从非流式响应拆出与流式相同口径的 (prompt, completion, total)。"""
+        return self._accounted_tokens(
+            self._usage_to_metadata(self._usage_from_response(response))
+        )
+
     @staticmethod
-    def _accounted_stream_tokens(
+    def _accounted_tokens(
         usage: Optional[UsageMetadata],
     ) -> Tuple[int, int, int]:
-        """把合并后的流式用量拆成 (prompt, completion, total)。
+        """把用量拆成 (prompt, completion, total)，流式与非流式共用。
 
-        有 prompt 或 completion 时 total 取二者之和，与非流式
-        REQUEST_SUCCEEDED 以及 _merge_usage_metadata 的派生规则一致，
-        OpenAI 累计终包因此仍由较新的非零拆分决定。两侧都没有拆分、
-        只上报了 total_tokens 时回退到该 total，避免记账被记成 0。
+        有 prompt 或 completion 时 total 取二者之和，与
+        _merge_usage_metadata 的派生规则一致，OpenAI 累计终包因此仍由
+        较新的非零拆分决定。两侧都没有拆分、只上报了 total_tokens 时
+        回退到该 total，避免终态事件把同一用量记成 0。
         state.on_success 继续只接收 completion：total-only 不把
         未拆分的总量冒充输出 token。
         """

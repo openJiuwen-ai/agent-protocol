@@ -1507,32 +1507,118 @@ async def test_stream_cumulative_usage_newer_nonzero_wins(entry, deployment_gpt4
     )
 
 
+def _assert_total_only_accounted(
+    recorder, collector, deployment_id, event_type, total=150,
+):
+    succeeded = recorder.events_of_type(event_type)
+    assert len(succeeded) == 1
+    event = succeeded[0]
+    assert event.deployment_id == deployment_id
+    assert event.prompt_tokens == 0
+    assert event.completion_tokens == 0
+    assert event.total_tokens == total
+
+    stats = collector.get_stats()
+    assert stats["tokens"]["prompt"] == 0
+    assert stats["tokens"]["completion"] == 0
+    assert stats["tokens"]["total"] == total
+    assert stats["by_deployment"][deployment_id]["tokens"] == total
+    return event
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["stream_completion", "stream"])
 async def test_stream_total_only_usage_falls_back_to_total_tokens(entry, deployment_gpt4_1):
-    """只上报 total_tokens（或拆分字段为 0）时，事件 total 回退到该值。
-
-    MetricsCollector 与 state.on_success 仍只认 prompt/completion 拆分，
-    因此这两处保持 0，不把未拆分的总量记成 completion。
+    """只上报 total_tokens（或拆分字段为 0）时，事件与 MetricsCollector
+    的 total 回退到该值。prompt/completion 保持 0；state.on_success 只
+    累计 completion，因此仍为 0，不把未拆分总量冒充输出 token。
     """
     router, recorder, collector = _watch_stream([deployment_gpt4_1])
     with patch.object(router, "acompletion_stream", new=_scripted_stream(_total_only_usage_chunks())):
         await _drain_stream(router, entry)
 
-    succeeded = recorder.events_of_type(RoutingEventType.STREAM_SUCCEEDED)
-    assert len(succeeded) == 1
-    event = succeeded[0]
-    assert event.prompt_tokens == 0
-    assert event.completion_tokens == 0
-    assert event.total_tokens == 150
-
-    stats = collector.get_stats()
-    assert stats["tokens"]["prompt"] == 0
-    assert stats["tokens"]["completion"] == 0
-    assert stats["tokens"]["total"] == 0
-    assert stats["by_deployment"][deployment_gpt4_1.id]["tokens"] == 0
+    _assert_total_only_accounted(
+        recorder, collector, deployment_gpt4_1.id, RoutingEventType.STREAM_SUCCEEDED,
+    )
     assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 0
     assert router.state.latencies[deployment_gpt4_1.id][-1].tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_completion_total_only_usage_falls_back_to_total_tokens(deployment_gpt4_1):
+    """非流式 completion：usage 只含 total_tokens 时，REQUEST_SUCCEEDED
+    与 MetricsCollector 的 total 与流式同一回退；state 仍只记 completion。
+    """
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    mock_response = {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"total_tokens": 150},
+    }
+    with patch.object(router, "_make_request", new=AsyncMock(return_value=mock_response)):
+        result = await router.completion("gpt-4", [{"role": "user", "content": "hi"}])
+
+    assert result == mock_response
+    _assert_total_only_accounted(
+        recorder, collector, deployment_gpt4_1.id, RoutingEventType.REQUEST_SUCCEEDED,
+    )
+    assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 0
+    assert router.state.latencies[deployment_gpt4_1.id][-1].tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_completion_on_deployment_total_only_usage_falls_back_to_total_tokens(
+    deployment_gpt4_1,
+):
+    """显式指定部署的直通路径：usage 只含 total_tokens 时，终态事件
+    total 与流式/路由 completion 同一回退。该路径不写 state。
+    """
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    mock_response = {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 150},
+    }
+    with patch.object(router, "_make_request", new=AsyncMock(return_value=mock_response)):
+        result = await router.completion(
+            "gpt-4",
+            [{"role": "user", "content": "hi"}],
+            deployment=deployment_gpt4_1,
+        )
+
+    assert result == mock_response
+    _assert_total_only_accounted(
+        recorder, collector, deployment_gpt4_1.id, RoutingEventType.REQUEST_SUCCEEDED,
+    )
+    assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 0
+    assert deployment_gpt4_1.id not in router.state.latencies
+
+
+@pytest.mark.asyncio
+async def test_completion_split_usage_keeps_prompt_plus_completion(deployment_gpt4_1):
+    """有 prompt/completion 拆分时，非流式 total 仍取二者之和，不改用
+    provider 上报的 total_tokens。
+    """
+    router, recorder, collector = _watch_stream([deployment_gpt4_1])
+    mock_response = {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 99},
+    }
+    with patch.object(router, "_make_request", new=AsyncMock(return_value=mock_response)):
+        await router.completion("gpt-4", [{"role": "user", "content": "hi"}])
+
+    succeeded = recorder.events_of_type(RoutingEventType.REQUEST_SUCCEEDED)
+    assert len(succeeded) == 1
+    event = succeeded[0]
+    assert event.prompt_tokens == 10
+    assert event.completion_tokens == 5
+    assert event.total_tokens == 15
+
+    stats = collector.get_stats()
+    assert stats["tokens"]["prompt"] == 10
+    assert stats["tokens"]["completion"] == 5
+    assert stats["tokens"]["total"] == 15
+    assert stats["by_deployment"][deployment_gpt4_1.id]["tokens"] == 15
+    assert router.state.total_tokens.get(deployment_gpt4_1.id, 0) == 5
+    assert router.state.latencies[deployment_gpt4_1.id][-1].tokens == 5
 
 
 @pytest.mark.asyncio
