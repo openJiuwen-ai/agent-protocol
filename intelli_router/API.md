@@ -495,8 +495,8 @@ class RoutingContext:
     kwargs: Dict[str, Any]                  # 其他参数
     selected_deployment: Optional[Deployment]   # 选中的部署
     attempted_deployments: List[str]            # 尝试过的部署ID
-    start_time: float                       # 开始时刻（单调时钟 perf_counter，仅用于延迟计算）
-    end_time: Optional[float]               # 结束时刻（同上）
+    start_time: float                       # 开始时间（墙钟 epoch 时间戳）
+    end_time: Optional[float]               # 结束时间（同上）
     response: Optional[Any]                 # 响应
     error: Optional[Exception]              # 错误
     request_tags: List[str]                 # 请求标签
@@ -515,7 +515,7 @@ class RoutingContext:
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| `latency` | float | 请求延迟（只读，`end_time - start_time`；两时刻均取单调时钟 perf_counter，非 wall-clock 时间戳） |
+| `latency` | float | 请求延迟（只读，秒；由内部单调时钟 perf_counter 测量，分辨率高于 `start_time`/`end_time` 墙钟字段，瞬时完成不会得到 0.0） |
 
 ---
 
