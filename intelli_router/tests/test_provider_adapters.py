@@ -2097,6 +2097,49 @@ class TestGeminiMessageConversion:
         assert all(entry["parts"] for entry in result["contents"])
         assert result["contents"][0]["parts"] == [{"text": "Hi"}, {"text": "Hello?"}]
 
+    def test_empty_string_content_filtered(self):
+        """content="" 产出的 {"text": ""} 会被 Gemini 以 400 拒绝
+        （empty text parameter）：空文本块被过滤——无 tool_calls 时等价
+        于空消息被跳过；带 tool_calls 时仅保留 functionCall part。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": ""},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "t1", "type": "function",
+                        "function": {"name": "fn1", "arguments": "{}"},
+                    }],
+                },
+            ],
+            deployment=self.dep,
+        )
+        assert len(result["contents"]) == 1
+        assert result["contents"][0]["parts"] == [{
+            "functionCall": {"name": "fn1", "args": {}},
+        }]
+
+    def test_multipart_empty_text_part_filtered(self):
+        """multipart 里 {"type":"text","text":""} 同样被过滤，非空 text
+        与其他类型 part（image_url 等）不受影响。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": [
+                    {"type": "text", "text": ""},
+                    {"type": "text", "text": "real"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGk="}},
+                ]},
+            ],
+            deployment=self.dep,
+        )
+        parts = result["contents"][0]["parts"]
+        assert {"text": ""} not in parts
+        assert {"text": "real"} in parts
+        assert any("inlineData" in p for p in parts)
+
     def test_assistant_with_tool_calls(self):
         result = self.adapter.transform_request(
             model="gemini-1.5-pro",

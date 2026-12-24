@@ -278,6 +278,15 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                         },
                     })
 
+            # 过滤空文本 part：content="" 或 multipart 的
+            # {"type": "text", "text": ""} 会产出 {"text": ""}，Gemini 以
+            # 400 拒绝空 text part（empty text parameter）。仅剔除纯空
+            # 文本块，保留 functionCall/inlineData 等其他 part。
+            parts = [
+                p for p in parts
+                if not (isinstance(p, dict) and len(p) == 1 and p.get("text") == "")
+            ]
+
             # 空 parts 消息（如 content=None 且无 tool_calls 的 assistant
             # 消息，推理模型多轮对话常见形态）不携带任何信息：直接跳过，
             # 不产出 {"parts": []}——Anthropic/Bedrock 适配器对空 blocks
