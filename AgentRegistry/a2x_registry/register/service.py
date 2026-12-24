@@ -1217,9 +1217,11 @@ class RegistryService:
             ``caller.principal_id``; any caller-supplied value is logged
             and discarded. This prevents lease forgery (T2 in the threat
             model).
-          - When ``caller`` is None (anon namespace path), the existing
-            behavior is preserved: caller-supplied ``holder_id`` is kept,
-            or a UUID is generated.
+          - When ``caller`` is None (anon namespace path), a caller-supplied
+            ``holder_id`` is kept; when it is None or blank/whitespace-only a
+            ``holder_<uuid>`` is generated. Blank is treated as not provided
+            because a lease under a blank holder could not be released through
+            ``DELETE /reservations/{holder_id}``.
 
         TOCTOU-safe: filter+claim happens under _lock. ``ttl_seconds`` is
         clamped to >= 1.
@@ -1233,7 +1235,11 @@ class RegistryService:
             # namespaces. The auth dependency already enforced that caller
             # has access to ``dataset`` before we get here.
             holder_id = caller.principal_id
-        elif holder_id is None:
+        elif holder_id is None or not holder_id.strip():
+            # A blank holder_id cannot be used to release the lease later:
+            # ``DELETE /reservations/{holder_id}`` needs a non-empty path
+            # segment, so the service would stay locked until the TTL runs
+            # out. Treat blank the same as not provided and generate one.
             holder_id = f"holder_{uuid.uuid4().hex}"
 
         if n == 0:
