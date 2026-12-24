@@ -31,7 +31,9 @@ def test_seed_creates_system_default_row(image_svc):
     assert row["framework_version"] == "default"
     assert row["is_default"] is True
     assert row["uploaded_by"] == "system"
+    assert row["source"] == "system"
     assert row["created_at"] == ""
+    assert row["update_time"] == ""
     assert row["runtime_spec"] == BUILTIN_IMAGE_RUNTIME_SPEC
 
 
