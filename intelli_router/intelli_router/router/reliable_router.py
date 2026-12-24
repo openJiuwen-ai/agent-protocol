@@ -104,13 +104,7 @@ class ReliableRouter(BaseRouter):
         # 同步 deployment 自带的初始状态（如配置中声明的 COOLDOWN）到 state，
         # 避免 deployment 对象与 state 两套状态并存且互不可见。
         for dep in deployments:
-            if dep.status == DeploymentStatus.COOLDOWN:
-                self.state.deployment_status[dep.id] = DeploymentStatus.COOLDOWN
-                self.state.cooldown_until[dep.id] = (
-                    dep.cooldown_until if dep.cooldown_until is not None
-                    else time.time() + self.cooldown_time
-                )
-            self._sync_declared_failures(dep)
+            self._restore_declared_state(dep)
         # 把部署声明的 tpm/rpm 配额接入 state（token_usage/rpm_tracker），
         # 否则 TokenUsage()/RPMTracker() 的 limit 恒 0，remaining 恒 0，
         # TokenAware/RateLimitAware/Adaptive 的配额评分完全失效
@@ -144,23 +138,45 @@ class ReliableRouter(BaseRouter):
         await self.close()
         return False
 
-    def _sync_declared_failures(self, dep: Deployment) -> None:
-        """把 deployment 声明的 consecutive_failures 接入 state。
+    def _restore_declared_state(self, dep: Deployment) -> None:
+        """把 deployment 对象声明的持久化状态恢复进 state（状态恢复口径）。
 
-        与 COOLDOWN/cooldown_until 的初始状态同步同属"持久化状态恢复"口径：
-        此前该字段仅被校验与序列化，从不接入 state——恢复后的部署再次失败
-        时退避从 1x 重新起步，丢失既有升级历史（failures=3 的部署首次失败
-        应冷却 cooldown_time*4，实际只冷却 *1）。
+        - consecutive_failures：state 尚无该部署运行期计数时同步。运行期
+          state 是唯一事实源：热替换重新传入旧部署对象时，其构造参数是
+          过时的，不得反向覆盖运行期计数（首次成功后 on_success 归零，
+          自然接管）。
+        - status/cooldown_until：仅在该部署尚未被 state 跟踪时恢复。同上，
+          过时的 COOLDOWN 声明不能把运行期已恢复的部署重新打入冷却；
+          构造时 state 通常为空，行为与既有逻辑一致。恢复缺口此前实际
+          存在：update_deployments 热新增声明 COOLDOWN 的部署会被立刻
+          当作 HEALTHY 调度。
+        - 声明 COOLDOWN 但 cooldown_until=None 时，默认冷却按失败计数
+          档位递增（cooldown_time * max(1, consecutive_failures)，与
+          on_failure 的口径一致），而非固定 1x。
 
-        仅在 state 尚无该部署的运行期失败计数时同步（运行期 state 是唯一
-        事实源：热替换重新传入旧部署对象时，其构造参数是过时的，不能反向
-        覆盖运行期计数；首次成功后 on_success 会归零，自然接管）。
+        检查与写入整体持有 state.lock，与 _sync_quota_state 及
+        LocalRouterState 的其余写入保持一致原子性（并发热替换与在途
+        请求的 on_failure/on_success 竞争下不会用旧声明值覆盖运行期计数）。
         """
-        if (
-            dep.consecutive_failures > 0
-            and dep.id not in self.state.consecutive_failures
-        ):
-            self.state.consecutive_failures[dep.id] = dep.consecutive_failures
+        with self.state.lock:
+            tracked = (
+                dep.id in self.state.deployment_status
+                or dep.id in self.state.consecutive_failures
+            )
+            if not tracked and dep.status == DeploymentStatus.COOLDOWN:
+                self.state.deployment_status[dep.id] = DeploymentStatus.COOLDOWN
+                if dep.cooldown_until is not None:
+                    self.state.cooldown_until[dep.id] = dep.cooldown_until
+                else:
+                    factor = max(1, dep.consecutive_failures)
+                    self.state.cooldown_until[dep.id] = (
+                        time.time() + self.cooldown_time * factor
+                    )
+            if (
+                dep.consecutive_failures > 0
+                and dep.id not in self.state.consecutive_failures
+            ):
+                self.state.consecutive_failures[dep.id] = dep.consecutive_failures
 
     def _sync_quota_state(self, deployments: List[Deployment]) -> None:
         """把部署声明的 tpm/rpm 配额接入/同步到 state（review 4，P0）。
@@ -1109,10 +1125,11 @@ class ReliableRouter(BaseRouter):
             # 已有条目保留累计值）。移除部署的配额条目已随上面的
             # remove_deployment 一并清理。
             self._sync_quota_state(new_deployments)
-            # 新增部署声明的 consecutive_failures 同步接入 state
-            # （运行期已有计数的部署不受影响，见 _sync_declared_failures）。
+            # 新增部署声明的持久化状态（status/cooldown_until/failures）
+            # 恢复进 state；已被跟踪的部署不受过时构造参数影响
+            # （见 _restore_declared_state）。
             for dep in new_deployments:
-                self._sync_declared_failures(dep)
+                self._restore_declared_state(dep)
 
         if removed_ids:
             # 意见 E：state 之上的订阅方（metrics 等）由事件驱动清理。

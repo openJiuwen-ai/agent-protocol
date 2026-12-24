@@ -563,6 +563,71 @@ def test_update_deployments_does_not_clobber_runtime_failures():
     assert router.state.consecutive_failures["dep_new"] == 2  # 新部署正常接入
 
 
+def test_update_deployments_restores_cooldown_state_for_new_deployment():
+    """热替换新增声明 COOLDOWN 的部署时，status/cooldown_until 一并恢复：
+    此前只恢复 failures，新部署会被立刻当作 HEALTHY 调度。"""
+    dep_old = Deployment(
+        id="dep_old", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com",
+    )
+    router = ReliableRouter(deployments=[dep_old])
+
+    cooling = Deployment(
+        id="dep_cooling", model_name="gpt-4", api_key="sk-y",
+        api_base="https://api2.example.com",
+        status=DeploymentStatus.COOLDOWN,
+        cooldown_until=time.time() + 3600,
+        consecutive_failures=3,
+    )
+    router.update_deployments([dep_old, cooling])
+
+    assert router.state.deployment_status.get("dep_cooling") == DeploymentStatus.COOLDOWN
+    assert router.state.cooldown_until["dep_cooling"] == pytest.approx(cooling.cooldown_until)
+    assert router.state.consecutive_failures["dep_cooling"] == 3
+    # 冷却中的部署不会被调度
+    assert router._get_available_deployments("gpt-4") == [dep_old]
+
+
+def test_update_deployments_does_not_recool_recovered_deployment():
+    """运行期已从冷却恢复的部署，热替换重新传入携带过时 COOLDOWN 声明的
+    旧对象时，不被重新打入冷却（运行期 state 是唯一事实源）。"""
+    dep = Deployment(
+        id="dep_rec", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com",
+    )
+    router = ReliableRouter(deployments=[dep])
+    router.state.on_failure("dep_rec", RuntimeError("boom"), cooldown_time=60.0)
+    router.state.reset_deployment("dep_rec")  # 冷却到期软恢复
+
+    stale = Deployment(
+        id="dep_rec", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com",
+        status=DeploymentStatus.COOLDOWN,
+        cooldown_until=time.time() + 3600,
+        consecutive_failures=1,
+    )
+    router.update_deployments([stale])
+
+    assert router.state.deployment_status.get("dep_rec") == DeploymentStatus.HEALTHY
+    assert router.state.cooldown_until.get("dep_rec") is None
+    assert router.state.consecutive_failures.get("dep_rec") == 1  # 运行期计数不被覆盖
+
+
+def test_constructor_cooldown_default_escalates_with_declared_failures():
+    """声明 COOLDOWN 但 cooldown_until=None 时，默认冷却按失败档位递增
+    （failures=3 → 3x=180s，与 on_failure 口径一致），而非固定 1x=60s。"""
+    dep = Deployment(
+        id="dep_cd", model_name="gpt-4", api_key="sk-x",
+        api_base="https://api.example.com",
+        status=DeploymentStatus.COOLDOWN,
+        cooldown_until=None,
+        consecutive_failures=3,
+    )
+    router = ReliableRouter(deployments=[dep], cooldown_time=60.0)
+    remaining = router.state.cooldown_until["dep_cd"] - time.time()
+    assert 170 < remaining <= 180  # 60 * 3
+
+
 # -------- request-side vs deployment-side error classification (PR #358 review 7) --------
 
 @pytest.mark.asyncio
