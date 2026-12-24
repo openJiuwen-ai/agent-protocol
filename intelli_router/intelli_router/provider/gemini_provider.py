@@ -247,7 +247,12 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                 for item in content:
                     if isinstance(item, dict):
                         if item.get("type") == "text":
-                            parts.append({"text": item.get("text", "")})
+                            # text 缺失或为 None 一律归一化为 ""：
+                            # {"type":"text"} 经 get(text, "") 得 ""，
+                            # 但 {"type":"text","text":None} 会得到 None、
+                            # 产出 {"text": null}（Gemini 以 400 拒绝）。
+                            # 空文本块由下方统一过滤。
+                            parts.append({"text": item.get("text") or ""})
                         elif item.get("type") == "image_url":
                             image_url = item.get("image_url", {})
                             url = image_url.get("url", "") if isinstance(image_url, dict) else ""
@@ -277,6 +282,27 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                             "args": tc_args,
                         },
                     })
+
+            # 过滤空文本 part：content="" 或 multipart 的
+            # {"type": "text", "text": ""} 会产出 {"text": ""}，Gemini 以
+            # 400 拒绝空 text part（empty text parameter）。仅剔除"text 键
+            # 存在且值为空/None"的单键块（须显式检查 "text" in p——
+            # inlineData 等单键 part 的 get("text") 恰为 None，不可误删），
+            # functionCall/inlineData 等其他 part 不受影响。
+            parts = [
+                p for p in parts
+                if not (
+                    isinstance(p, dict) and len(p) == 1
+                    and "text" in p and p["text"] in ("", None)
+                )
+            ]
+
+            # 空 parts 消息（如 content=None 且无 tool_calls 的 assistant
+            # 消息，推理模型多轮对话常见形态）不携带任何信息：直接跳过，
+            # 不产出 {"parts": []}——Anthropic/Bedrock 适配器对空 blocks
+            # 均有防御（补空文本块），此处对齐，避免向 API 发送空内容块。
+            if not parts:
+                continue
 
             # 连续同角色合并
             if contents and contents[-1]["role"] == gemini_role:

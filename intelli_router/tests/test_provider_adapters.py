@@ -2079,6 +2079,93 @@ class TestGeminiMessageConversion:
         assert len(parts) == 1
         assert parts[0]["functionCall"]["name"] == "get_weather"
 
+    def test_empty_assistant_message_skipped(self):
+        """content=None 且无 tool_calls 的 assistant 消息（推理模型多轮
+        对话常见形态）不产出 {"parts": []}：空 parts 不携带任何信息，
+        直接跳过，前后同角色消息正常合并（与 Anthropic/Bedrock 适配器
+        的空 blocks 防御对齐）。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": "Hi"},
+                {"role": "assistant", "content": None},
+                {"role": "user", "content": "Hello?"},
+            ],
+            deployment=self.dep,
+        )
+        assert len(result["contents"]) == 1
+        assert all(entry["parts"] for entry in result["contents"])
+        assert result["contents"][0]["parts"] == [{"text": "Hi"}, {"text": "Hello?"}]
+
+    def test_empty_string_content_filtered(self):
+        """content="" 产出的 {"text": ""} 会被 Gemini 以 400 拒绝
+        （empty text parameter）：空文本块被过滤——无 tool_calls 时等价
+        于空消息被跳过；带 tool_calls 时仅保留 functionCall part。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": ""},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "t1", "type": "function",
+                        "function": {"name": "fn1", "arguments": "{}"},
+                    }],
+                },
+            ],
+            deployment=self.dep,
+        )
+        assert len(result["contents"]) == 1
+        assert result["contents"][0]["parts"] == [{
+            "functionCall": {"name": "fn1", "args": {}},
+        }]
+
+    def test_multipart_empty_text_part_filtered(self):
+        """multipart 里 {"type":"text","text":""} 同样被过滤，非空 text
+        与其他类型 part（image_url 等）不受影响。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": [
+                    {"type": "text", "text": ""},
+                    {"type": "text", "text": "real"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGk="}},
+                ]},
+            ],
+            deployment=self.dep,
+        )
+        parts = result["contents"][0]["parts"]
+        assert {"text": ""} not in parts
+        assert {"text": "real"} in parts
+        assert any("inlineData" in p for p in parts)
+
+    def test_multipart_degenerate_text_variants_filtered(self):
+        """multipart 空文本的三种退化形态均不产出无效 part：
+        {"type":"text"}（缺失 text 键）、content=[""]（裸空串）、
+        {"type":"text","text":None}（None 值——此前会产出 {"text": null}，
+        Gemini 以 400 拒绝）；非空 text 与 inlineData 正常保留。"""
+        result = self.adapter.transform_request(
+            model="gemini-1.5-pro",
+            messages=[
+                {"role": "user", "content": [
+                    {"type": "text"},
+                    "",
+                    {"type": "text", "text": None},
+                    {"type": "text", "text": "real"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGk="}},
+                ]},
+            ],
+            deployment=self.dep,
+        )
+        parts = result["contents"][0]["parts"]
+        assert {"text": ""} not in parts
+        assert {"text": None} not in parts
+        assert parts == [
+            {"text": "real"},
+            {"inlineData": {"mimeType": "image/png", "data": "aGk="}},
+        ]
+
     def test_assistant_with_tool_calls(self):
         result = self.adapter.transform_request(
             model="gemini-1.5-pro",
