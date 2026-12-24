@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from a2x_registry.register.service import RegistryService
@@ -41,6 +42,23 @@ def test_list_datasets_excludes_shared_chroma_dir(tmp_path):
     (root / "not_a_dataset").mkdir()
 
     assert service.list_datasets() == ["ds_alpha", "ds_beta"]
+
+
+def test_list_datasets_includes_service_json_only_dataset(tmp_path):
+    """仅有 service.json 的历史数据集也要列出来，且与 counts/discover 的语义一致。"""
+    root = tmp_path / "database"
+    root.mkdir()
+    service = RegistryService(root)
+
+    legacy = root / "legacy_demo"
+    legacy.mkdir()
+    (legacy / "service.json").write_text(json.dumps([{"id": "svc-1"}]), encoding="utf-8")
+    service.chroma_dir().mkdir()
+    (root / "not_a_dataset").mkdir()
+
+    assert service.list_datasets() == ["legacy_demo"]
+    assert service._discover_datasets() == []
+    assert [item["name"] for item in service.list_datasets_with_counts()] == ["legacy_demo"]
 
 
 def test_list_datasets_empty_when_database_dir_missing(tmp_path):
