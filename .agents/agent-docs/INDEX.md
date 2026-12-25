@@ -18,6 +18,7 @@ generated: true
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+| [intelli_router/intelli_router/provider](#module-intelli_router-intelli_router-provider) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -57,6 +58,14 @@ generated: true
 |---|---|---|---|---|
 | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) | D | MCP 版本发现、旧版兼容与双向互通 | YiyangShao | — |
 | [F_20261215_1558_mcp_interop](features/F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) |
+
+<a id="module-intelli_router-intelli_router-provider"></a>
+
+## intelli_router/intelli_router/provider
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261224_1142_gemini_usage_counts](bugfix/intelli_router/B_20261224_1142_gemini_usage_counts.md) | B | Gemini 用量缺字段或分散上报时少计 token | dubin | 无独立 D：Gemini usageMetadata 到 OpenAI usage 的局部正确性修复，依据合并请求检视意见，不改变公开接口签名。 |
 
 <a id="module-unclassified"></a>
 

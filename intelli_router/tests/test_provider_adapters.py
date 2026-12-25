@@ -519,6 +519,511 @@ class TestGeminiProviderAdapter:
         assert result is not None
         assert result["choices"][0]["delta"] == {}
         assert result["choices"][0]["finish_reason"] == "stop"
+        assert "usage" not in result
+
+    def test_transform_stream_chunk_content_with_usage(self):
+        chunk = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Hello"}], "role": "model"},
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 5,
+                "totalTokenCount": 15,
+            },
+        }
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-1.5-pro", self.dep)
+        assert result is not None
+        assert result["choices"][0]["delta"]["content"] == "Hello"
+        assert result["choices"][0]["finish_reason"] is None
+        assert result["usage"] == {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+        }
+
+    def test_transform_stream_chunk_finish_with_usage(self):
+        chunk = {
+            "candidates": [{
+                "content": {"parts": [], "role": "model"},
+                "finishReason": "STOP",
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 5,
+                "totalTokenCount": 15,
+            },
+        }
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-1.5-pro", self.dep)
+        assert result is not None
+        assert result["choices"][0]["delta"] == {}
+        assert result["choices"][0]["finish_reason"] == "stop"
+        assert result["usage"] == {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+        }
+
+    def test_transform_stream_chunk_usage_only(self):
+        usage_metadata = {
+            "promptTokenCount": 12,
+            "candidatesTokenCount": 4,
+            "totalTokenCount": 16,
+        }
+        for chunk in (
+            {"usageMetadata": usage_metadata},
+            {"candidates": [], "usageMetadata": usage_metadata},
+        ):
+            result = self.adapter.transform_stream_chunk(chunk, "gemini-1.5-pro", self.dep)
+            assert result is not None
+            assert result["choices"][0]["delta"] == {}
+            assert result["choices"][0]["finish_reason"] is None
+            assert result["usage"] == {
+                "prompt_tokens": 12,
+                "completion_tokens": 4,
+                "total_tokens": 16,
+            }
+
+    def test_transform_stream_chunk_without_usage_unchanged(self):
+        chunk = {"candidates": [{"content": {"parts": [{"text": "Hello"}], "role": "model"}}]}
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-1.5-pro", self.dep)
+        assert result is not None
+        assert "usage" not in result
+        assert result["object"] == "chat.completion.chunk"
+        assert result["model"] == "gemini-1.5-pro"
+        assert result["choices"] == [
+            {"index": 0, "delta": {"content": "Hello"}, "finish_reason": None},
+        ]
+        assert self.adapter.transform_stream_chunk(
+            {"candidates": []}, "gemini-1.5-pro", self.dep,
+        ) is None
+        assert self.adapter.transform_stream_chunk(
+            {"candidates": [{"content": {"parts": [], "role": "model"}}]},
+            "gemini-1.5-pro",
+            self.dep,
+        ) is None
+
+    def test_transform_stream_chunk_usage_adds_thoughts(self):
+        # candidatesTokenCount 不含 thoughts；total 已含 thoughts。
+        chunk = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Hi"}], "role": "model"},
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 225,
+                "candidatesTokenCount": 77,
+                "thoughtsTokenCount": 641,
+                "totalTokenCount": 943,
+            },
+        }
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-2.5-flash", self.dep)
+        assert result is not None
+        assert result["choices"][0]["delta"]["content"] == "Hi"
+        assert result["usage"]["prompt_tokens"] == 225
+        assert result["usage"]["completion_tokens"] == 77 + 641
+        assert result["usage"]["total_tokens"] == 943
+        assert result["usage"]["completion_tokens_details"] == {"reasoning_tokens": 641}
+
+    def test_transform_stream_chunk_usage_total_falls_back_to_sum(self):
+        chunk = {
+            "usageMetadata": {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 4,
+                "thoughtsTokenCount": 6,
+            },
+        }
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-2.5-flash", self.dep)
+        assert result is not None
+        assert result["usage"]["prompt_tokens"] == 10
+        assert result["usage"]["completion_tokens"] == 10
+        assert result["usage"]["total_tokens"] == 20
+        assert result["usage"]["completion_tokens_details"]["reasoning_tokens"] == 6
+
+    def test_transform_stream_chunk_usage_keeps_reported_total(self):
+        # toolUsePromptTokenCount 计入 prompt；上报的 totalTokenCount 仍优先。
+        chunk = {
+            "usageMetadata": {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 5,
+                "thoughtsTokenCount": 3,
+                "toolUsePromptTokenCount": 7,
+                "totalTokenCount": 25,
+            },
+        }
+        result = self.adapter.transform_stream_chunk(chunk, "gemini-2.5-flash", self.dep)
+        assert result is not None
+        assert result["usage"]["prompt_tokens"] == 17
+        assert result["usage"]["completion_tokens"] == 8
+        assert result["usage"]["total_tokens"] == 25
+        assert result["usage"]["completion_tokens_details"] == {"reasoning_tokens": 3}
+
+    def _usage_for(self, usage_metadata, *, stream: bool):
+        raw = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                "finishReason": "STOP",
+            }],
+            "usageMetadata": usage_metadata,
+        }
+        if stream:
+            result = self.adapter.transform_stream_chunk(raw, "gemini-2.5-flash", self.dep)
+        else:
+            result = self.adapter.transform_response(raw, "gemini-2.5-flash", self.dep)
+        assert result is not None
+        return result.get("usage")
+
+    def test_usage_metadata_without_count_keys_returns_none(self):
+        """辅助函数与流式在没有已识别计数键时不制造全 0 usage。"""
+        metadata = {
+            "trafficType": "ON_DEMAND",
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 3}],
+            "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 1}],
+        }
+        assert GeminiProviderAdapter._openai_usage_from_metadata(metadata) is None
+        assert GeminiProviderAdapter._openai_usage_from_metadata({}) is None
+        assert GeminiProviderAdapter._openai_usage_from_metadata(None) is None
+        assert GeminiProviderAdapter._openai_usage_from_metadata(
+            {"promptTokenCount": True, "candidatesTokenCount": "nope"},
+        ) is None
+        assert self._usage_for(metadata, stream=True) is None
+
+        usage_only = self.adapter.transform_stream_chunk(
+            {"usageMetadata": metadata}, "gemini-2.5-flash", self.dep,
+        )
+        assert usage_only is None
+
+    def test_transform_response_keeps_zero_usage_without_recognized_counts(self):
+        """非流式没有可识别用量时仍返回零值 usage。
+
+        基类 transform_response 要求结果包含 usage.completion_tokens。
+        流式同类输入不带 usage，避免全 0 快照盖掉先前的真实计数。
+        """
+        zero_usage = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        }
+        candidate = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                "finishReason": "STOP",
+            }],
+        }
+        metadata_only = {
+            "trafficType": "ON_DEMAND",
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 3}],
+            "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 1}],
+        }
+
+        missing = self.adapter.transform_response(
+            candidate, "gemini-2.5-flash", self.dep,
+        )
+        assert missing["usage"] == zero_usage
+        assert missing["usage"]["completion_tokens"] == 0
+
+        meta_only = self.adapter.transform_response(
+            {**candidate, "usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert meta_only["usage"] == zero_usage
+        assert meta_only["choices"][0]["message"]["content"] == "Hi"
+
+        stream_missing = self.adapter.transform_stream_chunk(
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                }],
+            },
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert stream_missing is not None
+        assert "usage" not in stream_missing
+
+        stream_meta = self.adapter.transform_stream_chunk(
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                    "finishReason": "STOP",
+                }],
+                "usageMetadata": metadata_only,
+            },
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert stream_meta is not None
+        assert "usage" not in stream_meta
+        assert stream_meta["choices"][0]["finish_reason"] == "stop"
+
+        assert self.adapter.transform_stream_chunk(
+            {"usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        ) is None
+        assert self.adapter.transform_stream_chunk(
+            {"candidates": [], "usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        ) is None
+
+    def test_explicit_zero_counts_are_not_missing(self):
+        usage = GeminiProviderAdapter._openai_usage_from_metadata({
+            "promptTokenCount": 0,
+            "candidatesTokenCount": 0,
+            "thoughtsTokenCount": 0,
+            "toolUsePromptTokenCount": 0,
+            "totalTokenCount": 0,
+        })
+        assert usage == {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        }
+        for stream in (False, True):
+            assert self._usage_for(
+                {"promptTokenCount": 0, "candidatesTokenCount": 0},
+                stream=stream,
+            ) == usage
+
+    def test_stream_and_non_stream_share_usage_with_tool_and_thoughts(self):
+        """同一份 usageMetadata 在 stream / non-stream 下 usage 一致。
+
+        路由随后用 prompt_tokens + completion_tokens 重算总量，不读
+        usage.total_tokens。tool use 进 prompt、thoughts 进 completion 后，
+        这个重算结果应等于官方 total。
+        """
+        metadata = {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "thoughtsTokenCount": 3,
+            "toolUsePromptTokenCount": 7,
+            "totalTokenCount": 25,
+        }
+        stream_usage = self._usage_for(metadata, stream=True)
+        response_usage = self._usage_for(metadata, stream=False)
+        assert stream_usage == response_usage
+        assert stream_usage == {
+            "prompt_tokens": 17,
+            "completion_tokens": 8,
+            "total_tokens": 25,
+            "completion_tokens_details": {"reasoning_tokens": 3},
+        }
+        assert stream_usage["prompt_tokens"] + stream_usage["completion_tokens"] == 25
+
+    def test_missing_total_fallback_includes_tool_use_and_thoughts(self):
+        metadata = {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 4,
+            "thoughtsTokenCount": 6,
+            "toolUsePromptTokenCount": 7,
+        }
+        expected = {
+            "prompt_tokens": 17,
+            "completion_tokens": 10,
+            "total_tokens": 27,
+            "completion_tokens_details": {"reasoning_tokens": 6},
+        }
+        assert self._usage_for(metadata, stream=False) == expected
+        assert self._usage_for(metadata, stream=True) == expected
+        # 路由重算口径与回退 total 相同，输入不会少掉 tool use。
+        usage = expected
+        assert usage["prompt_tokens"] + usage["completion_tokens"] == usage["total_tokens"]
+
+    def test_reported_total_is_kept_when_it_differs_from_component_sum(self):
+        metadata = {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 4,
+            "toolUsePromptTokenCount": 7,
+            "totalTokenCount": 30,
+        }
+        usage = self._usage_for(metadata, stream=False)
+        assert usage == self._usage_for(metadata, stream=True)
+        assert usage["prompt_tokens"] == 17
+        assert usage["completion_tokens"] == 4
+        assert usage["total_tokens"] == 30
+        assert "completion_tokens_details" not in usage
+
+    def _collect_stream(self, payloads):
+        class FakeResponse:
+            async def aiter_lines(self):
+                for payload in payloads:
+                    yield "data: " + json.dumps(payload)
+                yield "data: [DONE]"
+
+        async def collect():
+            return [
+                event
+                async for event in self.adapter.iter_stream_events(FakeResponse())
+            ]
+
+        return asyncio.run(collect())
+
+    @staticmethod
+    def _last_routed_usage(chunks):
+        """复现 ReliableRouter：最后一份非空 usage 整份生效，总量重算。"""
+        stream_usage = None
+        for chunk in chunks:
+            usage = chunk.get("usage")
+            if isinstance(usage, dict) and usage:
+                stream_usage = usage
+        prompt_tokens = (stream_usage or {}).get("prompt_tokens") or 0
+        completion_tokens = (stream_usage or {}).get("completion_tokens") or 0
+        return stream_usage, prompt_tokens, completion_tokens, prompt_tokens + completion_tokens
+
+    def test_split_usage_metadata_keeps_earlier_prompt_tokens(self):
+        """前一个 chunk 只有 prompt，后一个只有 candidates，不能丢掉输入 token。"""
+        events = self._collect_stream([
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                }],
+                "usageMetadata": {"promptTokenCount": 10, "trafficType": "ON_DEMAND"},
+            },
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "!"}], "role": "model"},
+                    "finishReason": "STOP",
+                }],
+                "usageMetadata": {"candidatesTokenCount": 4},
+            },
+        ])
+        assert events[0]["usageMetadata"]["promptTokenCount"] == 10
+        assert "candidatesTokenCount" not in events[0]["usageMetadata"]
+        assert events[0]["usageMetadata"]["trafficType"] == "ON_DEMAND"
+        assert events[1]["usageMetadata"]["promptTokenCount"] == 10
+        assert events[1]["usageMetadata"]["candidatesTokenCount"] == 4
+        assert "trafficType" not in events[1]["usageMetadata"]
+
+        mapped = [
+            self.adapter.transform_stream_chunk(event, "gemini-2.5-flash", self.dep)
+            for event in events
+        ]
+        assert mapped[0]["usage"] == {
+            "prompt_tokens": 10,
+            "completion_tokens": 0,
+            "total_tokens": 10,
+        }
+        assert mapped[1]["usage"] == {
+            "prompt_tokens": 10,
+            "completion_tokens": 4,
+            "total_tokens": 14,
+        }
+        usage, prompt, completion, total = self._last_routed_usage(mapped)
+        assert usage["prompt_tokens"] == 10
+        assert prompt == 10
+        assert completion == 4
+        assert total == 14
+
+    def test_split_usage_metadata_merges_tool_use_and_thoughts(self):
+        """工具用量、推理 token 和 prompt 分处不同 chunk，最终仍全部计入。"""
+        events = self._collect_stream([
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "a"}], "role": "model"},
+                }],
+                "usageMetadata": {"promptTokenCount": 10},
+            },
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "b"}], "role": "model"},
+                }],
+                "usageMetadata": {
+                    "candidatesTokenCount": 4,
+                    "thoughtsTokenCount": 6,
+                },
+            },
+            {
+                "candidates": [{
+                    "content": {"parts": [], "role": "model"},
+                    "finishReason": "STOP",
+                }],
+                "usageMetadata": {"toolUsePromptTokenCount": 7},
+            },
+        ])
+        assert events[2]["usageMetadata"] == {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 4,
+            "thoughtsTokenCount": 6,
+            "toolUsePromptTokenCount": 7,
+        }
+        mapped = [
+            self.adapter.transform_stream_chunk(event, "gemini-2.5-flash", self.dep)
+            for event in events
+        ]
+        usage, prompt, completion, total = self._last_routed_usage(mapped)
+        assert usage == {
+            "prompt_tokens": 17,
+            "completion_tokens": 10,
+            "total_tokens": 27,
+            "completion_tokens_details": {"reasoning_tokens": 6},
+        }
+        assert (prompt, completion, total) == (17, 10, 27)
+        # 累计快照重复出现时按字段覆盖，不把两次 prompt 相加。
+        repeated = GeminiProviderAdapter._merge_usage_counts(
+            {"promptTokenCount": 10, "candidatesTokenCount": 4},
+            {"promptTokenCount": 10, "candidatesTokenCount": 4, "totalTokenCount": 14},
+        )
+        assert repeated == {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 4,
+            "totalTokenCount": 14,
+        }
+
+    def test_split_usage_keeps_explicit_zero_prompt(self):
+        events = self._collect_stream([
+            {
+                "usageMetadata": {"promptTokenCount": 0},
+            },
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "ok"}], "role": "model"},
+                    "finishReason": "STOP",
+                }],
+                "usageMetadata": {"candidatesTokenCount": 5, "toolUsePromptTokenCount": 7},
+            },
+        ])
+        assert events[1]["usageMetadata"]["promptTokenCount"] == 0
+        assert events[1]["usageMetadata"]["toolUsePromptTokenCount"] == 7
+        mapped = self.adapter.transform_stream_chunk(
+            events[1], "gemini-2.5-flash", self.dep,
+        )
+        assert mapped["usage"]["prompt_tokens"] == 7
+        assert mapped["usage"]["completion_tokens"] == 5
+        assert mapped["usage"]["total_tokens"] == 12
+
+    def test_later_component_without_total_drops_stale_total(self):
+        merged = GeminiProviderAdapter._merge_usage_counts(
+            {
+                "promptTokenCount": 10,
+                "candidatesTokenCount": 2,
+                "totalTokenCount": 12,
+            },
+            {"candidatesTokenCount": 5, "thoughtsTokenCount": 6},
+        )
+        assert merged == {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 5,
+            "thoughtsTokenCount": 6,
+        }
+        usage = GeminiProviderAdapter._openai_usage_from_metadata(merged)
+        assert usage["prompt_tokens"] == 10
+        assert usage["completion_tokens"] == 11
+        assert usage["total_tokens"] == 21
+
+    def test_iter_stream_events_still_rejects_truncated_gemini_stream(self):
+        class FakeResponse:
+            async def aiter_lines(self):
+                yield 'data: {"candidates":[{"content":{"parts":[{"text":"half"}]}}]}'
+
+        async def collect():
+            return [
+                event
+                async for event in self.adapter.iter_stream_events(FakeResponse())
+            ]
+
+        with pytest.raises(DeploymentNetworkError):
+            asyncio.run(collect())
 
 
 # =========================================================================
