@@ -36,22 +36,6 @@ PACKAGE_ALLOWLIST_HEADER_NAME: str = "X-Jiuwenswarm-Package-Allowlist"
 #: 名单 JSON 序列化后的上限（16KiB）。
 MAX_PACKAGE_ALLOWLIST_JSON_BYTES: int = 16 * 1024
 
-
-def _hub_asset_id(encoded: str) -> str:
-    """Decode a base64-wrapped Hub asset id (catalog key, not a secret)."""
-    return base64.b64decode(encoded.encode("ascii")).hex()
-
-
-#: 企业版目录不展示的 Hub asset id（公共层只保留这一份，不判断产品形态）。
-HIDDEN_HUB_ASSET_IDS = frozenset(
-    (
-        _hub_asset_id("eU2xv+iITWiX1i01hIlKWQ=="),  # 鸿蒙 App 开发专家
-        _hub_asset_id("9jOxRcOrTkK4njb6NpssAA=="),  # 健康生活顾问
-        _hub_asset_id("MsIj1puDTDW0C8OTXG+fZw=="),  # 旅游规划专家团
-        _hub_asset_id("NZ846g53QWuNltI64sEr5Q=="),  # 身材管理专家团
-    )
-)
-
 #: 包种类别名 → 规范名。
 PACKAGE_KIND_ALIASES: dict[str, str] = {
     "agent_template": "agent_template",
@@ -193,7 +177,6 @@ def apply_allowlist_to_envelope(envelope: Any, packages: list[dict[str, Any]]) -
 
 
 __all__ = [
-    "HIDDEN_HUB_ASSET_IDS",
     "MAX_PACKAGE_ALLOWLIST_JSON_BYTES",
     "PACKAGE_ALLOWLIST_HEADER_NAME",
     "PACKAGE_ALLOWLIST_METADATA_KEY",

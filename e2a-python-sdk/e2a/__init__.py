@@ -108,7 +108,6 @@ from e2a.logging_config import (
 from e2a.mcp_oauth import MCP_REGISTRY_PROVIDER_DOMAIN, McpOAuthError
 from e2a.message import EventType, Message, Mode, ReqMethod
 from e2a.package_allowlist import (
-    HIDDEN_HUB_ASSET_IDS,
     MAX_PACKAGE_ALLOWLIST_JSON_BYTES,
     PACKAGE_ALLOWLIST_HEADER_NAME,
     PACKAGE_ALLOWLIST_METADATA_KEY,
@@ -354,7 +353,6 @@ __all__ = [
     "GATEWAY_SESSION_MAP_HASH_TEMPLATE",
     "GatewayChatHookContext",
     "GatewayHookEvents",
-    "HIDDEN_HUB_ASSET_IDS",
     "IdentityOrigin",
     "LOGGING_CONFIG_SECTION",
     "LOGGING_LEVEL_FIELDS",
