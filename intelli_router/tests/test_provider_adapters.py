@@ -673,7 +673,7 @@ class TestGeminiProviderAdapter:
         return result.get("usage")
 
     def test_usage_metadata_without_count_keys_returns_none(self):
-        """非空但没有已识别计数键时不制造全 0 usage。"""
+        """辅助函数与流式在没有已识别计数键时不制造全 0 usage。"""
         metadata = {
             "trafficType": "ON_DEMAND",
             "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 3}],
@@ -685,13 +685,87 @@ class TestGeminiProviderAdapter:
         assert GeminiProviderAdapter._openai_usage_from_metadata(
             {"promptTokenCount": True, "candidatesTokenCount": "nope"},
         ) is None
-        for stream in (False, True):
-            assert self._usage_for(metadata, stream=stream) is None
+        assert self._usage_for(metadata, stream=True) is None
 
         usage_only = self.adapter.transform_stream_chunk(
             {"usageMetadata": metadata}, "gemini-2.5-flash", self.dep,
         )
         assert usage_only is None
+
+    def test_transform_response_keeps_zero_usage_without_recognized_counts(self):
+        """非流式没有可识别用量时仍返回零值 usage。
+
+        基类 transform_response 要求结果包含 usage.completion_tokens。
+        流式同类输入不带 usage，避免全 0 快照盖掉先前的真实计数。
+        """
+        zero_usage = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+        }
+        candidate = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                "finishReason": "STOP",
+            }],
+        }
+        metadata_only = {
+            "trafficType": "ON_DEMAND",
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 3}],
+            "cacheTokensDetails": [{"modality": "TEXT", "tokenCount": 1}],
+        }
+
+        missing = self.adapter.transform_response(
+            candidate, "gemini-2.5-flash", self.dep,
+        )
+        assert missing["usage"] == zero_usage
+        assert missing["usage"]["completion_tokens"] == 0
+
+        meta_only = self.adapter.transform_response(
+            {**candidate, "usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert meta_only["usage"] == zero_usage
+        assert meta_only["choices"][0]["message"]["content"] == "Hi"
+
+        stream_missing = self.adapter.transform_stream_chunk(
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                }],
+            },
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert stream_missing is not None
+        assert "usage" not in stream_missing
+
+        stream_meta = self.adapter.transform_stream_chunk(
+            {
+                "candidates": [{
+                    "content": {"parts": [{"text": "Hi"}], "role": "model"},
+                    "finishReason": "STOP",
+                }],
+                "usageMetadata": metadata_only,
+            },
+            "gemini-2.5-flash",
+            self.dep,
+        )
+        assert stream_meta is not None
+        assert "usage" not in stream_meta
+        assert stream_meta["choices"][0]["finish_reason"] == "stop"
+
+        assert self.adapter.transform_stream_chunk(
+            {"usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        ) is None
+        assert self.adapter.transform_stream_chunk(
+            {"candidates": [], "usageMetadata": metadata_only},
+            "gemini-2.5-flash",
+            self.dep,
+        ) is None
 
     def test_explicit_zero_counts_are_not_missing(self):
         usage = GeminiProviderAdapter._openai_usage_from_metadata({

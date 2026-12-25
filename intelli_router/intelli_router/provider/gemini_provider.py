@@ -129,7 +129,10 @@ class GeminiProviderAdapter(BaseProviderAdapter):
 
         usage = self._openai_usage_from_metadata(raw_response.get("usageMetadata"))
         # _build_completion_response 会用 prompt+completion 重写 total，并丢掉
-        # completion_tokens_details。最终 usage 换成和流式相同的转换结果。
+        # completion_tokens_details。有可识别计数时，最终 usage 换成和流式相同
+        # 的转换结果。没有可识别计数时保留信封里的零值 usage：
+        # transform_response 必须带 usage.completion_tokens。流式仍由
+        # _openai_usage_from_metadata 返回 None，避免全 0 覆盖真实用量。
         result = self._build_completion_response(
             id=f"gemini-{model}",
             model=model,
@@ -138,9 +141,7 @@ class GeminiProviderAdapter(BaseProviderAdapter):
             prompt_tokens=usage["prompt_tokens"] if usage else 0,
             completion_tokens=usage["completion_tokens"] if usage else 0,
         )
-        if usage is None:
-            result.pop("usage", None)
-        else:
+        if usage is not None:
             result["usage"] = usage
         return result
 
