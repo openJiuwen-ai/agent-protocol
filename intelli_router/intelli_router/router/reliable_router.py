@@ -932,6 +932,13 @@ class ReliableRouter(BaseRouter):
                     # completion()）；其余异常保持原有的计数冷却行为。
                     if not self._is_request_side_error(e):
                         self.state.on_failure(selected.id, e, cooldown_time=self.cooldown_time)
+                    # set_failure 与 completion() 同位（on_failure 之后、
+                    # raise 分支之前）：可见输出后失败与 strict fail-fast
+                    # 两条直接 raise 的路径同样要记录 context.error /
+                    # end_time，否则异常结束的请求 to_log_dict 会给出
+                    # success: True。stream() 内部不读取 context.error
+                    # （成功事件用局部 last_fallback_reason），上移无副作用。
+                    context.set_failure(e)
                     if visible_output_started:
                         # 可见输出已交付，重试不安全直接抛：STARTED 已发，
                         # raise 前补 EXHAUSTED 终态（断流检测等"内容已见
@@ -964,7 +971,6 @@ class ReliableRouter(BaseRouter):
                             ),
                         )
                         raise
-                    context.set_failure(e)
                     errors.append((selected.id, str(e)))
                     last_failure_metadata = self._route_metadata(
                         selected,
@@ -1249,11 +1255,15 @@ class ReliableRouter(BaseRouter):
         selected: Optional[Deployment] = None
         chunk_count = 0
 
+        # 与 completion()/stream_completion() 同口径（API.md 契约）：
+        # 请求级单例 context，尝试部署经 mark_attempt 累积（策略可见
+        # attempted_deployments），成败经 set_success/set_failure 记录。
+        # 此前每次尝试新建 context 且从不标记，策略看到的
+        # attempted_deployments 恒为空、context.error 恒 None。
+        context = RoutingContext(model=model_name, messages=messages, kwargs=params)
         try:
             for attempt in range(total_attempts):
-                selected = await self._select_deployment(available, RoutingContext(
-                    model=model_name, messages=messages, kwargs=params,
-                ))
+                selected = await self._select_deployment(available, context)
                 if selected is None:
                     if errors:
                         break
@@ -1267,6 +1277,7 @@ class ReliableRouter(BaseRouter):
                         extra=request_extra,
                     ))
                     raise NoDeploymentAvailable(model_name, "No deployment matched routing strategy")
+                context.mark_attempt(selected)
                 # 在 try 外初始化：request_defaults 校验（try 内首行）抛
                 # ValueError 时 except 分支也要引用 visible_output_started。
                 visible_output_started = False
@@ -1365,6 +1376,7 @@ class ReliableRouter(BaseRouter):
                         else 0
                     )
                     self.state.on_success(selected.id, latency, tokens)
+                    context.set_success(selected, None)
                     await self.event_bus.emit(RoutingEvent(
                         event_type=RoutingEventType.STREAM_SUCCEEDED,
                         request_id=request_id,
@@ -1391,6 +1403,13 @@ class ReliableRouter(BaseRouter):
                     # completion()）；其余异常保持原有的计数冷却行为。
                     if not self._is_request_side_error(e):
                         self.state.on_failure(selected.id, e, cooldown_time=self.cooldown_time)
+                    # set_failure 与 completion() 同位（on_failure 之后、
+                    # raise 分支之前）：可见输出后失败与 strict fail-fast
+                    # 两条直接 raise 的路径同样要记录 context.error /
+                    # end_time，否则异常结束的请求 to_log_dict 会给出
+                    # success: True。stream() 内部不读取 context.error
+                    # （成功事件用局部 last_fallback_reason），上移无副作用。
+                    context.set_failure(e)
                     if visible_output_started:
                         # 可见输出已交付，重试不安全直接抛：STARTED 已发，
                         # raise 前补 EXHAUSTED 终态（断流检测等"内容已见
