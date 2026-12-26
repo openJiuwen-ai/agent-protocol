@@ -28,6 +28,7 @@ from a4p.mandate_security import (
     verify_trusted_server_mandate,
 )
 from a4p.operation.mandate import OperationDisplayTextRenderer
+from a4p.policy import PolicyDecision, PolicyEvaluationContext, PolicyEvaluator
 from a4p.server import A4PServer
 from a4p.types import (
     IntentAuthorizationRequest,
@@ -88,6 +89,9 @@ __all__ = [
     "OperationAuthorizationResult",
     "OperationDisplayTextRenderer",
     "OperationMandate",
+    "PolicyDecision",
+    "PolicyEvaluationContext",
+    "PolicyEvaluator",
     "RejectingA4PUserAuthorizer",
     "SignatureMethodNotEnabledError",
     "approve_user_mandate",

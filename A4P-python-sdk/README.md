@@ -83,6 +83,25 @@ Ed25519 私钥，依次完成凭据注册、operation mandate 准备、用户签
 
 集成内置 HTTP 服务时，通过 `A4PHTTPServer(authenticate_registration=...)` 接入异步认证回调。回调验证请求的 `Authorization`，返回已认证的业务 `userId` 或 `None`。未配置回调、缺少凭证或回调未返回有效身份时，三个凭据注册入口均返回 401。业务 `userId` 与认证身份不一致时返回 403，首尾含空白时返回 400。已有服务可通过该回调接入现有身份系统。
 
+标准 OAuth/OIDC 对接可直接使用 RFC 7662 introspection 适配器：
+
+```python
+from a4p.integrations import OAuthIntrospectionAuthenticator
+
+authenticator = OAuthIntrospectionAuthenticator(
+    "https://auth.example.com/oauth/introspect",
+    client_id="a4p-client",
+    client_secret="***",
+    required_scopes=["openid"],
+    required_audience="a4p",
+)
+http_server = A4PHTTPServer(a4p_server, authenticate_registration=authenticator)
+```
+
+### 动态策略钩子
+
+`A4PServer(..., policy_evaluator=...)`（以及 Intent/Operation 服务构造参数）支持在 prepare/complete 提交前按 action、params（含金额等业务字段）、阶段和原始请求做动态策略判断。回调返回 `bool`、`PolicyDecision` 或 `{"allowed": bool, "reason": ..., "code": ..., "requireConfirmation": bool}`；拒绝时返回对应 `verificationResult.code`（默认 `POLICY_DENIED`，升级确认默认 `POLICY_CONFIRMATION_REQUIRED`），complete 阶段拒绝不消费 pending，回调异常 fail-closed 为 `POLICY_EVALUATOR_ERROR`。
+
 认证回调超时返回 503。等待时间从读完请求后开始，使用 `read_timeout_seconds` 的值，默认为 10 秒。回调应在取消时及时释放与身份服务的连接。
 
 ### 笔记 MCP 服务器示例（基于 WebAuthn 的签名）

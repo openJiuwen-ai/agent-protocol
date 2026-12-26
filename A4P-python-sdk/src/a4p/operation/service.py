@@ -12,6 +12,12 @@ from typing import Any
 from a4p.authorization_common import error_code, mandate_matches_pending, payload
 from a4p.errors import UserCredentialNotRegisteredError
 from a4p.mandate_security import mandate_identifier
+from a4p.policy import (
+    PolicyEvaluationContext,
+    PolicyEvaluator,
+    decision_code,
+    evaluate_policy,
+)
 from a4p.operation.mandate import (
     OperationDisplayTextRenderer,
     create_operation_mandate,
@@ -54,11 +60,13 @@ class OperationAuthorizationService:
         display_text_renderer: OperationDisplayTextRenderer | None,
         require_user_signature: bool,
         user_signature_method: A4PUserSignatureMethod | None,
+        policy_evaluator: PolicyEvaluator | None = None,
     ) -> None:
         self.server_id = server_id
         self.display_text_renderer = display_text_renderer
         self.require_user_signature = require_user_signature
         self.user_signature_method = user_signature_method
+        self.policy_evaluator = policy_evaluator
         self._pending: dict[str, dict[str, Any]] = {}
         # Verification now commits its result from a worker thread, so the
         # pending table is touched from two threads: prune iterates it while a
@@ -90,6 +98,25 @@ class OperationAuthorizationService:
             else:
                 validity_seconds = validity_raw
             operation = _normalize_operation(request_payload.get("operation"))
+            decision = evaluate_policy(
+                self.policy_evaluator,
+                PolicyEvaluationContext(
+                    stage="prepare",
+                    authorization_type="operation",
+                    agent_id=agent_id,
+                    user_id=user_id,
+                    action=operation["action"],
+                    params=deepcopy(operation["params"]),
+                    operation=deepcopy(operation),
+                    request=deepcopy(request_payload),
+                ),
+            )
+            if not decision.allowed:
+                reason = decision.reason or "Policy denied authorization"
+                return OperationAuthorizationChallenge(
+                    rejectReason=reason,
+                    verificationResult=VerificationResult.fail(reason, decision_code(decision)),
+                )
             mandate = create_operation_mandate(
                 operation=operation,
                 server_url=str(request_payload.get("server") or self.server_id),
@@ -268,6 +295,26 @@ class OperationAuthorizationService:
                 approved=False,
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, "OPERATION_MANDATE_MISMATCH"),
+            )
+        decision = evaluate_policy(
+            self.policy_evaluator,
+            PolicyEvaluationContext(
+                stage="complete",
+                authorization_type="operation",
+                agent_id=str(prepared_request.get("agentId") or "").strip(),
+                user_id=str(prepared_request.get("userId") or "").strip(),
+                action=current_operation["action"],
+                params=deepcopy(current_operation["params"]),
+                operation=deepcopy(current_operation),
+                request=deepcopy(request_payload),
+            ),
+        )
+        if not decision.allowed:
+            reason = decision.reason or "Policy denied authorization"
+            return OperationAuthorizationResult(
+                approved=False,
+                rejectReason=reason,
+                verificationResult=VerificationResult.fail(reason, decision_code(decision)),
             )
         # Verification reaches the credential store and may wait on its
         # cross-process lock; running the whole completion off the event loop
