@@ -136,6 +136,32 @@ auto auth = std::make_shared<Mcp::BearerTokenProvider>("your-token");
 auto client = Mcp::McpClientFactory::CreateStreamableHttpClient(config, httpConfig, auth);
 ```
 
+### OAuth 2.1 客户端鉴权
+
+SDK 提供 `Mcp::OAuth2AuthProvider`（`mcp_auth.h`），支持 Protected Resource Metadata（RFC 9728）与 Authorization Server Metadata 自动发现、PKCE（S256）授权码换取、`client_credentials`、`refresh_token` 刷新，以及 HTTP 401 时自动强制刷新并重试一次原请求：
+
+```cpp
+Mcp::OAuth2Config oauth;
+oauth.resourceUrl = httpConfig.endpoint;      // 触发 /.well-known/oauth-protected-resource 发现
+oauth.clientId = "my-client";
+oauth.clientSecret = "my-secret";             // client_credentials / Basic 认证
+// 或 PKCE 授权码流程：
+// auto url = provider.BuildAuthorizationUrl("state-123");
+// oauth.authorizationCode = "<callback code>";
+// oauth.redirectUri = "http://127.0.0.1/callback";
+// oauth.codeVerifier 由 BuildAuthorizationUrl 内部生成并保存
+auto auth = std::make_shared<Mcp::OAuth2AuthProvider>(oauth);
+auto client = Mcp::McpClientFactory::CreateStreamableHttpClient(config, httpConfig, auth);
+```
+
+行为约定：
+
+- 配置了 `resourceUrl` 且未显式提供 `tokenEndpoint`/`authorizationEndpoint` 时自动发现元数据；`resource` 字段与配置不一致时拒绝。
+- 所有发现/令牌端点默认必须为 HTTPS；`allowInsecureHttp=true` 仅放行回环地址（用于本地开发/测试）。
+- access token 按 `expires_in` 缓存并在过期前 `refreshSkewSeconds` 刷新；`Apply()` 线程安全，并发请求共享一次刷新。
+- HTTP 传输收到 401 时调用 `AuthProvider::HandleUnauthorized()`，成功刷新后使用新 token 重试原请求一次（最多一次，避免重复副作用）；刷新失败按原错误返回。
+- token 只在内存中，不落盘；日志与错误信息不回显 access token/client secret。
+
 ## 配置要点
 
 `StreamableHttpClientConfig`（`mcp_type.h`）：

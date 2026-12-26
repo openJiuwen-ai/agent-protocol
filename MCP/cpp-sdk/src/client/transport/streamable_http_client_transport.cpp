@@ -19,6 +19,7 @@
 namespace Mcp {
 
 constexpr std::chrono::milliseconds MAX_TIMEOUT_MS{30 * 60 * 1000}; // 30 minutes in milliseconds
+constexpr int RETRY_ATTEMPT = 1;
 
 StreamableHttpClientTransport::StreamableHttpClientTransport(std::string url,
                                                              std::unordered_map<std::string, std::string> headers,
@@ -379,6 +380,14 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
     };
 
     try {
+        {
+            auto pending = std::make_shared<PendingPost>();
+            pending->request = httpRequest;
+            pending->userData = userData;
+            pending->timeoutMs = static_cast<int>(sseReadTimeout_.count());
+            std::lock_guard<std::mutex> lock(pendingPostMutex_);
+            pendingPosts_[RequestIdKey(userData.requestId)] = std::move(pending);
+        }
         // POST keeps CURLOPT_TIMEOUT_MS as a cap on the whole request.
         httpClientService_->Send(httpRequest, userData, static_cast<int>(sseReadTimeout_.count()),
             responseHeaderCallback, responseBodyCallback);
@@ -386,6 +395,158 @@ void StreamableHttpClientTransport::SendMessage(const JSONRPCMessage& message, s
         ReleaseProbeRequest(userData.requestId);
         MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue HTTP request: ") + e.what());
         throw std::runtime_error(std::string("Failed to enqueue HTTP request: ") + e.what());
+    }
+}
+
+std::string StreamableHttpClientTransport::RequestIdKey(const RequestId& requestId)
+{
+    if (std::holds_alternative<int64_t>(requestId)) {
+        return "i:" + std::to_string(std::get<int64_t>(requestId));
+    }
+    return "s:" + std::get<std::string>(requestId);
+}
+
+void StreamableHttpClientTransport::ClearPendingPost(const RequestId& requestId)
+{
+    std::lock_guard<std::mutex> lock(pendingPostMutex_);
+    pendingPosts_.erase(RequestIdKey(requestId));
+}
+
+bool StreamableHttpClientTransport::RetryUnauthorized(const HttpResponse& response)
+{
+    if (authProvider_ == nullptr || httpClientService_ == nullptr ||
+        !httpClientService_->IsRunning()) {
+        ClearPendingPost(response.userData.requestId);
+        return false;
+    }
+    const std::string key = RequestIdKey(response.userData.requestId);
+    std::shared_ptr<PendingPost> pending;
+    {
+        std::lock_guard<std::mutex> lock(pendingPostMutex_);
+        auto it = pendingPosts_.find(key);
+        if (it != pendingPosts_.end() && it->second != nullptr && !it->second->retried) {
+            pending = it->second;
+            pending->retried = true;
+        }
+    }
+    if (pending == nullptr) {
+        ClearPendingPost(response.userData.requestId);
+        return false;
+    }
+    if (!QueueUnauthorizedRetry(pending)) {
+        MCP_LOG(MCP_LOG_LEVEL_WARN, "OAuth retry worker is stopping; not retrying request");
+        ClearPendingPost(response.userData.requestId);
+        return false;
+    }
+    MarkIgnoredUnauthorizedAbort(response.userData.requestId);
+    return true;
+}
+
+bool StreamableHttpClientTransport::ConsumeIgnoredUnauthorizedAbort(const RequestId& requestId)
+{
+    std::lock_guard<std::mutex> lock(pendingPostMutex_);
+    return ignoredAbortRequests_.erase(RequestIdKey(requestId)) > 0;
+}
+
+void StreamableHttpClientTransport::MarkIgnoredUnauthorizedAbort(const RequestId& requestId)
+{
+    std::lock_guard<std::mutex> lock(pendingPostMutex_);
+    ignoredAbortRequests_.insert(RequestIdKey(requestId));
+}
+
+bool StreamableHttpClientTransport::QueueUnauthorizedRetry(const std::shared_ptr<PendingPost>& pending)
+{
+    std::lock_guard<std::mutex> lock(retryMutex_);
+    if (retryStopping_) {
+        return false;
+    }
+    retryQueue_.push_back(pending);
+    if (!retryWorker_.joinable()) {
+        retryWorker_ = std::thread([this]() { RunRetryWorker(); });
+    }
+    retryCv_.notify_one();
+    return true;
+}
+
+void StreamableHttpClientTransport::RunRetryWorker()
+{
+    while (!IsRetryStopping()) {
+        std::shared_ptr<PendingPost> pending;
+        {
+            std::unique_lock<std::mutex> lock(retryMutex_);
+            retryCv_.wait(lock, [this]() { return retryStopping_ || !retryQueue_.empty(); });
+            if (retryStopping_) {
+                break;
+            }
+            pending = retryQueue_.front();
+            retryQueue_.pop_front();
+        }
+        CompleteUnauthorizedRetry(pending);
+    }
+}
+
+bool StreamableHttpClientTransport::IsRetryStopping()
+{
+    std::lock_guard<std::mutex> lock(retryMutex_);
+    return retryStopping_;
+}
+
+void StreamableHttpClientTransport::CompleteUnauthorizedRetry(
+    const std::shared_ptr<PendingPost>& pending)
+{
+    if (pending == nullptr || authProvider_ == nullptr) {
+        return;
+    }
+    if (!authProvider_->HandleUnauthorized()) {
+        MCP_LOG(MCP_LOG_LEVEL_WARN, "OAuth refresh failed after HTTP 401; not retrying request");
+        ClearPendingPost(pending->userData.requestId);
+        ReportError(pending->userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "HTTP error: 401");
+        return;
+    }
+    if (IsRetryStopping() || httpClientService_ == nullptr || !httpClientService_->IsRunning()) {
+        ClearPendingPost(pending->userData.requestId);
+        return;
+    }
+    HttpRequest retryRequest = pending->request;
+    try {
+        authProvider_->Apply(retryRequest.headers);
+    } catch (const std::exception& e) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to refresh OAuth header: ") + e.what());
+        ClearPendingPost(pending->userData.requestId);
+        ReportError(pending->userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "HTTP error: 401");
+        return;
+    }
+    UserData retryUserData = pending->userData;
+    retryUserData.attempt = RETRY_ATTEMPT;
+    HttpCallback headerCallback = [this](const HttpResponse& response) {
+        return HandleResponseHeader(response);
+    };
+    HttpCallback bodyCallback = [this](const HttpResponse& response) {
+        return HandleResponseBody(response);
+    };
+    try {
+        httpClientService_->Send(retryRequest, retryUserData, pending->timeoutMs,
+            headerCallback, bodyCallback);
+        MCP_LOG(MCP_LOG_LEVEL_INFO, "Retrying request once after OAuth token refresh");
+    } catch (const std::exception& e) {
+        MCP_LOG(MCP_LOG_LEVEL_ERROR, std::string("Failed to enqueue retry request: ") + e.what());
+        ClearPendingPost(pending->userData.requestId);
+        ReportError(pending->userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "HTTP error: 401");
+    }
+}
+
+void StreamableHttpClientTransport::StopRetryWorker()
+{
+    std::thread worker;
+    {
+        std::lock_guard<std::mutex> lock(retryMutex_);
+        retryStopping_ = true;
+        retryQueue_.clear();
+        retryCv_.notify_all();
+        worker = std::move(retryWorker_);
+    }
+    if (worker.joinable()) {
+        worker.join();
     }
 }
 
@@ -401,6 +562,7 @@ bool StreamableHttpClientTransport::ReportPostFailure(const HttpResponse& respon
         NotifyDisconnectedUnlessProbe(response.userData.requestId, reason);
         // Last callback for this request, including the abort that follows a 404.
         ReleaseProbeRequest(response.userData.requestId);
+        ClearPendingPost(response.userData.requestId);
         return true;
     }
 
@@ -412,6 +574,7 @@ bool StreamableHttpClientTransport::ReportPostFailure(const HttpResponse& respon
     ReportError(response.userData.requestId, JsonRpcErrorCode::INVALID_REQUEST, "Session terminated");
     // Closing the 404 aborts the transfer and reports HTTP request failed for this same id.
     NotifyDisconnectedUnlessProbe(response.userData.requestId, "Session terminated");
+    ClearPendingPost(response.userData.requestId);
     return true;
 }
 
@@ -419,9 +582,18 @@ bool StreamableHttpClientTransport::HandleResponseHeader(const HttpResponse& res
 {
     MCP_LOG(MCP_LOG_LEVEL_DEBUG, "Received HTTP status " + std::to_string(response.statusCode));
 
+    if (!response.success && response.userData.attempt == 0 &&
+        ConsumeIgnoredUnauthorizedAbort(response.userData.requestId)) {
+        return true;
+    }
     if (ReportPostFailure(response)) {
         return true;
     }
+
+    if (response.statusCode == Http::HTTP_STATUS_UNAUTHORIZED && RetryUnauthorized(response)) {
+        return true;
+    }
+    ClearPendingPost(response.userData.requestId);
 
     // Check status code
     if (response.statusCode == Http::HTTP_STATUS_ACCEPTED) {
@@ -487,6 +659,7 @@ bool StreamableHttpClientTransport::HandleResponseBody(const HttpResponse& respo
 
 void StreamableHttpClientTransport::Terminate()
 {
+    StopRetryWorker();
     // Stop HTTP client service if running
     if (httpClientService_ != nullptr) {
         httpClientService_->Stop();

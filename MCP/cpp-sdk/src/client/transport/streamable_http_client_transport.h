@@ -7,10 +7,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -66,6 +69,13 @@ public:
     void EndSessionProbe() override;
 
 private:
+    struct PendingPost {
+        HttpRequest request;
+        UserData userData;
+        int timeoutMs = 0;
+        bool retried = false;
+    };
+
     void PrepareRequestHeaders(HttpRequest& httpRequest);
     bool IsInitializationRequest(const JSONRPCMessage& message) const;
     bool IsInitializedNotification(const JSONRPCMessage& message) const;
@@ -86,6 +96,16 @@ private:
     // report a disconnect; the mark is kept across a 404 so the abort that follows
     // is recognized as the same probe.
     bool ReportPostFailure(const HttpResponse& response);
+    bool RetryUnauthorized(const HttpResponse& response);
+    bool ConsumeIgnoredUnauthorizedAbort(const RequestId& requestId);
+    void MarkIgnoredUnauthorizedAbort(const RequestId& requestId);
+    bool QueueUnauthorizedRetry(const std::shared_ptr<PendingPost>& pending);
+    void RunRetryWorker();
+    void CompleteUnauthorizedRetry(const std::shared_ptr<PendingPost>& pending);
+    void StopRetryWorker();
+    bool IsRetryStopping();
+    void ClearPendingPost(const RequestId& requestId);
+    static std::string RequestIdKey(const RequestId& requestId);
     bool ReportGetStreamFailure(const HttpResponse& response, const char* what);
     void ReportError(const RequestId& requestId, JsonRpcErrorCode errorCode, const std::string& message,
                      const std::optional<nlohmann::json>& data = std::nullopt);
@@ -134,6 +154,16 @@ private:
     bool sessionProbeActive_{false};
     std::unordered_set<RequestId> probeRequestIds_;
     std::mutex probeMutex_;
+
+    std::mutex pendingPostMutex_;
+    std::unordered_map<std::string, std::shared_ptr<PendingPost>> pendingPosts_;
+    std::unordered_set<std::string> ignoredAbortRequests_;
+
+    std::mutex retryMutex_;
+    std::condition_variable retryCv_;
+    std::deque<std::shared_ptr<PendingPost>> retryQueue_;
+    bool retryStopping_{false};
+    std::thread retryWorker_;
 };
 
 } // namespace Mcp

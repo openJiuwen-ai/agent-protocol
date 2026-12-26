@@ -20,6 +20,11 @@ public:
 
     // attach auth info into headers before sending request
     virtual void Apply(std::unordered_map<std::string, std::string>& headers) = 0;
+
+    // Called by the HTTP transport after a 401 response. Implementations that
+    // can refresh credentials return true after refreshing so the request can
+    // be retried once; the default does nothing.
+    virtual bool HandleUnauthorized() { return false; }
 };
 
 // A bearer token auth provider
@@ -38,6 +43,62 @@ private:
     std::string token_; // bearer token string
 };
 // NOTE: BearerTokenProvider can be further extended to implement OAuth2 authorization flows.
+
+/**
+ * @brief Configuration for OAuth 2.1 client authentication.
+ *
+ * The provider can discover the protected-resource metadata (RFC 9728) and
+ * authorization-server metadata from resourceUrl/authorizationServer, or use an
+ * explicit tokenEndpoint. Supported grants: refresh_token, client_credentials,
+ * and authorization_code with PKCE (S256). Tokens are cached and refreshed
+ * before expiry; a 401 response triggers a forced refresh + single retry by the
+ * HTTP transport.
+ */
+struct OAuth2Config {
+    std::string resourceUrl;             // Protected resource URL (for PRM discovery)
+    std::string authorizationServer;     // Optional explicit issuer base URL
+    std::string tokenEndpoint;           // Optional explicit token endpoint override
+    std::string authorizationEndpoint;   // Optional explicit authorization endpoint override
+    std::string clientId;
+    std::string clientSecret;
+    std::string refreshToken;
+    std::string authorizationCode;
+    std::string codeVerifier;            // Optional pre-generated PKCE verifier
+    std::string redirectUri;
+    std::string scope;
+    std::string accessToken;             // Optional initial access token
+    long expiresAtEpochSeconds = 0;      // Expiry for initial accessToken (0 = unknown)
+    long refreshSkewSeconds = 30;        // Refresh before expiry by this margin
+    long httpTimeoutMs = 10000;
+    bool allowInsecureHttp = false;      // Allow http URLs (loopback/dev only)
+};
+
+/**
+ * @brief OAuth 2.1 client auth provider implementing PKCE/refresh/discovery.
+ */
+class OAuth2AuthProvider : public AuthProvider {
+public:
+    explicit OAuth2AuthProvider(OAuth2Config config);
+    ~OAuth2AuthProvider() override;
+
+    void Apply(std::unordered_map<std::string, std::string>& headers) override;
+    bool HandleUnauthorized() override;
+
+    // Force-refresh the access token using the configured grant. Throws on failure.
+    bool Refresh();
+
+    // Build an authorization URL (with PKCE code_challenge and state) for the
+    // authorization_code grant. The generated code_verifier is retained and used
+    // when the resulting authorizationCode is exchanged.
+    std::string BuildAuthorizationUrl(const std::string& state = "");
+
+    const std::string& GetAccessToken() const;
+    std::string GetLastError() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // ------------- Authentication ---------------
 
