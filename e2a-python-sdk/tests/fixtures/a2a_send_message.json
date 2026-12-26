@@ -1,0 +1,7 @@
+{
+  "task_id": "task-golden",
+  "context_id": "ctx-golden",
+  "message_body": {"role": "user", "parts": [{"text": "hello"}]},
+  "metadata": {"trace": "t-golden"},
+  "configuration": {"acceptedOutputModes": ["text/plain"]}
+}

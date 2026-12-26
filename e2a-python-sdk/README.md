@@ -16,6 +16,8 @@ E2A（Everything-to-Agent）是面向 Agent 交互的统一载荷协议：规范
 - 流式响应：支持 chunk、complete、error 三类响应。
 - ACP / A2A 互操作：提供 ACP JSON-RPC、A2A 报文与 E2A 之间的双向转换。
 - 旧载荷兼容：兼容遗留顶层 `payload` 与旧字段键，便于平滑迁移。
+- 兼容契约：提供协议版本兼容矩阵（`E2A_SUPPORTED_PROTOCOL_VERSIONS` / `E2A_PROTOCOL_COMPATIBILITY`）与可选严格校验 `validate_e2a_envelope_contract` / `validate_e2a_response_contract`（必填字段、traceparent、JSON 有限数值、嵌套深度/大小上限）；不改变既有宽松解析行为。
+- Golden fixtures：`tests/fixtures/` 固定请求/响应、ACP/A2A 适配线格式，配合 `tests/test_contract_compat.py` 防止升级回归。
 
 ## 快速开始
 

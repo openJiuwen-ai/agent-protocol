@@ -16,6 +16,7 @@ generated: true
 |---|
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+| [e2a-python-sdk](#module-e2a-python-sdk) |
 
 <a id="module-A2A-cpp-sdk"></a>
 
@@ -33,3 +34,11 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261215_1558_mcp_interop](F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](../designs/active/D-20261215-1421-mcp-interop/design.md) |
+
+<a id="module-e2a-python-sdk"></a>
+
+## e2a-python-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1707_e2a_compat_contract](F_20261226_1707_e2a_compat_contract.md) | F | E2A 协议兼容矩阵、golden fixtures 与 envelope 契约校验 | xieyuantao7 | 无独立 D：无独立设计；仅新增零依赖的兼容契约校验模块和测试 fixtures，不改变既有 from_dict/line codec 宽松兼容行为。 |
