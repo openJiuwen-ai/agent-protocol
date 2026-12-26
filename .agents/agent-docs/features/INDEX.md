@@ -33,3 +33,4 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261215_1558_mcp_interop](F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](../designs/active/D-20261215-1421-mcp-interop/design.md) |
+| [F_20261226_1610_mcp_oauth2_auth](F_20261226_1610_mcp_oauth2_auth.md) | F | MCP C++ SDK OAuth 2.1 客户端鉴权与 401 重试 | xieyuantao7 | 无独立 D：在既有 AuthProvider 抽象与 Streamable HTTP 传输上增量增加 OAuth2AuthProvider 与 401 单次刷新重试，不改变 BearerTokenProvider 与现有鉴权接口默认行为。 |
