@@ -51,7 +51,7 @@ server->Stop();
 
 - `Start()` 成功返回 `0`，失败返回非 0（错误信息见日志）。
 - `Start()` 可能抛出 `std::runtime_error`（如 transport bind 失败）。
-- 注册与 handler 异常、JSON-RPC 错误映射见 [errors.md](../errors.md)。
+- 注册与 handler 异常、JSON-RPC 错误映射见 [errors.md](../errors.md)；JSON-RPC 入口会校验 `A2A-Version` 请求头，不支持的版本返回 `VERSION_NOT_SUPPORTED_ERROR`（-32009）。
 - `Stop()` 后不应再处理新请求。
 
 ## 实现 AgentExecutor

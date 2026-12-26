@@ -3,6 +3,7 @@
  */
 
 #include <nlohmann/json.hpp>
+#include <cctype>
 #include <thread>
 #include <future>
 
@@ -15,6 +16,72 @@
 #include "http_server_transport.h"
 
 namespace A2A::Transport {
+
+namespace {
+
+std::string TrimProtocolVersion(const std::string& value)
+{
+    size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start])) != 0) {
+        ++start;
+    }
+    size_t end = value.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1])) != 0) {
+        --end;
+    }
+    return value.substr(start, end - start);
+}
+
+nlohmann::json BuildProtocolVersionError(const std::string& requestBody, const std::string& version)
+{
+    nlohmann::json id = nullptr;
+    try {
+        const auto request = nlohmann::json::parse(requestBody);
+        if (request.contains(JSON_FIELD_ID)) {
+            id = request.at(JSON_FIELD_ID);
+        }
+    } catch (const std::exception&) {
+        id = nullptr;
+    }
+    nlohmann::json error = {
+        {JSON_FIELD_JSONRPC, JSON_VERSION},
+        {JSON_FIELD_ID, id},
+        {JSON_FIELD_ERROR, {
+            {"code", static_cast<int>(A2AErrorCode::VERSION_NOT_SUPPORTED_ERROR)},
+            {"message", "Unsupported A2A protocol version: " + version},
+            {"data", {
+                {"requestedVersion", version},
+                {"supportedVersions", nlohmann::json::array({A2A::DEFAULT_PROTOCOL_VERSION})}
+            }}
+        }}
+    };
+    return error;
+}
+
+} // namespace
+
+bool HttpServerTransport::IsSupportedProtocolVersion(const std::string& version)
+{
+    const std::string trimmed = TrimProtocolVersion(version);
+    return trimmed.empty() || trimmed == A2A::DEFAULT_PROTOCOL_VERSION;
+}
+
+void HttpServerTransport::SendProtocolVersionError(const Http::HttpRequest& req,
+    const Http::HttpRequestContext& ctx, const std::string& version)
+{
+    Http::HttpResponse response;
+    response.success = true;
+    response.statusCode = Http::HTTP_STATUS_OK;
+    response.statusText = "OK";
+    for (const auto& [key, value] : headers_) {
+        response.headers[key] = value;
+    }
+    response.headers[Http::CONTENT_TYPE_HEADER] = Http::CONTENT_TYPE_JSON;
+    response.body = BuildProtocolVersionError(req.body, TrimProtocolVersion(version)).dump();
+    if (ctx.httpSendFunc) {
+        ctx.httpSendFunc(response, ctx);
+    }
+}
 
 void HttpServerTransport::SetHeader(const std::string& key, const std::string& value)
 {
@@ -121,8 +188,16 @@ void HttpServerTransport::HandleJsonRpcRequest(const Http::HttpRequest& req, con
     // (see WorkerThreadRegistry). join() on a finished thread returns immediately.
     workerRegistry_.ReclaimFinished();
 
+    const std::string version = A2A::Http::GetHeaderValue(req.headers, Http::K_PROTOCOL_VERSION_HEADER);
+    if (!IsSupportedProtocolVersion(version)) {
+        A2A_LOG(A2A_LOG_LEVEL::WARN, "Rejected unsupported A2A-Version: " + version);
+        SendProtocolVersionError(req, ctx, version);
+        return;
+    }
+
     // Parse the request to check if it's a streaming method
     std::string contentType = A2A::Http::GetHeaderValue(req.headers, Http::CONTENT_TYPE_HEADER);
+    (void)contentType;
 
     // Determine if this is a streaming request by checking the method
     if (IsStreamingMethod(req.body)) {

@@ -68,7 +68,11 @@ public:
 
     void SetCardHandler(ServerTransportCardHandler handler) override;
 
+    // Exposed for transport-level tests; production calls it through the JSON-RPC route.
+    void HandleJsonRpcRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx);
+
     static void SetCommonHeaders(Http::HttpResponse& response);
+    static bool IsSupportedProtocolVersion(const std::string& version);
 
 private:
     std::map<std::string, std::string> headers_;
@@ -92,7 +96,8 @@ private:
     // Private helper methods for route handlers
     void SetupJsonRpcEndpoint(Server::RouteMap& routeMap);
     void SetupCardEndpoint(Server::RouteMap& routeMap);
-    void HandleJsonRpcRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx);
+    void SendProtocolVersionError(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
+        const std::string& version);
     void HandleStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
         const std::map<std::string, std::string>& headersCopy);
     void HandleNonStreamingRequest(const Http::HttpRequest& req, const Http::HttpRequestContext& ctx,
