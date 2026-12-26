@@ -110,11 +110,13 @@ class A4PHTTPServer:
         port: int | None = None,
         read_timeout_seconds: float | None = None,
         authenticate_registration: Callable[[str], Awaitable[str | None]] | None = None,
+        authenticate_revocation: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> None:
         self.a4p_server = a4p_server
         self.host = host or a4p_http_host()
         self.port = a4p_http_port() if port is None else port
         self._authenticate_registration = authenticate_registration
+        self._authenticate_revocation = authenticate_revocation
         self.read_timeout_seconds = (
             a4p_http_read_timeout() if read_timeout_seconds is None else float(read_timeout_seconds)
         )
@@ -359,6 +361,55 @@ class A4PHTTPServer:
             # callback finished. Its exception may contain credentials.
             authentication.exception()
 
+    async def _authenticate_for_revocation(self, authorization: str) -> tuple[bool, int, Any]:
+        principal = None
+        if self._authenticate_revocation is not None and authorization:
+            try:
+                authentication = asyncio.ensure_future(
+                    self._authenticate_revocation(authorization)
+                )
+                authentication.add_done_callback(self._finish_authentication)
+                try:
+                    principal = await asyncio.wait_for(
+                        asyncio.shield(authentication), timeout=self.read_timeout_seconds
+                    )
+                finally:
+                    if not authentication.done():
+                        authentication.cancel()
+            except (asyncio.TimeoutError, TimeoutError):
+                return False, 503, {"error": "revocation_authentication_timeout"}
+            except Exception:
+                raise RuntimeError("Revocation authenticator failed") from None
+        if not isinstance(principal, str) or not principal:
+            return False, 401, {"error": "revocation_authentication_required"}
+        return True, 200, principal
+
+    async def _revoke(self, payload: dict[str, Any], authorization: str) -> tuple[int, dict[str, Any]]:
+        ok, status, principal = await self._authenticate_for_revocation(authorization)
+        if not ok:
+            return status, principal
+        token_id = payload.get("tokenId")
+        mandate_id = payload.get("mandateId")
+        if token_id is None and mandate_id is None:
+            raise ValueError("tokenId or mandateId is required")
+        if token_id is not None and (not isinstance(token_id, str) or not token_id.strip()):
+            raise ValueError("tokenId must be a non-empty string")
+        if mandate_id is not None and (not isinstance(mandate_id, str) or not mandate_id.strip()):
+            raise ValueError("mandateId must be a non-empty string")
+        reason = payload.get("reason", "")
+        if not isinstance(reason, str):
+            raise ValueError("reason must be a string")
+        response: dict[str, Any] = {"revoked": True}
+        if token_id is not None:
+            response["token"] = await asyncio.to_thread(
+                self.a4p_server.revoke_intent_token, token_id.strip(), reason=reason, by=principal
+            )
+        if mandate_id is not None:
+            response["mandate"] = await asyncio.to_thread(
+                self.a4p_server.revoke_intent_mandate, mandate_id.strip(), reason=reason, by=principal
+            )
+        return 200, response
+
     async def _dispatch_checked(
         self, path: str, payload: dict[str, Any], authorization: str
     ) -> tuple[int, dict[str, Any]]:
@@ -380,6 +431,8 @@ class A4PHTTPServer:
             return 200, to_payload(await self.a4p_server.complete_intent_authorization(payload))
         if path == "/a4p/v1/intent-tokens/verify":
             return 200, to_payload(await self.a4p_server.verify_intent_token(payload))
+        if path == "/a4p/v1/intent-tokens/revoke":
+            return await self._revoke(payload, authorization)
         if path == "/a4p/v1/operation-authorizations/prepare":
             return 200, to_payload(await self.a4p_server.prepare_operation_authorization(payload))
         if path == "/a4p/v1/operation-authorizations/complete":

@@ -1,5 +1,6 @@
 """Public A4P SDK exports."""
 
+from a4p.audit import A4PAuditSink, InMemoryIntentAuditSink, JsonlIntentAuditSink
 from a4p.client import A4PClient
 from a4p.credential_store import (
     CredentialStoreCapabilityError,
@@ -13,12 +14,19 @@ from a4p.credential_store import (
 from a4p.errors import (
     A4PProtocolError,
     CredentialKeyConflictError,
+    IntentAuditError,
     IntentPendingCapacityError,
+    IntentTokenRevocationError,
     SignatureMethodNotEnabledError,
     UserCredentialNotRegisteredError,
 )
 from a4p.intent.mandate import IntentDisplayTextRenderer
-from a4p.intent.usage_store import A4PIntentTokenUsageStore, SQLiteIntentTokenUsageStore
+from a4p.intent.usage_store import (
+    A4PIntentTokenUsageStore,
+    IntentTokenRevocationStoreError,
+    IntentTokenUsageStoreError,
+    SQLiteIntentTokenUsageStore,
+)
 from a4p.mandate_security import (
     MandateSecurityError,
     StaticA4PServerTrustStore,
@@ -60,6 +68,7 @@ from a4p.user_signature import (
 )
 
 __all__ = [
+    "A4PAuditSink",
     "A4PClient",
     "A4PProtocolError",
     "A4PServer",
@@ -73,12 +82,18 @@ __all__ = [
     "CredentialStoreFormatError",
     "CredentialStoreLockError",
     "InMemoryCredentialStore",
+    "IntentAuditError",
     "IntentDisplayTextRenderer",
     "IntentAuthorizationRequest",
     "IntentAuthorizationResponse",
     "IntentMandate",
     "IntentPendingCapacityError",
     "IntentToken",
+    "IntentTokenRevocationError",
+    "IntentTokenRevocationStoreError",
+    "IntentTokenUsageStoreError",
+    "InMemoryIntentAuditSink",
+    "JsonlIntentAuditSink",
     "JsonFileCredentialStore",
     "LegacyCredentialStoreAdapter",
     "MandateSecurityError",
