@@ -114,7 +114,7 @@ void JsonRpcTransportImpl::Resubscribe(const std::string& requestId, const TaskI
     Send(requestId, METHOD_TASK_RESUBSCRIBE, nlohmann::json(params), context, timeout);
 }
 
-void JsonRpcTransportImpl::GetCard(const std::string& requestId, [[maybe_unused]] const ClientCallContext* context,
+void JsonRpcTransportImpl::GetCard(const std::string& requestId, const ClientCallContext* context,
     int timeout)
 {
     std::shared_ptr<UserData> userData = std::make_shared<UserData>();
@@ -122,6 +122,8 @@ void JsonRpcTransportImpl::GetCard(const std::string& requestId, [[maybe_unused]
     userData->method = METHOD_AGENT_CARD_GET;
 
     std::map<std::string, std::string> headers;
+    std::string payload;
+    ApplyInterceptors(METHOD_AGENT_CARD_GET, payload, headers, context);
     {
         std::lock_guard<std::mutex> lock(requestMutex_);
         requestData_[requestId] = userData;

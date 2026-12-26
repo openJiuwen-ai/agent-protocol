@@ -16,7 +16,15 @@ A2A::AgentCard card = cardFuture.get();
 
 默认路径为 `/.well-known/agent-card.json`（A2A 标准推荐方式）。
 
-构造参数 `httpKwargs` 为**预留参数**：当前版本的发现请求不携带这些 headers（传入值被忽略），待后续版本接入；请勿依赖其生效。
+构造参数 `httpKwargs` 用于为 Agent Card 发现请求（含前台拉取、缓存后台刷新与强制刷新）附加额外 HTTP 请求头，例如：
+
+```cpp
+auto resolver = A2A::Client::HttpCardResolverBuilder::Build(
+    baseUrl, "/.well-known/agent-card.json",
+    {{"Authorization", "Bearer <token>"}, {"X-Tenant", "team-a"}});
+```
+
+请求头名需符合 HTTP token 规则，值不得包含 CR/LF/NUL；非法配置会使 `Build()` 返回 `nullptr`。
 
 `GetAgentCard` 可选参数：相对路径与发现超时（秒）：
 

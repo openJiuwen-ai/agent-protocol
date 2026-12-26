@@ -15,6 +15,7 @@
 #include "uuid.h"
 #include "a2a_log.h"
 #include "client/jsonrpc_transport.h"
+#include "static_headers_interceptor.h"
 #include "http_card_resolver.h"
 
 namespace A2A::Client {
@@ -32,6 +33,32 @@ std::future<AgentCard> MakeReadyFuture(AgentCard card)
     return promise->get_future();
 }
 
+bool IsValidHeaderName(const std::string& name)
+{
+    if (name.empty()) {
+        return false;
+    }
+    static constexpr const char* kExtraTokenChars = "!#$%&'*+-.^_`|~";
+    for (const char ch : name) {
+        const bool isAlnum = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+        if (!isAlnum && std::string(kExtraTokenChars).find(ch) == std::string::npos) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsValidHeaderValue(const std::string& value)
+{
+    for (const char ch : value) {
+        const unsigned char uch = static_cast<unsigned char>(ch);
+        if (ch == '\r' || ch == '\n' || uch == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 HttpCardResolver::HttpCardResolver(std::string baseUrl, const std::optional<std::string>& relativeCardPath,
@@ -46,6 +73,11 @@ HttpCardResolver::HttpCardResolver(std::string baseUrl, const std::optional<std:
     if (cacheConfig_.enabled && (cacheConfig_.ttl <= 0 || cacheConfig_.maxEntries == 0)) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "card cache misconfigured (ttl <= 0 or maxEntries == 0); disabled");
         cacheConfig_.enabled = false;
+    }
+    for (const auto& [name, value] : httpKwargs_) {
+        if (!IsValidHeaderName(name) || !IsValidHeaderValue(value)) {
+            throw std::invalid_argument("invalid HTTP header in httpKwargs: " + name);
+        }
     }
     // Discovery runs over a short-lived connection per request; no eager setup.
 }
@@ -416,8 +448,11 @@ HttpCardResolver::FetchResult HttpCardResolver::FetchCard(const std::string& req
     try {
         auto completion = std::make_shared<std::promise<FetchResult>>();
         auto done = completion->get_future();
-        JsonRpcTransport transport(url, AgentCard{}, ClientConfig{},
-            std::vector<std::shared_ptr<ClientCallInterceptor>>{});
+        std::vector<std::shared_ptr<ClientCallInterceptor>> interceptors;
+        if (!httpKwargs_.empty()) {
+            interceptors.push_back(std::make_shared<StaticHeadersInterceptor>(httpKwargs_));
+        }
+        JsonRpcTransport transport(url, AgentCard{}, ClientConfig{}, interceptors);
         transport.SetTransportCallback([completion](const std::string&, const TransportEvent& event) {
             const FetchResult result = TranslateEvent(event);
             try {
