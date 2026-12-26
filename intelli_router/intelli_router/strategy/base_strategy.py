@@ -28,6 +28,29 @@ class RoutingStrategy(ABC):
     - on_failure: 失败回调
     """
 
+    def filter_candidates(
+        self,
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> List["Deployment"]:
+        """Return candidate deployments allowed for this request/context."""
+        return deployments
+
+    def should_skip_affinity(
+        self,
+        deployment: "Deployment",
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> bool:
+        """Return whether session affinity should yield to inner selection.
+
+        Called by ``SessionAffinityStrategy`` when a cached deployment is still
+        available. The default keeps affinity. Constraint-aware strategies
+        override this to release a pinned deployment when it no longer meets
+        their quota or latency expectations.
+        """
+        return False
+
     @abstractmethod
     async def select_deployment(
         self,

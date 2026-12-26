@@ -41,26 +41,41 @@ class TagBasedStrategy(RoutingStrategy):
         # 3. 从消息推断 (简化: 使用模型名)
         return {context.model}
 
+    def filter_candidates(
+        self,
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> List["Deployment"]:
+        if not deployments:
+            return []
+        request_tags = self._get_request_tags(context)
+        matched = [
+            deployment
+            for deployment in deployments
+            if deployment.tags and request_tags & set(deployment.tags)
+        ]
+        return matched or deployments
+
     async def select_deployment(
         self,
         deployments: List["Deployment"],
         context: "RoutingContext"
     ) -> Optional["Deployment"]:
         """按标签过滤后选择"""
-        if not deployments:
-            return None
-        # 获取请求标签
-        request_tags = self._get_request_tags(context)
-        # 过滤匹配标签的部署
-        matched = []
-        for d in deployments:
-            if d.tags and request_tags & set(d.tags):
-                matched.append(d)
-        # 无匹配则使用所有可用
+        matched = self.filter_candidates(deployments, context)
         if not matched:
-            matched = deployments
+            return None
         # 委托给fallback策略
         return await self.fallback_strategy.select_deployment(matched, context)
+
+    def should_skip_affinity(
+        self,
+        deployment: "Deployment",
+        deployments: List["Deployment"],
+        context: "RoutingContext",
+    ) -> bool:
+        handler = getattr(self.fallback_strategy, "should_skip_affinity", None)
+        return bool(handler(deployment, deployments, context)) if callable(handler) else False
 
     def on_success(self, deployment: "Deployment", latency: float, tokens: int) -> None:
         """成功回调"""

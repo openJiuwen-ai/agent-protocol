@@ -51,6 +51,20 @@ class LowestLatencyStrategy(RoutingStrategy):
                 best_deployment = d
         return best_deployment or deployments[0]
 
+    def should_skip_affinity(
+        self,
+        deployment: "Deployment",
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> bool:
+        """Release affinity when another candidate has lower average latency."""
+        latency = self.state.get_average_latency(deployment.id)
+        return any(
+            self.state.get_average_latency(other.id) < latency
+            for other in deployments
+            if other.id != deployment.id
+        )
+
     def on_success(self, deployment: "Deployment", latency: float, tokens: int) -> None:
         """成功回调 - 无额外策略状态（router 层已统一更新 state）"""
         pass

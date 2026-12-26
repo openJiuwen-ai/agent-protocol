@@ -65,6 +65,22 @@ class RateLimitAwareStrategy(RoutingStrategy):
         # 都不充足，选剩余最多的
         return scored[0][0] if scored else deployments[0]
 
+    def should_skip_affinity(
+        self,
+        deployment: "Deployment",
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> bool:
+        """Release affinity when the pinned deployment drops below RPM quota."""
+        remaining = self.state.get_rpm_remaining(deployment.id)
+        if remaining >= self.rpm_threshold:
+            return False
+        return any(
+            self.state.get_rpm_remaining(other.id) > remaining
+            for other in deployments
+            if other.id != deployment.id
+        )
+
     def on_success(self, deployment: "Deployment", latency: float, tokens: int) -> None:
         """成功回调 - 无额外策略状态（router 层已统一更新 state）"""
         pass
