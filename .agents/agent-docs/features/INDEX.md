@@ -25,6 +25,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1855_a2a_list_tasks](F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](../designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
 | [F_20261215_1731_a2a_sqlite](F_20261215_1731_a2a_sqlite.md) | F | A2A SQLite 任务存储 | YiyangShao | [D-20261215-1705-a2a-sqlite-task-store](../designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) |
+| [F_20261226_1604_a2a_http_push_sender](F_20261226_1604_a2a_http_push_sender.md) | F | A2A 默认 HTTP Push Notification 发送器 | xieyuantao7 | 无独立 D：既有 PushNotificationSender 仅有抽象接口且 DefaultRequestHandler 未初始化实现；本次提供默认可配置的异步 HTTP 发送器并接入 HttpConfig/ServerImpl。 |
 
 <a id="module-MCP-cpp-sdk"></a>
 

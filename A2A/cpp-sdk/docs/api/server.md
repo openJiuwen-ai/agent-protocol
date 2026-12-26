@@ -119,8 +119,22 @@ auto server = A2A::Server::HttpServerBuilder::Build(
 | `connectionTimeoutSeconds` | 空闲连接回收阈值（秒，默认 300，`0` 禁用）：仅对**无 in-flight 请求**的连接生效，静默超过该时长即关闭，防止空闲/失联客户端累积泄漏 fd |
 | `connectionSweepIntervalSeconds` | 回收扫描间隔（秒，默认 30），自动收敛为不超过已启用的超时值 |
 | `requestTimeoutSeconds` | in-flight 请求预算（秒，默认 1800，`0` 禁用）：handler 尚未完成响应期间允许的连接静默上限，从最近一次收发（读入请求或写出 chunk）重新计时 |
+| `pushNotificationAllowPrivateAddresses` | 默认推送发送器是否允许解析到回环/私网/链路本地地址的 webhook URL，默认 `false`（SSRF 防护） |
+| `pushNotificationSigningSecret` | 非空时对推送请求体计算 HMAC-SHA256，并写入 `X-A2A-Signature: sha256=<hex>` 头 |
+| `pushNotificationTimeoutMs` | 单次 webhook 请求超时（毫秒，默认 5000） |
+| `pushNotificationMaxRetries` | 首次失败后的重试次数（默认 1） |
+| `pushNotificationRetryDelayMs` | 重试基础间隔（毫秒，按尝试次数线性递增，默认 100） |
 
 `AgentCard` 中 `supportedInterfaces` 应包含指向 `http://host:port/jsonrpc` 的 JSON-RPC 接口描述。
+
+## 推送通知（Push Notification）
+
+服务端默认启用异步 HTTP `PushNotificationSender`：任务更新时按任务关联的 `PushNotificationConfig` 向 webhook 发送 `POST`，`Content-Type: application/a2a+json`，请求体为 `StreamResponse` 包装的 `{"task": ...}`。
+
+- **SSRF 防护**：仅允许 `http`/`https`，拒绝含 userinfo 的 URL，解析全部 DNS 地址并拒绝回环/私网/链路本地/多播/未指定地址；连接通过 `CURLOPT_RESOLVE` 固定到已校验 IP，禁止重定向跟随，避免 DNS rebinding 与 3xx 绕过。内部可信 webhook 可通过 `pushNotificationAllowPrivateAddresses=true` 显式放开。
+- **认证与签名**：`PushNotificationConfig.token` 写入 `X-A2A-Notification-Token`；`authentication.schemes`/`credentials` 按标准 HTTP 认证格式写入 `Authorization`；配置 `pushNotificationSigningSecret` 后附加 `X-A2A-Signature: sha256=<HMAC-SHA256 hex>`。
+- **异步与重试**：投递在独立工作线程执行，不阻塞任务请求；失败按 `pushNotificationMaxRetries`/`pushNotificationRetryDelayMs` 重试，错误记录 `A2A_LOG` WARN 日志。
+
 
 ## 连接回收与客户端超时的配套关系
 

@@ -50,6 +50,18 @@ struct HttpConfig {
     std::function<std::optional<TaskListScope>(const std::unordered_map<std::string, std::string>&)> resolveTaskScope;
     /** @brief Explicit public scope for a single-tenant endpoint with no scope resolver. */
     std::optional<TaskListScope> publicTaskScope;
+    /**
+     * @brief Default HTTP push-notification sender options.
+     *
+     * allowPrivateAddresses defaults to false (blocks loopback/private/link-local
+     * webhook targets); signingSecret enables HMAC-SHA256 body signatures;
+     * timeoutMs/maxRetries/retryDelayMs control delivery attempts.
+     */
+    bool pushNotificationAllowPrivateAddresses = false;
+    std::string pushNotificationSigningSecret;
+    int pushNotificationTimeoutMs = 5000;
+    int pushNotificationMaxRetries = 1;
+    int pushNotificationRetryDelayMs = 100;
 };
 
 /**

@@ -11,6 +11,7 @@
 #include "inmemory_task_store.h"
 #include "tasks/task_manager.h"
 #include "server/agent_executor.h"
+#include "tasks/http_push_notification_sender.h"
 #include "tasks/push_notification_config_store.h"
 #include "tasks/push_notification_sender.h"
 #include "server/task_store.h"
@@ -30,11 +31,13 @@ public:
     */
     DefaultRequestHandler(std::shared_ptr<AgentExecutor> executor,
         std::shared_ptr<AgentCard> agentCard,
-        std::shared_ptr<TaskStore> taskStore = nullptr)
+        std::shared_ptr<TaskStore> taskStore = nullptr,
+        HttpPushNotificationSenderConfig pushSenderConfig = {})
         : executor_(std::move(executor)), agentCard_(std::move(agentCard)),
         taskStore_(taskStore == nullptr ? std::make_shared<InMemoryTaskStore>() : taskStore),
         taskManager_(std::make_shared<TaskManager>(taskStore_)),
-        pushConfigStore_(std::make_shared<InMemoryPushNotificationConfigStore>())
+        pushConfigStore_(std::make_shared<InMemoryPushNotificationConfigStore>()),
+        pushSender_(std::make_shared<HttpPushNotificationSender>(pushConfigStore_, pushSenderConfig))
     {
     }
     
