@@ -28,6 +28,14 @@ class RoutingStrategy(ABC):
     - on_failure: 失败回调
     """
 
+    def filter_candidates(
+        self,
+        deployments: List["Deployment"],
+        context: "RoutingContext"
+    ) -> List["Deployment"]:
+        """Return candidate deployments allowed for this request/context."""
+        return deployments
+
     @abstractmethod
     async def select_deployment(
         self,

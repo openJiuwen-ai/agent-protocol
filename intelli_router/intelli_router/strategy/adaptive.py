@@ -7,6 +7,7 @@ from typing import List, Optional, TYPE_CHECKING
 import time
 import random
 from .base_strategy import RoutingStrategy
+from .session_affinity import SessionAffinityTracker
 
 if TYPE_CHECKING:
     from ..core.deployment import Deployment
@@ -45,6 +46,7 @@ class AdaptiveStrategy(RoutingStrategy):
         rpm_threshold: int = 10,
         exploration_ratio: float = 0.1,
         session_cleanup_interval: float = 60.0,
+        session_ttl: float = SESSION_TTL,
         # 权重参数
         w_health: float = 1.0,
         w_token: float = 0.5,
@@ -56,6 +58,12 @@ class AdaptiveStrategy(RoutingStrategy):
         self.rpm_threshold = rpm_threshold
         self.exploration_ratio = exploration_ratio
         self.session_cleanup_interval = session_cleanup_interval
+        self.session_ttl = session_ttl
+        self._session_tracker = SessionAffinityTracker(
+            self.state,
+            session_ttl=session_ttl,
+            cleanup_interval=session_cleanup_interval,
+        )
         self._last_cleanup_time = time.time()
         # 权重
         self.w_health = w_health
@@ -154,56 +162,27 @@ class AdaptiveStrategy(RoutingStrategy):
         """失败回调 - 无额外策略状态（router 层已统一更新 state）"""
         pass
 
+    @property
+    def _last_cleanup_time(self) -> float:
+        return self._session_tracker._last_cleanup_time
+
+    @_last_cleanup_time.setter
+    def _last_cleanup_time(self, value: float) -> None:
+        self._session_tracker._last_cleanup_time = value
+
     def _get_session_affinity_deployment(
         self,
         session_id: str,
         available: List["Deployment"],
         now: float
     ) -> Optional["Deployment"]:
-        """
-        获取 session 对应的亲和性 deployment
-
-        Args:
-            session_id: 会话 ID
-            available: 可用 deployment 列表
-            now: 当前时间戳
-
-        Returns:
-            如果有历史映射且对应的 deployment 在可用列表中，返回该 deployment；否则返回 None
-        """
-        # 惰性清理过期 session
-        if (now - self._last_cleanup_time) >= self.session_cleanup_interval:
-            self._cleanup_expired_sessions(now)
-            self._last_cleanup_time = now
-
-        # 检查是否有历史映射
-        cached_dep_id = self.state.session_deployment_map.get(session_id)
-        if not cached_dep_id:
-            return None
-
-        # 检查对应的 deployment 是否在可用列表中
-        for dep in available:
-            if dep.id == cached_dep_id:
-                # 更新最近使用时间
-                with self.state.lock:
-                    self.state.session_timestamps[session_id] = now
-                return dep
-
-        return None
+        """获取 session 对应的亲和性 deployment（委托共享 tracker 实现）。"""
+        return self._session_tracker.get_affinity_deployment(session_id, available, now)
 
     def _update_session_mapping(self, session_id: str, deployment_id: str, now: float) -> None:
         """更新 session 到 deployment 的映射"""
-        with self.state.lock:
-            self.state.session_deployment_map[session_id] = deployment_id
-            self.state.session_timestamps[session_id] = now
+        self._session_tracker.update_session_mapping(session_id, deployment_id, now)
 
     def _cleanup_expired_sessions(self, now: float) -> None:
         """清理过期的 session 映射"""
-        with self.state.lock:
-            expired = [
-                sid for sid, timestamp in self.state.session_timestamps.items()
-                if now - timestamp > self.SESSION_TTL
-            ]
-            for sid in expired:
-                self.state.session_deployment_map.pop(sid, None)
-                self.state.session_timestamps.pop(sid, None)
+        self._session_tracker.cleanup_expired_sessions(now)
