@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "client/a2a_card_resolver.h"
+#include "client/agent_card_signature.h"
 #include "client/client_transport.h"
 #include "client/http_card_resolver_builder.h"
 
@@ -52,6 +53,9 @@ public:
      */
     HttpCardResolver(std::string baseUrl, const std::optional<std::string>& relativeCardPath,
                     std::map<std::string, std::string> httpKwargs = {}, const CardCacheConfig& cacheConfig = {});
+    HttpCardResolver(std::string baseUrl, const std::optional<std::string>& relativeCardPath,
+                    std::map<std::string, std::string> httpKwargs, const CardCacheConfig& cacheConfig,
+                    const AgentCardSignatureConfig& signatureConfig);
 
     /** @brief Explicitly join all unfinished workers (foreground
      *        single-flight, background refresh and cache-disabled discovery
@@ -135,6 +139,7 @@ protected:
     std::string baseUrl_;
     std::optional<std::string> relativeCardPath_;
     std::map<std::string, std::string> httpKwargs_;
+    AgentCardSignatureConfig signatureConfig_;
 
     CardCacheConfig cacheConfig_;      ///< TTL cache config; inert while disabled
     mutable std::shared_mutex cacheMutex_;  ///< guards all cache/flight state below

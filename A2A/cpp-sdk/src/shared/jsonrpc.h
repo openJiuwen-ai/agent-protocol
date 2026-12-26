@@ -1827,6 +1827,10 @@ namespace nlohmann {
                 }
             }
 
+            // Keep the wire document for signature verification: re-serializing
+            // the struct would drop unmodeled fields and inject absent defaults.
+            c.rawDocument = j.dump();
+
             j.at("name").get_to(c.name);
             j.at("description").get_to(c.description);
             j.at("version").get_to(c.version);
