@@ -20,6 +20,7 @@ from a4p.intent.usage_store import A4PIntentTokenUsageStore, SQLiteIntentTokenUs
 from a4p.operation.mandate import OperationDisplayTextRenderer
 from a4p.operation.service import OperationAuthorizationService
 from a4p.operation.signing import operation_server_trusted_key
+from a4p.policy import PolicyEvaluator
 from a4p.types import (
     IntentAuthorizationRequest,
     IntentAuthorizationResponse,
@@ -45,6 +46,7 @@ class A4PServer:
         operation_display_text_renderer: OperationDisplayTextRenderer | None = None,
         require_user_signature: bool = True,
         intent_token_usage_store: A4PIntentTokenUsageStore | None = None,
+        policy_evaluator: PolicyEvaluator | None = None,
     ) -> None:
         if require_user_signature and user_signature_method is None:
             raise ValueError(
@@ -73,12 +75,14 @@ class A4PServer:
             require_user_signature=self.require_user_signature,
             user_signature_method=self.user_signature_method,
             token_usage_store=self.intent_token_usage_store,
+            policy_evaluator=policy_evaluator,
         )
         self._operation = OperationAuthorizationService(
             server_id=self.server_id,
             display_text_renderer=self.operation_display_text_renderer,
             require_user_signature=self.require_user_signature,
             user_signature_method=self.user_signature_method,
+            policy_evaluator=policy_evaluator,
         )
 
     @property
