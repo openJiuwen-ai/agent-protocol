@@ -16,6 +16,7 @@ generated: true
 |---|
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+| [intelli_router/intelli_router](#module-intelli_router-intelli_router) |
 
 <a id="module-A2A-cpp-sdk"></a>
 
@@ -33,3 +34,11 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261215_1558_mcp_interop](F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](../designs/active/D-20261215-1421-mcp-interop/design.md) |
+
+<a id="module-intelli_router-intelli_router"></a>
+
+## intelli_router/intelli_router
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1532_router_response_cache](F_20261226_1532_router_response_cache.md) | F | IntelliRouter 接入 completion 响应缓存 | xieyuantao7 | 无独立 D：既有 LocalCache 已存在但未接入请求路径；本次仅打通现有缓存实例与 BaseRouter/ReliableRouter completion 路径，不新增协议或依赖。 |

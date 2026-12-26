@@ -4,6 +4,8 @@ SDK LLM Router - 基础路由
 BaseRouter: 处理API池化和请求转发
 """
 from typing import Dict, List, Optional, Any, AsyncIterator
+import copy
+import hashlib
 import json
 import asyncio
 import logging
@@ -45,12 +47,16 @@ class BaseRouter:
         deployments: List[Deployment],
         num_retries: int = DEFAULT_NUM_RETRIES,
         timeout: float = DEFAULT_TIMEOUT,
-        cache: Optional[LocalCache] = None
+        cache: Optional[LocalCache] = None,
+        enable_cache: bool = False,
     ):
         self.deployments = deployments
         self.num_retries = num_retries
         self.timeout = timeout
         self.cache = cache or LocalCache()
+        self.cache_enabled = bool(enable_cache)
+        self._cache_hits = 0
+        self._cache_misses = 0
         # 运行期状态（部署状态/冷却等）。BaseRouter 自身只读它做
         # 可用性过滤；ReliableRouter 会以自己的 state 覆盖此属性
         # （ReliableRouter 是该 state 的唯一写入方）。
@@ -314,6 +320,10 @@ class BaseRouter:
         model: str,
         messages: List[Dict[str, Any]],
         deployment: Optional[Deployment] = None,
+        *,
+        use_cache: Optional[bool] = None,
+        cache_ttl: Optional[float] = None,
+        _cache_outcome: Optional[Dict[str, Any]] = None,
         **kwargs
     ) -> Any:
         """
@@ -323,6 +333,8 @@ class BaseRouter:
             model: 模型名
             messages: 消息列表
             deployment: 指定部署 (可选)
+            use_cache: 单次请求覆盖缓存开关；None 时使用 router 级 enable_cache
+            cache_ttl: 单次写入缓存的 TTL（秒）；None 使用 LocalCache 默认值
             **kwargs: 其他参数
 
         Returns:
@@ -340,7 +352,50 @@ class BaseRouter:
         request_body = adapter.transform_request(
             model=model, messages=messages, deployment=deployment, **kwargs
         )
-        return await self._make_request(deployment, request_body)
+        cache_enabled = self.cache_enabled if use_cache is None else bool(use_cache)
+        cache_key = None
+        if cache_enabled:
+            cache_key = self._completion_cache_key(deployment, request_body)
+            cached = self.cache.get_cache(cache_key)
+            if cached is not None:
+                self._cache_hits += 1
+                if _cache_outcome is not None:
+                    _cache_outcome.update({"enabled": True, "hit": True, "key": cache_key})
+                return copy.deepcopy(cached)
+            self._cache_misses += 1
+        if _cache_outcome is not None:
+            _cache_outcome.update({"enabled": cache_enabled, "hit": False, "key": cache_key})
+        result = await self._make_request(deployment, request_body)
+        if cache_key is not None:
+            self.cache.set_cache(cache_key, copy.deepcopy(result), ttl=cache_ttl)
+        return result
+
+    @staticmethod
+    def _completion_cache_key(deployment: Deployment, request_body: Dict[str, Any]) -> str:
+        """Build a deterministic cache key from the deployment and transformed body.
+
+        The transformed request body already contains the model, messages and
+        provider-neutral/translated parameters, so any parameter difference
+        (messages, tools, temperature, ...) naturally maps to a different key.
+        Deployment id keeps cached responses isolated per upstream deployment.
+        """
+        payload = {
+            "deployment_id": deployment.id,
+            "provider": deployment.provider,
+            "request": request_body,
+        }
+        serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+        digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        return f"completion:{digest}"
+
+    @property
+    def cache_stats(self) -> Dict[str, int]:
+        """Return cumulative response-cache hit/miss counters."""
+        return {
+            "hits": self._cache_hits,
+            "misses": self._cache_misses,
+            "size": self.cache.size(),
+        }
 
     async def acompletion_stream(
         self,
