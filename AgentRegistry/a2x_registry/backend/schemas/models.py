@@ -11,6 +11,18 @@ class SearchRequest(BaseModel):
     method: str          # "a2x_get_all", "a2x_get_one", "vector"
     dataset: str = "ToolRet_clean"
     top_k: Optional[int] = 10  # Only for vector method
+    bypass_cache: bool = False
+
+
+class SearchFeedbackRequest(BaseModel):
+    query: str
+    dataset: str
+    method: str = ""
+    top_k: Optional[int] = None
+    selected_service_ids: List[str] = []
+    relevant_service_ids: List[str] = []
+    failed: bool = False
+    comment: str = ""
 
 
 # --- Response models ---

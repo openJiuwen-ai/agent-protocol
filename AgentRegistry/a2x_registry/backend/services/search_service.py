@@ -1,6 +1,8 @@
 """Unified search service — facade over A2X, Vector, and Traditional search."""
 
+import copy
 import json
+import math
 import os
 import threading
 import time
@@ -21,6 +23,41 @@ try:
 except ValueError:
     logger.warning("ignoring invalid A2X_REGISTRY_LLM_WORKERS (using %s)", _DEFAULT_LLM_WORKERS)
     _LLM_WORKERS = _DEFAULT_LLM_WORKERS
+
+_DEFAULT_SEARCH_CACHE_TTL_SECONDS = 60.0
+_DEFAULT_SEARCH_CACHE_MAX_ENTRIES = 256
+_MAX_FEEDBACK_COMMENT_CHARS = 4000
+_MAX_FEEDBACK_ID_ITEMS = 200
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("ignoring invalid %s (using %s)", name, default)
+        return default
+    if not math.isfinite(value) or value < 0:
+        logger.warning("ignoring invalid %s (using %s)", name, default)
+        return default
+    return value
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("ignoring invalid %s (using %s)", name, default)
+        return default
+    if value <= 0:
+        logger.warning("ignoring non-positive %s (using %s)", name, default)
+        return default
+    return value
 
 # Optional reference to RegistryService for taxonomy state checks.
 # Set via set_registry() during app startup.
@@ -122,6 +159,16 @@ class SearchService:
         self._embedding_models: Dict[str, object] = {}  # keyed by model name
         self._llm_client = None        # Shared LLM client for judge/other non-search calls
         self._current_provider: str = ""
+        self._cache_lock = threading.RLock()
+        self._cache_generation = 0
+        self._search_cache: Dict[tuple, tuple[float, Dict]] = {}
+        self._search_cache_ttl_seconds = _env_float(
+            "A2X_REGISTRY_SEARCH_CACHE_TTL_SECONDS", _DEFAULT_SEARCH_CACHE_TTL_SECONDS
+        )
+        self._search_cache_max_entries = _env_int(
+            "A2X_REGISTRY_SEARCH_CACHE_MAX_ENTRIES", _DEFAULT_SEARCH_CACHE_MAX_ENTRIES
+        )
+        self._feedback_lock = threading.Lock()
 
     # ── Provider management ──────────────────────────────────────────────────
 
@@ -210,6 +257,46 @@ class SearchService:
         with self._lock:
             self._a2x_instances.clear()
             self._llm_client = None
+        self._invalidate_search_cache()
+
+    def _invalidate_search_cache(self, dataset: str | None = None) -> None:
+        with self._cache_lock:
+            self._cache_generation += 1
+            if dataset is None:
+                self._search_cache.clear()
+                return
+            stale = [key for key in self._search_cache if key[0] == dataset]
+            for key in stale:
+                self._search_cache.pop(key, None)
+
+    def _cache_generation_now(self) -> int:
+        with self._cache_lock:
+            return self._cache_generation
+
+    def _cache_get(self, key: tuple) -> Dict | None:
+        if self._search_cache_ttl_seconds <= 0:
+            return None
+        with self._cache_lock:
+            entry = self._search_cache.get(key)
+            if entry is None:
+                return None
+            expires_at, value = entry
+            if time.monotonic() >= expires_at:
+                self._search_cache.pop(key, None)
+                return None
+        return copy.deepcopy(value)
+
+    def _cache_put(self, key: tuple, value: Dict, generation: int) -> None:
+        if self._search_cache_ttl_seconds <= 0:
+            return
+        with self._cache_lock:
+            if generation != self._cache_generation:
+                return
+            if key not in self._search_cache and len(self._search_cache) >= self._search_cache_max_entries:
+                oldest = next(iter(self._search_cache))
+                self._search_cache.pop(oldest, None)
+            expires_at = time.monotonic() + self._search_cache_ttl_seconds
+            self._search_cache[key] = (expires_at, copy.deepcopy(value))
 
     def invalidate_dataset(self, dataset: str) -> None:
         """Drop cached A2X instances for one dataset (e.g. after a rebuild).
@@ -227,6 +314,7 @@ class SearchService:
         with self._lock:
             for mode in VALID_MODES:
                 self._a2x_instances.pop(f"{dataset}_{mode}", None)
+        self._invalidate_search_cache(dataset)
 
     def purge_dataset(self, dataset: str) -> None:
         """Drop all search-side state for a dataset (cached instances + Chroma).
@@ -267,6 +355,7 @@ class SearchService:
             for mode in VALID_MODES:
                 self._a2x_instances.pop(f"{dataset}_{mode}", None)
             self._traditional_instances.pop(dataset, None)
+        self._invalidate_search_cache(dataset)
 
     # ── Vector sync ──────────────────────────────────────────────────────────
 
@@ -333,6 +422,7 @@ class SearchService:
         # Invalidate cached VectorSearch — it holds a stale service list
         with self._lock:
             self._vector_instances.pop(dataset, None)
+        self._invalidate_search_cache(dataset)
 
     def schedule_vector_sync(self, dataset: str) -> None:
         """Launch a background daemon thread to sync the vector index.
@@ -389,12 +479,21 @@ class SearchService:
         ]
 
     def search(self, query: str, method: str, dataset: str = "ToolRet_clean",
-               top_k: int = 10) -> Dict:
+               top_k: int = 10, use_cache: bool = True) -> Dict:
         """Execute search and return unified response dict (no streaming)."""
         start = time.time()
-
         if method.startswith("a2x"):
             _check_taxonomy(dataset)
+        cache_key = (dataset, method, query, top_k, self._current_provider)
+        generation = self._cache_generation_now()
+        if use_cache:
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                cached.setdefault("stats", {})["cache_hit"] = True
+                cached["elapsed_time"] = round(time.time() - start, 2)
+                return cached
+
+        if method.startswith("a2x"):
             mode = method.replace("a2x_", "")
             results, stats = self._get_a2x(dataset, mode).search(query)
             stats_dict = {
@@ -412,12 +511,53 @@ class SearchService:
         else:
             raise ValueError(f"Unknown method: {method}")
 
-        return {
+        result = {
             "results": [{"id": r.id, "name": r.name, "description": r.description}
                         for r in results],
-            "stats": stats_dict,
+            "stats": {**stats_dict, "cache_hit": False},
             "elapsed_time": round(time.time() - start, 2),
         }
+        if use_cache:
+            self._cache_put(cache_key, result, generation)
+        return result
+
+    def record_feedback(self, payload: Dict) -> Dict:
+        """Append one search quality feedback record to the registry feedback JSONL."""
+        query = str(payload.get("query") or "").strip()
+        dataset = str(payload.get("dataset") or "").strip()
+        if not query:
+            raise ValueError("query must be a non-empty string")
+        if not dataset:
+            raise ValueError("dataset must be a non-empty string")
+        method = str(payload.get("method") or "").strip()[:64]
+        top_k_raw = payload.get("top_k")
+        top_k = None
+        if top_k_raw is not None:
+            if isinstance(top_k_raw, bool) or not isinstance(top_k_raw, int) or top_k_raw <= 0:
+                raise ValueError("top_k must be a positive integer")
+            top_k = top_k_raw
+        selected = [str(item)[:256] for item in (payload.get("selected_service_ids") or [])][:_MAX_FEEDBACK_ID_ITEMS]
+        relevant = [str(item)[:256] for item in (payload.get("relevant_service_ids") or [])][:_MAX_FEEDBACK_ID_ITEMS]
+        comment = str(payload.get("comment") or "")[:_MAX_FEEDBACK_COMMENT_CHARS]
+        record = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "query": query[:2048],
+            "dataset": dataset[:256],
+            "method": method,
+            "top_k": top_k,
+            "selected_service_ids": selected,
+            "relevant_service_ids": relevant,
+            "failed": bool(payload.get("failed", False)),
+            "comment": comment,
+        }
+        feedback_dir = _require_registry().feedback_dir()
+        feedback_dir.mkdir(parents=True, exist_ok=True)
+        path = feedback_dir / "search_feedback.jsonl"
+        line = json.dumps(record, ensure_ascii=False)
+        with self._feedback_lock:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        return {"status": "recorded", "path": str(path)}
 
     def search_stream(self, query: str, method: str,
                       dataset: str = "ToolRet_clean") -> Generator[Dict, None, None]:

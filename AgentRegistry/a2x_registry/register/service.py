@@ -1103,6 +1103,10 @@ class RegistryService:
         """Shared ChromaDB directory (one per database root, not per dataset)."""
         return self._database_dir / "chroma"
 
+    def feedback_dir(self) -> Path:
+        """Directory for search quality feedback JSONL records."""
+        return self._database_dir / "feedback"
+
     def dataset_exists(self, name: str) -> bool:
         """True if ``<database_dir>/<name>`` is a directory inside the root.
 
