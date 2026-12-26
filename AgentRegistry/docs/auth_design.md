@@ -347,3 +347,15 @@ a2x-registry-client keys revoke <key_id>  # 撤销自己的 key（admin 可撤�
 ## 12. 进一步阅读
 
 - [tests/auth/](../tests/auth/) — 78 个鉴权相关测试，对照本文档每个不变式逐项验证
+
+
+## 写操作审计（registry.write）
+
+除认证、主体/密钥和权限拒绝事件外，启用认证后的所有 API 写请求（`POST`/`PUT`/`PATCH`/`DELETE`，`/api/auth/*` 仍由原有细粒度事件覆盖）都会追加一条 `registry.write` JSONL 记录，包含：
+
+- `request_id`：来自请求头 `X-Request-ID`，缺失时服务端生成并在响应头回传；
+- `principal_id` / `principal_role`：经过认证的调用主体（匿名调用为 `null`）；
+- `method`、`route`（路由模板）、`path`、`dataset`；
+- `status_code` 与 `result`（`success` / `error`）。
+
+审计记录只写入路由元数据，不记录请求体、Authorization 头、完整查询串或明文 Token。该中间件位于 `a2x_registry/backend/app.py`，在认证存储未初始化时保持原有匿名行为、不写审计文件。

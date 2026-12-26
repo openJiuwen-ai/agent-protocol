@@ -87,3 +87,73 @@ def test_audit_log_never_contains_plaintext_tokens(
     # which we DO log (intentionally). Use a length threshold to distinguish.
     matches = re.findall(r"a2x_pat_[A-Za-z0-9_-]{20,}", audit)
     assert not matches, f"audit.log leaks token-like material: {matches!r}"
+
+
+def test_write_operations_are_audited_with_principal_and_request_id(
+    auth_initialized_app, admin_headers, auth_dataset,
+):
+    client, _ = auth_initialized_app
+    headers = {**admin_headers, "X-Request-ID": "req-write-audit-1"}
+    r = client.post(
+        f"/api/datasets/{auth_dataset}/services/generic",
+        json={"name": "audit-svc", "description": "audit test"},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    assert r.headers.get("X-Request-ID") == "req-write-audit-1"
+    service_id = r.json()["service_id"]
+
+    r = client.put(
+        f"/api/datasets/{auth_dataset}/services/{service_id}",
+        json={"description": "updated"},
+        headers=admin_headers,
+    )
+    assert r.status_code == 200, r.text
+
+    r = client.delete(
+        f"/api/datasets/{auth_dataset}/services/{service_id}",
+        headers=admin_headers,
+    )
+    assert r.status_code == 200, r.text
+
+    r = client.delete(
+        f"/api/datasets/{auth_dataset}/services/{service_id}",
+        headers=admin_headers,
+    )
+    assert r.status_code == 404, r.text
+
+    writes = [e for e in _read_audit(auth_initialized_app) if e.get("event") == "registry.write"]
+    assert len(writes) >= 4
+    first = next(e for e in writes if e.get("request_id") == "req-write-audit-1")
+    assert first["principal_id"]
+    assert first["method"] == "POST"
+    assert first["route"].endswith("/services/generic")
+    assert first["dataset"] == auth_dataset
+    assert first["status_code"] == 200
+    assert first["result"] == "success"
+
+    routes = {(e["method"], e["route"], e["result"]) for e in writes}
+    assert ("PUT", "/api/datasets/{dataset}/services/{service_id}", "success") in routes
+    assert ("DELETE", "/api/datasets/{dataset}/services/{service_id}", "success") in routes
+    assert ("DELETE", "/api/datasets/{dataset}/services/{service_id}", "error") in routes
+    assert any(e["status_code"] == 404 and e["result"] == "error" for e in writes)
+    assert all("token" not in json.dumps(e).lower() for e in writes)
+
+
+def test_write_audit_does_not_record_body_or_tokens(
+    auth_initialized_app, admin_headers, auth_dataset,
+):
+    client, _ = auth_initialized_app
+    marker = "super-secret-body-marker"
+    r = client.post(
+        f"/api/datasets/{auth_dataset}/services/generic",
+        json={"name": "leak-check", "description": marker},
+        headers=admin_headers,
+    )
+    assert r.status_code == 200, r.text
+    from a2x_registry.auth.deps import get_auth_store
+    store = get_auth_store()
+    assert store is not None
+    raw = (store.data_dir / "audit.log").read_text(encoding="utf-8")
+    assert marker not in raw
+    assert "Bearer " not in raw
