@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from a2x_registry.common.errors import (
     LLMNotConfiguredError,
     TaxonomyUnavailableError,
 )
+from a2x_registry.auth.deps import get_auth_store
 from a2x_registry.auth.router import router as auth_router
 from a2x_registry.heartbeat.router import router as heartbeat_router
 from a2x_registry.cluster.router import router as cluster_router
@@ -63,6 +65,56 @@ app.include_router(image_router)
 # assembly; when not assembled, _resolve_service in the router returns
 # 404 (same fallback semantics as heartbeat/cluster/image).
 app.include_router(instance_router)
+
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _audit_write_request(request: Request, request_id: str, status_code: int) -> None:
+    """Record one mutating registry request in the existing JSONL audit log.
+
+    Only route metadata is recorded — never the request body, Authorization
+    header, or full query string — so tokens and service payloads cannot leak
+    into ``audit.log``. Auth endpoints keep their existing detailed events.
+    """
+    path = request.url.path
+    if not path.startswith("/api/") or path.startswith("/api/auth/"):
+        return
+    store = get_auth_store()
+    if store is None:
+        return
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", path)
+    path_params = request.scope.get("path_params") if isinstance(request.scope.get("path_params"), dict) else {}
+    dataset = path_params.get("dataset") if isinstance(path_params.get("dataset"), str) else None
+    state = request.state
+    store.audit(
+        "registry.write",
+        request_id=request_id,
+        principal_id=getattr(state, "principal_id", None),
+        principal_role=getattr(state, "principal_role", None),
+        method=request.method,
+        route=route_path,
+        path=path,
+        dataset=dataset,
+        status_code=status_code,
+        result="success" if status_code < 400 else "error",
+    )
+
+
+@app.middleware("http")
+async def audit_write_requests(request: Request, call_next):
+    """Attach request IDs and audit every registry write (4xx/5xx included)."""
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    try:
+        response = await call_next(request)
+    except Exception:
+        if request.method in _WRITE_METHODS:
+            _audit_write_request(request, request_id, 500)
+        raise
+    response.headers.setdefault("X-Request-ID", request_id)
+    if request.method in _WRITE_METHODS:
+        _audit_write_request(request, request_id, response.status_code)
+    return response
 
 
 @app.exception_handler(FeatureNotInstalledError)

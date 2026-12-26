@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
+| [AgentRegistry/a2x_registry](#module-AgentRegistry-a2x_registry) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -25,6 +26,14 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1855_a2a_list_tasks](F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](../designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
 | [F_20261215_1731_a2a_sqlite](F_20261215_1731_a2a_sqlite.md) | F | A2A SQLite 任务存储 | YiyangShao | [D-20261215-1705-a2a-sqlite-task-store](../designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) |
+
+<a id="module-AgentRegistry-a2x_registry"></a>
+
+## AgentRegistry/a2x_registry
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1702_a2x_write_audit](F_20261226_1702_a2x_write_audit.md) | F | A2X Registry 写操作审计日志覆盖 | xieyuantao7 | 无独立 D：无独立设计；扩展现有 AuthStore JSONL audit.log 与 FastAPI 中间件，不改变既有认证/授权语义。 |
 
 <a id="module-MCP-cpp-sdk"></a>
 
