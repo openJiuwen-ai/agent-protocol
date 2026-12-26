@@ -815,6 +815,7 @@ AdaptiveStrategy(
     rpm_threshold: int = 10,              # RPM阈值
     exploration_ratio: float = 0.1,       # 探索比例
     session_cleanup_interval: float = 60.0,  # 会话清理间隔（秒）
+    session_ttl: float = 1800,               # 会话亲和 TTL（秒）
     w_health: float = 1.0,                # 健康状态权重
     w_token: float = 0.5,                 # Token配额权重
     w_rpm: float = 0.3,                   # RPM配额权重
@@ -831,8 +832,23 @@ score = w_health * health_score
 ```
 
 **特性**:
-- 支持会话亲和性（30分钟TTL）
-- 自动清理过期会话
+- 支持会话亲和性（默认 30 分钟 TTL，可配置 `session_ttl`）
+- 读取时校验 TTL，自动清理过期会话
+
+### `SessionAffinityStrategy`
+
+通用会话亲和包装策略，把原本只在 `AdaptiveStrategy` 内提供的会话亲和能力复用到其他内置策略。命中同一 `session_id` 且历史部署仍可用时直接复用该部署；否则交给内部策略选择并刷新映射；未传 `session_id` 时完全透传内部策略。
+
+```python
+SessionAffinityStrategy(
+    inner: RoutingStrategy,
+    state: Optional[LocalRouterState] = None,
+    session_ttl: float = 1800,
+    cleanup_interval: float = 60.0,
+)
+```
+
+`state` 未显式传入时复用内部策略的 `state`；两者均无时创建独立 `LocalRouterState`。命中亲和前会先经内部策略的 `filter_candidates()` 过滤候选（`tag-based` / `tag-filtered` 已实现，避免同会话切换标签时被旧映射绕过），读取时按 `session_ttl` 即时淘汰过期映射；同时透传内部策略的 `strict_fallback_errors` / `fallback_to_first_on_empty_selection` 语义属性。`on_success`/`on_failure` 原样委托内部策略。
 
 ---
 
@@ -846,6 +862,9 @@ score = w_health * health_score
 def create_strategy(
     strategy_type: Union[StrategyType, str],
     state: Optional[LocalRouterState] = None,
+    session_affinity: bool = False,
+    session_ttl: float = 1800.0,
+    affinity_cleanup_interval: float = 60.0,
     **kwargs
 ) -> RoutingStrategy
 ```
@@ -856,6 +875,9 @@ def create_strategy(
 |------|------|------|
 | `strategy_type` | `StrategyType` | 策略类型 |
 | `state` | `LocalRouterState` | 状态管理实例（部分策略必需） |
+| `session_affinity` | `bool` | 为内置策略启用 `SessionAffinityStrategy` 包装；`adaptive` 已内置会话亲和，直接返回原实例 |
+| `session_ttl` | `float` | 会话亲和 TTL（秒），默认 1800；`adaptive` 同样应用 |
+| `affinity_cleanup_interval` | `float` | 惰性清理过期会话的间隔（秒），默认 60；`adaptive` 同样应用 |
 | `**kwargs` | Any | 策略特定参数 |
 
 **策略类型**:

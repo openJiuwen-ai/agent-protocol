@@ -32,24 +32,31 @@ class TagFilteredStrategy(RoutingStrategy):
     def _request_fallback_tag(self) -> Optional[str]:
         return str(self.fallback_tag) if self.fallback_tag else None
 
+    def filter_candidates(
+        self,
+        deployments: List["Deployment"],
+        context: "RoutingContext",
+    ) -> List["Deployment"]:
+        if not deployments:
+            return []
+        fallback_tag = self._request_fallback_tag()
+        if not fallback_tag:
+            return deployments
+        return [
+            deployment
+            for deployment in deployments
+            if deployment.fallback_tag == fallback_tag
+        ]
+
     async def select_deployment(
         self,
         deployments: List["Deployment"],
         context: "RoutingContext",
     ) -> Optional["Deployment"]:
-        if not deployments:
+        candidates = self.filter_candidates(deployments, context)
+        if not candidates:
             return None
-
-        fallback_tag = self._request_fallback_tag()
-        if fallback_tag:
-            deployments = [
-                deployment
-                for deployment in deployments
-                if deployment.fallback_tag == fallback_tag
-            ]
-        if not deployments:
-            return None
-        return await self.fallback_strategy.select_deployment(deployments, context)
+        return await self.fallback_strategy.select_deployment(candidates, context)
 
     def on_success(self, deployment: "Deployment", latency: float, tokens: int) -> None:
         self.fallback_strategy.on_success(deployment, latency, tokens)
