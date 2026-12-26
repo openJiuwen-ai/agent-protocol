@@ -116,6 +116,18 @@ Intent 使用 action 白名单、参数约束和可选执行策略：
 
 参数约束中，`"*"` 允许任意参数；`{}` 不允许参数；对象字段值可为精确值、`"*"` 或大小写敏感 glob。对象默认拒绝未声明字段，除非设置 `allowExtraParams: true`。多个同名 action 按 OR 匹配。
 
+### Intent Token 委托（scope 衰减）
+
+已签发的 Intent Token 可以派生受限子 Token：子 Token 保留父 `mandateId`/`subject`/`user`，额外携带并签名 `parentTokenId`（指向父 `tokenId`）。派生时强制校验只能收紧、不能放宽：
+
+- `actions` 必须来自父 Token 的动作集合（可按名称删除，不能新增）；参数的父约束键必须全部保留，`"*"` 之外的值只能等价或收紧，父 `allowExtraParams=false` 时子不能改为 `true`；
+- `executionPolicy.maxExecutions` 若父 Token 有限制则子必须 `<=` 父上限；父无限制时可为子新增正整数上限；
+- `expireAt` 必须不晚于父 Token（可用 `validitySeconds` 计算，但同样不得越过父到期时间）；
+- 父 Token 必须先通过类型/算法/签名/keyId/有效期校验；任一维度放宽或父 Token 非法时 fail-closed 拒绝；
+- 旧 Token 无 `parentTokenId` 时签名输入与验证行为保持不变；验证时可传 `expected_parent_token_id` 校验委托来源。
+
+SDK 入口为 `a4p.derive_intent_token(parent_token, ...)`，A4P Server 对应 `A4PServer.derive_intent_token()` 与 HTTP `POST /a4p/v1/intent-tokens/derive`（请求 `parentToken`，可选 `actions`/`executionPolicy`/`expireAt`/`validitySeconds`，返回 `{"token": ...}`）。
+
 ### 流程
 
 ```mermaid
@@ -255,6 +267,7 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 | `/a4p/v1/intent-authorizations/prepare` | Agent | 创建 Intent pending，返回 mandate 和 signing options。 |
 | `/a4p/v1/intent-authorizations/complete` | Agent | 验证并消费 Intent pending，签发 token。 |
 | `/a4p/v1/intent-tokens/verify` | Tool Server | 验证 token 与当前调用。 |
+| `/a4p/v1/intent-tokens/derive` | Agent / Tool Server | 从有效父 Intent Token 派生只能收紧权限的子 Token。 |
 | `/a4p/v1/user-credentials/ed25519/register` | 凭据注册客户端 | 一次注册 Ed25519 OKP JWK。 |
 | `/a4p/v1/user-credentials/webauthn/register/options` | 凭据注册客户端 | 获取注册 options 并转发给 User Authorizer。 |
 | `/a4p/v1/user-credentials/webauthn/register/verify` | 凭据注册客户端 | 转发 registration credential，由 Server 验证并保存。 |
