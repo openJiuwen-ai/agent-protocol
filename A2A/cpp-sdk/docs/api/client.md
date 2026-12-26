@@ -18,6 +18,21 @@ A2A::AgentCard card = cardFuture.get();
 
 构造参数 `httpKwargs` 为**预留参数**：当前版本的发现请求不携带这些 headers（传入值被忽略），待后续版本接入；请勿依赖其生效。
 
+### Agent Card 签名校验（可选）
+
+A2A v1.0.1 允许 Agent Card 使用 JWS 签名。通过 `AgentCardSignatureConfig` 开启校验后，发现请求会解析 `signatures`，并对响应原始 JSON 文档（保留未建模字段，去除 `signatures` 后）按 RFC 8785 (JCS) 规范化验签；至少一个签名使用受信任公钥（按 `kid` 匹配）且算法受支持（`ES256` / `EdDSA`）才接受该 Card，否则发现失败且不写入缓存。默认关闭以保持兼容。
+
+```cpp
+A2A::Client::AgentCardSignatureConfig signatureConfig;
+signatureConfig.requireSignature = true;
+signatureConfig.trustedKeys["key-1"] = "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----";
+
+auto resolver = A2A::Client::HttpCardResolverBuilder::Build(
+    baseUrl, "/.well-known/agent-card.json", {}, cacheConfig, signatureConfig);
+```
+
+`requireSignature=true` 时 `trustedKeys` 不能为空，否则 `Build()` 返回 `nullptr`；`jku` 不会自动远程拉取，公钥必须通过可信配置提供。校验失败返回发现错误且不缓存未验证 Card。
+
 `GetAgentCard` 可选参数：相对路径与发现超时（秒）：
 
 ```cpp

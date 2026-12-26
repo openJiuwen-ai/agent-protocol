@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "client/a2a_card_resolver.h"
+#include "client/agent_card_signature.h"
 #include "types.h"
 
 namespace A2A::Client {
@@ -58,6 +59,20 @@ public:
      */
     static std::shared_ptr<A2ACardResolver> Build(std::string baseUrl, std::string agentCardPath,
         const std::map<std::string, std::string>& httpKwargs = {}, const CardCacheConfig& cacheConfig = {});
+
+    /**
+     * @brief Build an HTTP card resolver with optional Agent Card signature verification.
+     * @param[in] baseUrl         Server base URL.
+     * @param[in] agentCardPath   Path to the agent card.
+     * @param[in] httpKwargs      Extra HTTP headers (name/value) applied to discovery requests.
+     * @param[in] cacheConfig     TTL cache configuration (default: disabled).
+     * @param[in] signatureConfig Optional JWS verification config; requires at least one
+     *            trusted key when requireSignature is true.
+     * @return Shared pointer to the created resolver, or nullptr on invalid config.
+     */
+    static std::shared_ptr<A2ACardResolver> Build(std::string baseUrl, std::string agentCardPath,
+        const std::map<std::string, std::string>& httpKwargs, const CardCacheConfig& cacheConfig,
+        const AgentCardSignatureConfig& signatureConfig);
 };
 
 } // namespace A2A::Client

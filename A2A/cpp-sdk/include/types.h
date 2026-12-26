@@ -623,6 +623,12 @@ struct AgentCard {
 
     std::optional<std::string> category;
     std::optional<std::string> extension;
+    /**
+     * @brief Original JSON document parsed from a transport response.
+     * @note Preserved for Agent Card JWS verification so unknown/omitted fields
+     *       participate in JCS canonicalization; never serialized by to_json().
+     */
+    std::optional<std::string> rawDocument;
 };
 
 } // namespace A2A

@@ -25,6 +25,7 @@ generated: true
 |---|---|---|---|---|
 | [F_20261209_1855_a2a_list_tasks](F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](../designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
 | [F_20261215_1731_a2a_sqlite](F_20261215_1731_a2a_sqlite.md) | F | A2A SQLite 任务存储 | YiyangShao | [D-20261215-1705-a2a-sqlite-task-store](../designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) |
+| [F_20261226_1552_a2a_card_jws](F_20261226_1552_a2a_card_jws.md) | F | A2A Agent Card JWS 签名校验 | xieyuantao7 | 无独立 D：基于 A2A v1.0.1 §8.4 与既有 AgentCardSignature 数据结构增加可选 JWS 校验，默认关闭不改变既有发现行为。 |
 
 <a id="module-MCP-cpp-sdk"></a>
 
