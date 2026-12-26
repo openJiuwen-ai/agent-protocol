@@ -359,7 +359,7 @@ TEST_F(ServerImplTest, CreateStreamEmitter_PreservesNumericIdForBothResponseMode
     }
 }
 
-TEST_F(ServerImplTest, HandleStreamingRequest_MessageStream_WhenMessageInvalid_WritesInternalError)
+TEST_F(ServerImplTest, HandleStreamingRequest_MessageStream_WhenMessageInvalid_WritesInvalidParams)
 {
     NiceMock<MockTransportEmitter> emitter;
 
@@ -377,7 +377,7 @@ TEST_F(ServerImplTest, HandleStreamingRequest_MessageStream_WhenMessageInvalid_W
         .WillOnce(Invoke([&](const std::string& s) {
             json out = json::parse(s);
             EXPECT_TRUE(out.contains("error"));
-            EXPECT_EQ(out["error"]["code"], static_cast<int>(A2AErrorCode::JSONRPC_INTERNAL_ERROR));
+            EXPECT_EQ(out["error"]["code"], static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
         }));
 
     EXPECT_CALL(emitter, WriteDone()).Times(1);
@@ -498,7 +498,31 @@ TEST_F(ServerImplTest, Start_RegisteredRpcHandler_HandlesInvalidJson)
 
     json out = json::parse(resp);
     EXPECT_TRUE(out.contains("error"));
-    EXPECT_EQ(out["error"]["code"], static_cast<int>(A2AErrorCode::JSONRPC_INTERNAL_ERROR));
+    EXPECT_EQ(out["error"]["code"], static_cast<int>(A2AErrorCode::JSONRPC_PARSE_ERROR));
+}
+
+TEST_F(ServerImplTest, Start_RegisteredRpcHandler_HandlesNonObjectJson)
+{
+    EXPECT_CALL(*mockTransport, SetRpcHandler(_))
+        .WillOnce(Invoke([&](Transport::ServerTransportRpcHandler handler) {
+            mockTransport->rpcHandler = std::move(handler);
+        }));
+    EXPECT_CALL(*mockTransport, SetCardHandler(_))
+        .WillOnce(Invoke([&](Transport::ServerTransportCardHandler handler) {
+            mockTransport->cardHandler = std::move(handler);
+        }));
+    EXPECT_CALL(*mockTransport, Start()).WillOnce(Return(0));
+    ASSERT_EQ(server->Start(), 0);
+
+    std::shared_ptr<Transport::TransportEmitter> emitter;
+    for (const char* body : {"[]", "\"abc\"", "123", "null", "true"}) {
+        std::string resp;
+        mockTransport->rpcHandler(body, resp, emitter);
+        const json out = json::parse(resp);
+        EXPECT_TRUE(out.contains("error"));
+        EXPECT_EQ(out["error"]["code"], static_cast<int>(A2AErrorCode::JSONRPC_INVALID_REQUEST));
+        EXPECT_TRUE(out["id"].is_null());
+    }
 }
 
 TEST_F(ServerImplTest, Start_RegisteredCardHandler_ReturnsCardResponse)

@@ -74,6 +74,43 @@ ServerImpl::~ServerImpl()
     transport_.reset();
 }
 
+void ServerImpl::HandleRpcRequest(const std::string& reqBody, std::string& respBody,
+    const std::shared_ptr<Transport::TransportEmitter>& emitter)
+{
+    if (!started_.load()) {
+        A2A_LOG(A2A_LOG_LEVEL::WARN, "Server stopped, will not process request");
+        return;
+    }
+    json req;
+    try {
+        req = json::parse(reqBody);
+    } catch (const json::parse_error& e) {
+        A2A_LOG(A2A_LOG_LEVEL::ERROR, std::string("Parse request failed: ") + e.what());
+        respBody = MakeError(nullptr, static_cast<int>(A2AErrorCode::JSONRPC_PARSE_ERROR),
+            std::string("Parse error: ") + e.what()).dump();
+        return;
+    }
+    try {
+        const std::string method = req.value(JSON_FIELD_METHOD, "");
+        if (IsSupportedStreamingMethod(method)) {
+            HandleStreamingRequest(req, method, emitter);
+        } else {
+            HandleNonStreamingRequest(req, reqBody, respBody, method, emitter);
+        }
+    } catch (const nlohmann::json::exception& e) {
+        A2A_LOG(A2A_LOG_LEVEL::ERROR, std::string("Invalid request: ") + e.what());
+        const json id = req.is_object() ? req.value(JSON_FIELD_ID, json(nullptr)) : json(nullptr);
+        respBody = MakeError(id, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_REQUEST), e.what()).dump();
+    } catch (const std::exception& e) {
+        if (!respBody.empty()) {
+            return;
+        }
+        A2A_LOG(A2A_LOG_LEVEL::ERROR, std::string("Parse request failed: ") + e.what());
+        respBody = MakeError(nullptr, static_cast<int>(A2AErrorCode::JSONRPC_INTERNAL_ERROR),
+            std::string("Internal error: ") + e.what()).dump();
+    }
+}
+
 int ServerImpl::Start()
 {
     if (started_.load()) {
@@ -87,29 +124,7 @@ int ServerImpl::Start()
     transport_->SetRpcHandler(
         [this](const std::string& reqBody, std::string& respBody,
             std::shared_ptr<Transport::TransportEmitter> emitter) {
-        if (!started_.load()) {
-            A2A_LOG(A2A_LOG_LEVEL::WARN, "Server stopped, will not process request");
-            return;
-        }
-        try {
-            const auto req = json::parse(reqBody);
-            if (const std::string method = req.value(JSON_FIELD_METHOD, ""); IsSupportedStreamingMethod(method)) {
-                HandleStreamingRequest(req, method, emitter);
-            } else {
-                HandleNonStreamingRequest(req, reqBody, respBody, method, emitter);
-            }
-        } catch (const std::exception& e) {
-            // For non-streaming requests, set error in response body
-            A2A_LOG(A2A_LOG_LEVEL::ERROR, std::string("Parse request failed: ") + e.what());
-            if (!respBody.empty()) {
-                return;
-            }
-            auto err = json{{JSON_FIELD_JSONRPC, JSON_VERSION},
-                            {JSON_FIELD_ID, nullptr},
-                            {JSON_FIELD_ERROR, {{"code", static_cast<int>(A2AErrorCode::JSONRPC_INTERNAL_ERROR)},
-                                {"message", std::string("Internal error: ") + e.what()}}}};
-            respBody = err.dump();
-        }
+        HandleRpcRequest(reqBody, respBody, emitter);
     });
 
     transport_->SetCardHandler([this](const std::string& /* req_body */, std::string& resp_body) {
