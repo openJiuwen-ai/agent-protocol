@@ -147,6 +147,8 @@ async def authorize(
             detail=str(exc),
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+    request.state.principal_id = ctx.principal_id
+    request.state.principal_role = ctx.role
 
     # Namespace check (admin short-circuits)
     if dataset is not None and not ctx.is_admin:
@@ -208,6 +210,7 @@ async def require_admin(
 
 
 async def require_admin_strict(
+    request: Request,
     authorization: Optional[str] = Header(default=None),
 ) -> AuthContext:
     """Admin authentication that BYPASSES per-namespace gating.
@@ -242,6 +245,8 @@ async def require_admin_strict(
             status_code=401, detail=str(exc),
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+    request.state.principal_id = ctx.principal_id
+    request.state.principal_role = ctx.role
     if not ctx.is_admin:
         store.audit(
             "permission.denied", reason="admin_required",

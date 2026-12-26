@@ -189,6 +189,8 @@ async def create_dataset(
             ctx = store.authenticate(token)
         except AuthenticationError as exc:
             raise HTTPException(401, str(exc), headers={"WWW-Authenticate": "Bearer"}) from exc
+        request.state.principal_id = ctx.principal_id
+        request.state.principal_role = ctx.role
         if not ctx.is_admin:
             store.audit("permission.denied", reason="admin_required",
                         principal_id=ctx.principal_id, role=ctx.role)
