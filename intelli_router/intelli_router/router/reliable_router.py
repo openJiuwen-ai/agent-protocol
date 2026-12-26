@@ -63,7 +63,9 @@ class ReliableRouter(BaseRouter):
     # （adaptive 的 session 亲和、tag 系列的标签匹配），不属于 provider
     # 请求体。合并 request_defaults 与 request_kwargs 时统一剔除，
     # 避免随请求发给上游（严格网关会对未知字段返回 400）。
-    _ROUTING_INTERNAL_KEYS = frozenset({"session_id", "tags"})
+    _ROUTING_INTERNAL_KEYS = frozenset(
+        {"session_id", "tags", "use_cache", "cache_ttl", "_cache_outcome"}
+    )
 
     def __init__(
         self,
@@ -75,6 +77,7 @@ class ReliableRouter(BaseRouter):
         enable_health_check: bool = False,
         health_check_interval: float = 300,
         cache: Optional[LocalCache] = None,
+        enable_cache: bool = False,
         event_bus: Optional[EventBus] = None,
         model_group_id: Optional[str] = None,
         **strategy_kwargs
@@ -84,6 +87,7 @@ class ReliableRouter(BaseRouter):
             num_retries=num_retries,
             timeout=timeout,
             cache=cache,
+            enable_cache=enable_cache,
         )
         # 状态管理
         self.state = LocalRouterState()
@@ -417,6 +421,10 @@ class ReliableRouter(BaseRouter):
         model: str,
         messages: List[Dict[str, str]],
         deployment: Optional[Deployment] = None,
+        *,
+        use_cache: Optional[bool] = None,
+        cache_ttl: Optional[float] = None,
+        _cache_outcome: Optional[Dict[str, Any]] = None,
         **kwargs
     ) -> Any:
         """
@@ -426,10 +434,14 @@ class ReliableRouter(BaseRouter):
             deployment: 显式指定部署（可选）。指定时跳过选路与重试循环，
                 直接转发给 BaseRouter.completion（不参与 state 记账，
                 但保留事件配对，见 _completion_on_deployment）。
+            use_cache: 单次请求覆盖响应缓存开关；None 时使用 router 级 enable_cache
+            cache_ttl: 单次写入缓存的 TTL（秒）
         """
         if deployment is not None:
             return await self._completion_on_deployment(
-                model, messages, deployment, **kwargs
+                model, messages, deployment,
+                use_cache=use_cache, cache_ttl=cache_ttl,
+                _cache_outcome=_cache_outcome, **kwargs
             )
         request_id = RoutingEvent.new_request_id()
         available = self._get_available_deployments(model)
@@ -504,24 +516,31 @@ class ReliableRouter(BaseRouter):
                 request_kwargs = self._request_kwargs_for_deployment(selected, kwargs)
                 start_time = time.time()
                 actual_model = selected.model_name if model == MODEL_WILDCARD else model
+                outcome: Dict[str, Any] = {}
                 response = await super().completion(
                     model=actual_model,
                     messages=messages,
                     deployment=selected,
+                    use_cache=use_cache,
+                    cache_ttl=cache_ttl,
+                    _cache_outcome=outcome,
                     **request_kwargs
                 )
                 end_time = time.time()
                 latency = end_time - start_time
+                cache_hit = bool(outcome.get("hit"))
                 # 自定义 provider 可能返回非 dict 响应：usage 按 0 处理，
                 # 而不是让 AttributeError 被当成部署失败触发冷却重试（review 6）。
                 usage = self._usage_from_response(response)
-                tokens = usage.get("completion_tokens") or 0
-                prompt_tokens = usage.get("prompt_tokens") or 0
-                # router 层是 state 的唯一写入方：延迟/token 统计统一在此更新。
-                # 不再调用 strategy.on_success——避免按旧契约在回调内转发
-                # state 更新的自定义策略造成双重计数。自定义策略需要路由
-                # 状态时直接读共享的 router.state。
-                self.state.on_success(selected.id, latency, tokens)
+                if cache_hit:
+                    tokens = 0
+                    prompt_tokens = 0
+                else:
+                    tokens = usage.get("completion_tokens") or 0
+                    prompt_tokens = usage.get("prompt_tokens") or 0
+                    # router 层是 state 的唯一写入方：延迟/token 统计统一在此更新。
+                    # 缓存命中不更新部署延迟/token，避免污染路由评分与配额。
+                    self.state.on_success(selected.id, latency, tokens)
                 context.set_success(selected, response)
                 route_metadata = self._route_metadata(
                     selected,
@@ -531,6 +550,7 @@ class ReliableRouter(BaseRouter):
                         if context.error
                         else {}
                     ),
+                    **({"cache_hit": True} if cache_hit else {}),
                 )
 
                 await self.event_bus.emit(RoutingEvent(
@@ -633,6 +653,10 @@ class ReliableRouter(BaseRouter):
         model: str,
         messages: List[Dict[str, str]],
         deployment: Deployment,
+        *,
+        use_cache: Optional[bool] = None,
+        cache_ttl: Optional[float] = None,
+        _cache_outcome: Optional[Dict[str, Any]] = None,
         **kwargs
     ) -> Any:
         """显式指定部署的直通路径（review 11/16）。
@@ -668,10 +692,14 @@ class ReliableRouter(BaseRouter):
             # 过滤 None 值、剔除路由专用键并做保留键校验——否则同一部署
             # 被"路由到"与被"显式点名"会收到不同的请求体
             request_kwargs = self._request_kwargs_for_deployment(deployment, kwargs)
+            outcome: Dict[str, Any] = {}
             response = await super().completion(
                 model=actual_model,
                 messages=messages,
                 deployment=deployment,
+                use_cache=use_cache,
+                cache_ttl=cache_ttl,
+                _cache_outcome=outcome,
                 **request_kwargs,
             )
         except asyncio.CancelledError:
@@ -708,9 +736,10 @@ class ReliableRouter(BaseRouter):
             ))
             raise
         latency = time.time() - start_time
+        cache_hit = bool(outcome.get("hit"))
         usage = self._usage_from_response(response)
-        tokens = usage.get("completion_tokens") or 0
-        prompt_tokens = usage.get("prompt_tokens") or 0
+        tokens = 0 if cache_hit else (usage.get("completion_tokens") or 0)
+        prompt_tokens = 0 if cache_hit else (usage.get("prompt_tokens") or 0)
         await self.event_bus.emit(RoutingEvent(
             event_type=RoutingEventType.REQUEST_SUCCEEDED,
             request_id=request_id,
@@ -723,7 +752,9 @@ class ReliableRouter(BaseRouter):
             total_tokens=prompt_tokens + tokens,
             attempt=1,
             total_attempts=1,
-            extra=self._route_metadata(deployment, attempt=1),
+            extra=self._route_metadata(
+                deployment, attempt=1, **({"cache_hit": True} if cache_hit else {})
+            ),
         ))
         return response
 
