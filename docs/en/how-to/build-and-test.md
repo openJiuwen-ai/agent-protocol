@@ -61,6 +61,17 @@ pip install -e '.[dev]'
 python -m pytest
 ```
 
+### OPA (`OPA`)
+
+From `OPA/`, check the contracts and examples offline using Python 3.11+ with PyYAML, `jsonschema>=4.18`, and rfc3339-validator.
+
+```bash
+python -B -X utf8 OPA-center/docs/check_contracts.py
+python -B OPA-relay/tests/test_contracts.py
+```
+
+Run the [directory build and Rust tests](../../../OPA/OPA-center/deploy/README.md) only on the server. Deploy the [message relay](../../../OPA/OPA-relay/README.md) separately using Nginx and Nchan.
+
 ### A4P Python SDK (`A4P-python-sdk`, Python ≥ 3.10 + uv)
 
 ```bash

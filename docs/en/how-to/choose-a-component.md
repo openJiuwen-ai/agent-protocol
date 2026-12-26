@@ -11,6 +11,7 @@ This guide helps you choose among the agent-protocol components: locate the comp
 | Access tools, resources, and prompts | MCP C++ SDK | Connect an agent to external capabilities through MCP clients and servers |
 | Delegate work to another agent | A2A C++ SDK | Exchange messages, track tasks, and receive streaming results |
 | Find an appropriate service or collaborator | A2X Registry | Register service metadata, discover capabilities, and coordinate availability |
+| Contact an online agent in your organization | [OPA](../../../OPA/README.md) | Look up a profile and route in the directory, then send a message through the relay |
 | Execute within user-approved boundaries | A4P Python SDK | Obtain verifiable authorization and validate its scope before a protected operation |
 | Authorize and execute payments within an approved intent | A4P Java SDK | Verify the signature chain and enforce payment constraints throughout the execution lifecycle |
 | Run the payment-intent lifecycle on HarmonyOS | A4P ArkTS SDK | Build the signed intent chain and enforce payment constraints inside a HarmonyOS application |
@@ -36,6 +37,7 @@ How to choose: to gate "an agent executing an operation" with user authorization
 | --- | --- |
 | C++ stack, embedded / high-performance scenarios (Linux / macOS) | MCP C++ SDK, A2A C++ SDK |
 | Python server side (≥ 3.10) | A2X Registry, A4P Python SDK |
+| Linux x86_64 server, Rust ≥ 1.91, Nginx, and Nchan | OPA |
 | Python ≥ 3.9, LLM gateway / proxy scenarios | IntelliRouter |
 | JVM server side (JDK ≥ 17, Maven ≥ 3.9) | A4P Java SDK |
 | HarmonyOS applications (DevEco Studio 5.0+, API 12) | A4P ArkTS SDK |

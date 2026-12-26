@@ -1,0 +1,52 @@
+# 在 center.yaml 的 permission 下选择预设，按需覆盖。两套预设的管理员权限相同。
+open:
+  selfRegistration: true
+  defaultUserPermissions: &owner
+    - user.update
+    - user.disable
+    - user.resetPassword
+    - user.delete
+    - user.setDefaultAgent
+    - agent.create
+    - agent.update
+    - agent.delete
+    - profile.create
+    - profile.update
+    - profile.setEnabled
+    - profile.setVisibility
+    - profile.delete
+    - publicKey.revoke
+  allowedUserPermissions: *owner
+  adminPermissions: &admin
+    - user.create
+    - user.update
+    - user.disable
+    - user.resetPassword
+    - user.delete
+    - user.setRole
+    - user.setPermissions
+    - user.setDefaultAgent
+    - agent.create
+    - agent.update
+    - agent.delete
+    - profile.create
+    - profile.update
+    - profile.setEnabled
+    - profile.setVisibility
+    - profile.delete
+    - publicKey.revoke
+
+regulated:
+  selfRegistration: false
+  defaultUserPermissions: [user.update, profile.update]
+  allowedUserPermissions:
+    - user.update
+    - agent.create
+    - agent.update
+    - agent.delete
+    - profile.create
+    - profile.update
+    - profile.setEnabled
+    - profile.setVisibility
+    - profile.delete
+  adminPermissions: *admin

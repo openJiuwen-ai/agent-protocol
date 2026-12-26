@@ -1,0 +1,727 @@
+{
+  "date": "2026-12-25",
+  "binary_sha256": "52cfb4f5e4d1329523c05ff5c7e1a3eeadb8a08860b18cff4a9fb8cef3fa9f7c",
+  "heartbeat_interval_seconds": 30,
+  "body_chars_per_direction": 200,
+  "runs": [
+    {
+      "drivers": 1,
+      "users": 4000,
+      "seconds": 90,
+      "stages": [
+        {
+          "users": 4000,
+          "active": 0,
+          "duration": 90,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 2.99,
+            "p95": 3.77,
+            "p99": 5.03
+          },
+          "scheduled": 0,
+          "completed": 0,
+          "dialogue_ms": {},
+          "start_lag_ms": {
+            "p50": 0.57,
+            "p95": 1.02,
+            "p99": 1.08
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 0.7,
+          "center_cores": 0.038,
+          "driver_cores": 0.142
+        },
+        {
+          "users": 4000,
+          "active": 400,
+          "duration": 90,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 3.19,
+            "p95": 22.04,
+            "p99": 36.81
+          },
+          "scheduled": 600,
+          "completed": 600,
+          "dialogue_ms": {
+            "p50": 71.05,
+            "p95": 81.5,
+            "p99": 112.03
+          },
+          "start_lag_ms": {
+            "p50": 0.58,
+            "p95": 1.06,
+            "p99": 2.4
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 0.9,
+          "center_cores": 0.393,
+          "driver_cores": 0.245
+        },
+        {
+          "users": 4000,
+          "active": 1000,
+          "duration": 90,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 4.22,
+            "p95": 36.42,
+            "p99": 96.37
+          },
+          "scheduled": 1500,
+          "completed": 1500,
+          "dialogue_ms": {
+            "p50": 71.56,
+            "p95": 88.23,
+            "p99": 264.84
+          },
+          "start_lag_ms": {
+            "p50": 0.6,
+            "p95": 1.39,
+            "p99": 3.21
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 35.1,
+          "center_cores": 0.951,
+          "driver_cores": 0.391
+        },
+        {
+          "users": 4000,
+          "active": 2000,
+          "duration": 90,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 11925,
+          "heartbeat_ms": {
+            "p50": 7667.99,
+            "p95": 15826.06,
+            "p99": 17661.04
+          },
+          "scheduled": 3000,
+          "completed": 1905,
+          "dialogue_ms": {
+            "p50": 5313.78,
+            "p95": 9744.22,
+            "p99": 10486.58
+          },
+          "start_lag_ms": {
+            "p50": 4713.41,
+            "p95": 11495.44,
+            "p99": 13714.32
+          },
+          "errors": {
+            "dialogue:ReadError": 27,
+            "heartbeat:ReadError": 21,
+            "dialogue:Query INTERNAL_ERROR": 2,
+            "dialogue:TimeoutError": 1065,
+            "heartbeat:ReportHeartbeat INTERNAL_ERROR": 1,
+            "dialogue:WSS content mismatch": 1,
+            "heartbeat:TimeoutError": 53
+          },
+          "passed": false,
+          "drain_ms": 7146.9,
+          "center_cores": 3.14,
+          "driver_cores": 0.909
+        }
+      ]
+    },
+    {
+      "drivers": 1,
+      "users": 5000,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 5000,
+          "active": 0,
+          "duration": 120,
+          "interval": 30,
+          "wss": 5000,
+          "leases": 5000,
+          "heartbeats": 20000,
+          "heartbeat_ms": {
+            "p50": 2.98,
+            "p95": 3.79,
+            "p99": 5.21
+          },
+          "scheduled": 0,
+          "completed": 0,
+          "dialogue_ms": {},
+          "start_lag_ms": {
+            "p50": 0.54,
+            "p95": 1.02,
+            "p99": 1.08
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 1.1,
+          "center_cores": 0.048,
+          "driver_cores": 0.177
+        },
+        {
+          "users": 5000,
+          "active": 500,
+          "duration": 120,
+          "interval": 30,
+          "wss": 5000,
+          "leases": 5000,
+          "heartbeats": 19995,
+          "heartbeat_ms": {
+            "p50": 3.48,
+            "p95": 36.93,
+            "p99": 58.52
+          },
+          "scheduled": 1000,
+          "completed": 1000,
+          "dialogue_ms": {
+            "p50": 83.92,
+            "p95": 98.4,
+            "p99": 158.28
+          },
+          "start_lag_ms": {
+            "p50": 0.6,
+            "p95": 1.07,
+            "p99": 2.89
+          },
+          "errors": {
+            "heartbeat:ReadError": 5
+          },
+          "passed": false,
+          "drain_ms": 26.7,
+          "center_cores": 0.609,
+          "driver_cores": 0.327
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 4000,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 4000,
+          "active": 1000,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 16000,
+          "heartbeat_ms": {
+            "p50": 4.02,
+            "p95": 23.66,
+            "p99": 37.7
+          },
+          "scheduled": 2000,
+          "completed": 2000,
+          "dialogue_ms": {
+            "p50": 70.89,
+            "p95": 82.62,
+            "p99": 108.61
+          },
+          "start_lag_ms": {
+            "p50": 0.72,
+            "p95": 1.88,
+            "p99": 2.11
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 37.4,
+          "center_cores": 0.942,
+          "driver_cores": [
+            0.112,
+            0.113,
+            0.112,
+            0.112
+          ]
+        },
+        {
+          "users": 4000,
+          "active": 1400,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 16000,
+          "heartbeat_ms": {
+            "p50": 4.67,
+            "p95": 37.24,
+            "p99": 107.1
+          },
+          "scheduled": 2800,
+          "completed": 2800,
+          "dialogue_ms": {
+            "p50": 72.8,
+            "p95": 83.48,
+            "p99": 94.65
+          },
+          "start_lag_ms": {
+            "p50": 0.71,
+            "p95": 1.86,
+            "p99": 2.08
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 48,
+          "center_cores": 1.304,
+          "driver_cores": [
+            0.134,
+            0.136,
+            0.139,
+            0.135
+          ]
+        },
+        {
+          "users": 4000,
+          "active": 1600,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4000,
+          "leases": 4000,
+          "heartbeats": 16000,
+          "heartbeat_ms": {
+            "p50": 6.66,
+            "p95": 85.63,
+            "p99": 232.42
+          },
+          "scheduled": 3200,
+          "completed": 3198,
+          "dialogue_ms": {
+            "p50": 81.79,
+            "p95": 98.76,
+            "p99": 162.22
+          },
+          "start_lag_ms": {
+            "p50": 0.69,
+            "p95": 1.79,
+            "p99": 2.1
+          },
+          "errors": {
+            "dialogue:ReadError": 2
+          },
+          "passed": false,
+          "drain_ms": 25.2,
+          "center_cores": 1.396,
+          "driver_cores": [
+            0.214,
+            0.208,
+            0.21,
+            0.209
+          ]
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 2000,
+      "seconds": 180,
+      "stages": [
+        {
+          "users": 2000,
+          "active": 2000,
+          "duration": 180,
+          "interval": 30,
+          "wss": 2000,
+          "leases": 2000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 3.63,
+            "p95": 5.11,
+            "p99": 9.26
+          },
+          "scheduled": 6000,
+          "completed": 6000,
+          "dialogue_ms": {
+            "p50": 24.54,
+            "p95": 36.89,
+            "p99": 46.89
+          },
+          "start_lag_ms": {
+            "p50": 0.69,
+            "p95": 1.36,
+            "p99": 2.03
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 19.4,
+          "center_cores": 0.408,
+          "driver_cores": [
+            0.145,
+            0.145,
+            0.149,
+            0.146
+          ]
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 5000,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 5000,
+          "active": 250,
+          "duration": 120,
+          "interval": 30,
+          "wss": 5000,
+          "leases": 5000,
+          "heartbeats": 20000,
+          "heartbeat_ms": {
+            "p50": 3.36,
+            "p95": 22.57,
+            "p99": 37.71
+          },
+          "scheduled": 500,
+          "completed": 500,
+          "dialogue_ms": {
+            "p50": 83.36,
+            "p95": 95.89,
+            "p99": 122.7
+          },
+          "start_lag_ms": {
+            "p50": 0.65,
+            "p95": 1.59,
+            "p99": 2.03
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 3.8,
+          "center_cores": 0.334,
+          "driver_cores": [
+            0.068,
+            0.068,
+            0.068,
+            0.067
+          ]
+        },
+        {
+          "users": 5000,
+          "active": 500,
+          "duration": 120,
+          "interval": 30,
+          "wss": 5000,
+          "leases": 5000,
+          "heartbeats": 20000,
+          "heartbeat_ms": {
+            "p50": 3.56,
+            "p95": 36.83,
+            "p99": 56.28
+          },
+          "scheduled": 1000,
+          "completed": 1000,
+          "dialogue_ms": {
+            "p50": 82.58,
+            "p95": 91.61,
+            "p99": 100.42
+          },
+          "start_lag_ms": {
+            "p50": 0.63,
+            "p95": 1.62,
+            "p99": 2.03
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 18.9,
+          "center_cores": 0.609,
+          "driver_cores": [
+            0.085,
+            0.085,
+            0.085,
+            0.084
+          ]
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 3000,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 3000,
+          "active": 2200,
+          "duration": 120,
+          "interval": 30,
+          "wss": 3000,
+          "leases": 3000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 4.49,
+            "p95": 25.18,
+            "p99": 56.59
+          },
+          "scheduled": 4400,
+          "completed": 4400,
+          "dialogue_ms": {
+            "p50": 56.33,
+            "p95": 72.93,
+            "p99": 81.62
+          },
+          "start_lag_ms": {
+            "p50": 0.69,
+            "p95": 1.72,
+            "p99": 2.12
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 21.7,
+          "center_cores": 1.243,
+          "driver_cores": [
+            0.186,
+            0.183,
+            0.184,
+            0.189
+          ]
+        },
+        {
+          "users": 3000,
+          "active": 2400,
+          "duration": 120,
+          "interval": 30,
+          "wss": 3000,
+          "leases": 3000,
+          "heartbeats": 12000,
+          "heartbeat_ms": {
+            "p50": 4.49,
+            "p95": 24.38,
+            "p99": 82.39
+          },
+          "scheduled": 4800,
+          "completed": 4800,
+          "dialogue_ms": {
+            "p50": 56.78,
+            "p95": 70.19,
+            "p99": 86.15
+          },
+          "start_lag_ms": {
+            "p50": 0.71,
+            "p95": 1.63,
+            "p99": 2.05
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 23.7,
+          "center_cores": 1.411,
+          "driver_cores": [
+            0.187,
+            0.186,
+            0.187,
+            0.187
+          ]
+        },
+        {
+          "users": 3000,
+          "active": 2600,
+          "duration": 120,
+          "interval": 30,
+          "wss": 3000,
+          "leases": 3000,
+          "heartbeats": 11999,
+          "heartbeat_ms": {
+            "p50": 11.26,
+            "p95": 134.26,
+            "p99": 933.65
+          },
+          "scheduled": 5200,
+          "completed": 5200,
+          "dialogue_ms": {
+            "p50": 72.28,
+            "p95": 98.85,
+            "p99": 206.04
+          },
+          "start_lag_ms": {
+            "p50": 0.71,
+            "p95": 1.78,
+            "p99": 2.16
+          },
+          "errors": {
+            "heartbeat:RemoteProtocolError": 1
+          },
+          "passed": false,
+          "drain_ms": 69.7,
+          "center_cores": 2.057,
+          "driver_cores": [
+            0.278,
+            0.277,
+            0.282,
+            0.277
+          ]
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 4400,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 4400,
+          "active": 800,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4400,
+          "leases": 4400,
+          "heartbeats": 17600,
+          "heartbeat_ms": {
+            "p50": 3.77,
+            "p95": 22.94,
+            "p99": 37.13
+          },
+          "scheduled": 1600,
+          "completed": 1600,
+          "dialogue_ms": {
+            "p50": 74.8,
+            "p95": 86.98,
+            "p99": 91.67
+          },
+          "start_lag_ms": {
+            "p50": 0.67,
+            "p95": 1.39,
+            "p99": 2.02
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 37.5,
+          "center_cores": 0.836,
+          "driver_cores": [
+            0.101,
+            0.102,
+            0.101,
+            0.101
+          ]
+        },
+        {
+          "users": 4400,
+          "active": 1000,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4400,
+          "leases": 4400,
+          "heartbeats": 17600,
+          "heartbeat_ms": {
+            "p50": 4,
+            "p95": 23.39,
+            "p99": 37.13
+          },
+          "scheduled": 2000,
+          "completed": 2000,
+          "dialogue_ms": {
+            "p50": 73.7,
+            "p95": 82.93,
+            "p99": 113.92
+          },
+          "start_lag_ms": {
+            "p50": 0.66,
+            "p95": 1.46,
+            "p99": 2
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 40.6,
+          "center_cores": 1.026,
+          "driver_cores": [
+            0.112,
+            0.113,
+            0.111,
+            0.111
+          ]
+        },
+        {
+          "users": 4400,
+          "active": 1200,
+          "duration": 120,
+          "interval": 30,
+          "wss": 4400,
+          "leases": 4400,
+          "heartbeats": 17598,
+          "heartbeat_ms": {
+            "p50": 6.87,
+            "p95": 41.43,
+            "p99": 131.98
+          },
+          "scheduled": 2400,
+          "completed": 2399,
+          "dialogue_ms": {
+            "p50": 87.48,
+            "p95": 100.33,
+            "p99": 127.41
+          },
+          "start_lag_ms": {
+            "p50": 0.66,
+            "p95": 1.53,
+            "p99": 2.03
+          },
+          "errors": {
+            "heartbeat:ReadError": 2,
+            "dialogue:ReadError": 1
+          },
+          "passed": false,
+          "drain_ms": 65.4,
+          "center_cores": 1.302,
+          "driver_cores": [
+            0.188,
+            0.186,
+            0.184,
+            0.184
+          ]
+        }
+      ]
+    },
+    {
+      "drivers": 4,
+      "users": 2600,
+      "seconds": 120,
+      "stages": [
+        {
+          "users": 2600,
+          "active": 2600,
+          "duration": 120,
+          "interval": 30,
+          "wss": 2600,
+          "leases": 2600,
+          "heartbeats": 10400,
+          "heartbeat_ms": {
+            "p50": 4.08,
+            "p95": 21.76,
+            "p99": 24.37
+          },
+          "scheduled": 5200,
+          "completed": 5200,
+          "dialogue_ms": {
+            "p50": 49.85,
+            "p95": 66.58,
+            "p99": 81.23
+          },
+          "start_lag_ms": {
+            "p50": 0.69,
+            "p95": 1.74,
+            "p99": 2.11
+          },
+          "errors": {},
+          "passed": true,
+          "drain_ms": 27,
+          "center_cores": 1.188,
+          "driver_cores": [
+            0.21,
+            0.214,
+            0.219,
+            0.213
+          ]
+        }
+      ]
+    }
+  ]
+}

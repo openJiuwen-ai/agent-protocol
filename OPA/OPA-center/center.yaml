@@ -1,0 +1,14 @@
+listen: "0.0.0.0:443"
+publicUrl: https://center.bank.example/opa/v1/center
+database: /var/lib/opa/center.db
+permission:
+  preset: open
+discovery:
+  modelDir: models/zh-static-v1
+  cursorKeyFile: /run/secrets/opa-cursor
+tls:
+  certFile: /etc/opa/center-chain.pem
+  keyFile: /etc/opa/center-key.pem
+bootstrap:
+  username: admin
+  passwordFile: /run/secrets/opa-admin

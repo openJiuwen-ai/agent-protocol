@@ -19,6 +19,7 @@ agent-protocol/
 │   e2a-python-sdk      E2A 统一信封（内部共享数据包）
 ├── 服务设施 ──────────────────────────────────────────────────
 │   AgentRegistry/      A2X Registry：服务注册、发现与协同
+│   OPA/                组织个人智能体的目录查询与消息转发
 │   intelli_router/     IntelliRouter：LLM 部署池化与智能路由
 └── scripts/            仓库级 CI 构建入口（build-sdk.sh / run-ut.sh）
 ```
@@ -30,6 +31,7 @@ agent-protocol/
 | MCP C++ SDK | 智能体如何使用外部工具 / 资源 / 提示词 | `McpClient` / `McpServer` + Streamable HTTP / stdio 传输 |
 | A2A C++ SDK | 智能体之间如何委派任务、跟踪进度 | Agent Card 发现 + `Task` / `Message` + 流式事件 |
 | A2X Registry | 如何找到合适的服务或协作对象，如何协调可用状态 | 服务卡片 + 状态机（online / busy / offline）+ 预订租约 + 能力目录 |
+| [OPA](../../../OPA/README.md) | Gateway 如何找到组织内的在线助手并向其发消息 | OPA-center 管理名片、公钥和在线绑定，OPA-relay 按连接号转发 |
 | A4P Python SDK | 敏感操作前如何落实可验证的用户授权 | 四角色分离 + Ed25519 / WebAuthn 签名的 Mandate / Token |
 | A4P Java / ArkTS SDK | 支付意图如何在多参与方之间签发、授权与记账 | L1/L2/L3 签名链 + 冻结授权快照 + 只追加账本 |
 | IntelliRouter | 多个 LLM 部署端点如何池化、选路与故障转移 | `Deployment` 池 + 8 种可插拔路由策略 + 健康状态机 |

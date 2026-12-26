@@ -19,6 +19,7 @@ agent-protocol/
 │   e2a-python-sdk      the E2A unified envelope (internal shared package)
 ├── Service facilities ────────────────────────────────────────
 │   AgentRegistry/      A2X Registry: service registration, discovery, coordination
+│   OPA/                directory and message relay for agents in an organization
 │   intelli_router/     IntelliRouter: LLM deployment pooling and intelligent routing
 └── scripts/            repository-level CI build entry points (build-sdk.sh / run-ut.sh)
 ```
@@ -30,6 +31,7 @@ agent-protocol/
 | MCP C++ SDK | How does an agent use external tools / resources / prompts? | `McpClient` / `McpServer` + Streamable HTTP / stdio transports |
 | A2A C++ SDK | How do agents delegate tasks and track progress? | Agent Card discovery + `Task` / `Message` + streaming events |
 | A2X Registry | How do you find a suitable service or collaborator and coordinate availability? | Service cards + state machine (online / busy / offline) + reservation leases + capability catalog |
+| [OPA](../../../OPA/README.md) | How does a gateway find and contact an online agent in its organization? | OPA-center manages profiles, public keys, and active bindings. OPA-relay forwards messages by route. |
 | A4P Python SDK | How do you enforce verifiable user authorization before sensitive operations? | Four separated roles + Ed25519 / WebAuthn-signed Mandates / Tokens |
 | A4P Java / ArkTS SDKs | How are payment intents issued, authorized, and accounted across parties? | L1/L2/L3 signature chain + frozen authorization snapshot + append-only ledger |
 | IntelliRouter | How do you pool, select, and fail over across LLM deployment endpoints? | `Deployment` pool + 8 pluggable routing strategies + health state machine |
