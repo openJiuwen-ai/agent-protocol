@@ -1,0 +1,92 @@
+openapi: 3.1.0
+info:
+  title: OPA-relay 消息转发站点
+  version: 1.1.0
+  description: >-
+    Nginx + Nchan 的两条传输接口。Gateway 主动建立 WSS 收件，通过 HTTPS 向目标连接发布。
+    使用单向 TLS，不向站点提交组织中心凭据。签名帧由两端 Gateway 构造、解析和验证。
+servers:
+  - url: https://opa-ioa.com:9001
+    description: 使用项目私有测试 CA 校验证书。订阅地址为 wss://opa-ioa.com:9001/opa/v1/relay。
+security: []
+tags:
+  - name: Relay
+    description: 在线转发，不保留离线消息。
+paths:
+  /opa/v1/relay:
+    get:
+      operationId: relaySubscribe
+      tags: [Relay]
+      summary: 建立收件连接
+      description: >-
+        标准 HTTP/1.1 WebSocket 升级请求，省略 Sec-WebSocket-Protocol。
+        读取 101 响应中的唯一 OPA-Route。每次重连均换号。
+      responses:
+        '101':
+          description: 已升级。保持当前连接接收 WebSocket 文本消息并响应 ping。
+          headers:
+            OPA-Route:
+              required: true
+              description: 站点为本次连接分配的频道名。
+              schema:
+                $ref: '#/components/schemas/ConnectionRoute'
+        '400':
+          description: 缺少有效升级请求或指定了 WebSocket 子协议。
+        '405':
+          description: 此路径仅允许 GET。
+          headers:
+            Allow:
+              schema:
+                type: string
+                const: GET
+      x-websocket:
+        direction: server-to-client
+        message: 每次推送一条 UTF-8 文本消息，内容为发件方完整请求正文。
+  /opa/v1/relay/{route}:
+    post:
+      operationId: relayPublish
+      tags: [Relay]
+      summary: 向指定连接发布一条消息
+      description: >-
+        直接使用已核验的目标 HTTPS 投递地址。路径参数仅指末段连接号。
+        Nchan 按频道发布，调用方只读 HTTP 状态码。业务回执由接收方另发 POST。
+      parameters:
+        - name: route
+          in: path
+          required: true
+          description: 目标 WSS 的 OPA-Route。
+          schema:
+            $ref: '#/components/schemas/ConnectionRoute'
+      requestBody:
+        required: true
+        description: >-
+          一条 UTF-8 JSON，完整请求正文最多 1,048,576 字节。
+          可声明 charset=utf-8，Content-Encoding 省略或为 identity。站点不校验 JSON 字段。
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '201':
+          description: 发布时有订阅者，业务是否受理仍待确认。
+        '202':
+          description: 发布时无订阅者，本次消息不会补发。
+        '404':
+          description: 连接号格式错误或路径不存在。
+        '405':
+          description: 此路径仅允许 POST。
+          headers:
+            Allow:
+              schema:
+                type: string
+                const: POST
+        '413':
+          description: 请求正文超过 1 MiB。
+        '415':
+          description: 媒体类型、字符集声明或内容编码不受支持。
+components:
+  schemas:
+    ConnectionRoute:
+      type: string
+      pattern: '^r-[0-9a-f]{32}(?![\s\S])'
+      examples:
+        - r-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

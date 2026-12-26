@@ -1,0 +1,1753 @@
+{
+  "schema": 1,
+  "profile": "baseline",
+  "config": {
+    "cases": [
+      {
+        "case": "exact",
+        "users": 512,
+        "seconds": 30,
+        "planned": 9000,
+        "pairs": 256,
+        "p95_ms": 100
+      },
+      {
+        "case": "keyword",
+        "users": 512,
+        "seconds": 30,
+        "planned": 3000,
+        "pairs": 256,
+        "p95_ms": 250
+      },
+      {
+        "case": "semantic",
+        "users": 512,
+        "seconds": 30,
+        "planned": 2400,
+        "pairs": 256,
+        "p95_ms": 250
+      },
+      {
+        "case": "relay",
+        "users": 512,
+        "seconds": 30,
+        "planned": 12000,
+        "pairs": 256,
+        "p95_ms": 100
+      },
+      {
+        "case": "dialogue",
+        "users": 4000,
+        "seconds": 60,
+        "planned": 1000,
+        "pairs": 500,
+        "p95_ms": 1000
+      }
+    ],
+    "drivers": 4,
+    "windows": 3,
+    "warmup": 30,
+    "heartbeat_interval": 30,
+    "timeout": 10,
+    "per_driver_limit": 32
+  },
+  "started": "2026-12-25T07:07:28.033185+00:00",
+  "environment": {
+    "os": "Ubuntu 24.04.4 LTS",
+    "kernel": "6.8.0-136-generic",
+    "cpu": "General Purpose Processor",
+    "cpus": 16,
+    "nice": 5,
+    "nofile": 65536,
+    "cgroup": {
+      "cpu.max": "1200000 100000",
+      "memory.max": "15032385536",
+      "pids.max": "512"
+    },
+    "python": "3.12.3",
+    "dependencies": {
+      "httpx": "0.28.1",
+      "httpcore": "1.0.9",
+      "websockets": "16.0",
+      "cryptography": "41.0.7",
+      "jsonschema": "4.10.3",
+      "pyyaml": "6.0.1"
+    },
+    "nginx": "nginx version: nginx/1.24.0 (Ubuntu)",
+    "nchan": "1:1.3.6+dfsg-4build1",
+    "model_sha256": "0b69aa657bfbf85249c178c2e02ad26f57126126386ac129bb572e02a6bdc817"
+  },
+  "harness_sha256": "521ec155a7370c5adb2537f8982da0adbf859a55608be13338910161828e543d",
+  "binary_sha256": "52cfb4f5e4d1329523c05ff5c7e1a3eeadb8a08860b18cff4a9fb8cef3fa9f7c",
+  "site_sha256": "a0b2d15321fa198fa5a1684335b5807aad706256e0f2c0e3eab49dc4831cd6dc",
+  "warmups": [
+    {
+      "case": "exact",
+      "window": 0,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.685,
+      "resources": {
+        "center_cpu_s": 1.39,
+        "nginx_cpu_s": 1.22,
+        "driver_cpu_s": [
+          2.236,
+          2.248,
+          2.313,
+          2.128
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 9000,
+        "sent": 9000,
+        "success": 9000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 300.0,
+        "latency_ms": {
+          "p50": 0.954,
+          "p95": 1.116,
+          "p99": 1.338
+        },
+        "scheduled_ms": {
+          "p50": 1.58,
+          "p95": 3.028,
+          "p99": 3.176
+        },
+        "lag_ms": {
+          "p50": 0.61,
+          "p95": 2.054,
+          "p99": 2.098
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.584,
+          "p95": 3.246,
+          "p99": 4.166
+        },
+        "scheduled_ms": {
+          "p50": 3.254,
+          "p95": 4.393,
+          "p99": 5.272
+        },
+        "lag_ms": {
+          "p50": 0.609,
+          "p95": 1.713,
+          "p99": 2.031
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "keyword",
+      "window": 0,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.241,
+      "resources": {
+        "center_cpu_s": 4.83,
+        "nginx_cpu_s": 1.02,
+        "driver_cpu_s": [
+          0.869,
+          0.887,
+          0.866,
+          0.875
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 3000,
+        "sent": 3000,
+        "success": 3000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 100.0,
+        "latency_ms": {
+          "p50": 2.386,
+          "p95": 2.634,
+          "p99": 4.126
+        },
+        "scheduled_ms": {
+          "p50": 3.16,
+          "p95": 4.032,
+          "p99": 5.016
+        },
+        "lag_ms": {
+          "p50": 0.753,
+          "p95": 1.349,
+          "p99": 1.981
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.615,
+          "p95": 3.332,
+          "p99": 4.764
+        },
+        "scheduled_ms": {
+          "p50": 3.386,
+          "p95": 4.688,
+          "p99": 5.485
+        },
+        "lag_ms": {
+          "p50": 0.715,
+          "p95": 1.758,
+          "p99": 2.081
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "semantic",
+      "window": 0,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.214,
+      "resources": {
+        "center_cpu_s": 5.21,
+        "nginx_cpu_s": 0.96,
+        "driver_cpu_s": [
+          0.758,
+          0.73,
+          0.762,
+          0.738
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 2400,
+        "sent": 2400,
+        "success": 2400,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 80.0,
+        "latency_ms": {
+          "p50": 2.893,
+          "p95": 3.503,
+          "p99": 5.933
+        },
+        "scheduled_ms": {
+          "p50": 3.683,
+          "p95": 4.671,
+          "p99": 6.865
+        },
+        "lag_ms": {
+          "p50": 0.758,
+          "p95": 1.249,
+          "p99": 1.82
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.636,
+          "p95": 3.445,
+          "p99": 4.89
+        },
+        "scheduled_ms": {
+          "p50": 3.391,
+          "p95": 4.626,
+          "p99": 5.613
+        },
+        "lag_ms": {
+          "p50": 0.705,
+          "p95": 1.723,
+          "p99": 2.085
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "relay",
+      "window": 0,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.541,
+      "resources": {
+        "center_cpu_s": 0.21,
+        "nginx_cpu_s": 1.92,
+        "driver_cpu_s": [
+          2.899,
+          2.851,
+          2.951,
+          2.876
+        ],
+        "peak_in_flight_per_driver": [
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 12000,
+        "sent": 12000,
+        "success": 12000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 400.0,
+        "latency_ms": {
+          "p50": 0.834,
+          "p95": 1.04,
+          "p99": 2.526
+        },
+        "scheduled_ms": {
+          "p50": 1.894,
+          "p95": 2.859,
+          "p99": 3.292
+        },
+        "lag_ms": {
+          "p50": 1.011,
+          "p95": 1.966,
+          "p99": 2.064
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.715,
+          "p95": 3.433,
+          "p99": 4.833
+        },
+        "scheduled_ms": {
+          "p50": 3.359,
+          "p95": 4.62,
+          "p99": 5.773
+        },
+        "lag_ms": {
+          "p50": 0.58,
+          "p95": 1.47,
+          "p99": 2.034
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "dialogue",
+      "window": 0,
+      "seconds": 30,
+      "wss": 4000,
+      "leases": 4000,
+      "drain_ms": 19.399,
+      "resources": {
+        "center_cpu_s": 28.9,
+        "nginx_cpu_s": 9.63,
+        "driver_cpu_s": [
+          3.951,
+          4.003,
+          3.96,
+          3.938
+        ],
+        "peak_in_flight_per_driver": [
+          4,
+          4,
+          4,
+          3
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 500,
+        "sent": 500,
+        "success": 500,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 16.633,
+        "latency_ms": {
+          "p50": 77.69,
+          "p95": 86.479,
+          "p99": 118.733
+        },
+        "scheduled_ms": {
+          "p50": 78.382,
+          "p95": 87.087,
+          "p99": 119.632
+        },
+        "lag_ms": {
+          "p50": 0.703,
+          "p95": 1.521,
+          "p99": 1.973
+        },
+        "milestones_ms": {
+          "discovery": {
+            "p50": 53.595,
+            "p95": 60.188,
+            "p99": 66.51
+          },
+          "accepted": {
+            "p50": 65.25,
+            "p95": 72.068,
+            "p99": 106.465
+          },
+          "receipt": {
+            "p50": 72.867,
+            "p95": 81.369,
+            "p99": 113.656
+          }
+        },
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 4000,
+        "sent": 4000,
+        "success": 4000,
+        "errors": {},
+        "drops": {},
+        "drained": 2,
+        "goodput_s": 133.267,
+        "latency_ms": {
+          "p50": 3.123,
+          "p95": 22.882,
+          "p99": 36.773
+        },
+        "scheduled_ms": {
+          "p50": 4.131,
+          "p95": 24.247,
+          "p99": 37.998
+        },
+        "lag_ms": {
+          "p50": 0.709,
+          "p95": 1.917,
+          "p99": 2.116
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    }
+  ],
+  "stages": [
+    {
+      "case": "exact",
+      "window": 1,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 2.044,
+      "resources": {
+        "center_cpu_s": 1.21,
+        "nginx_cpu_s": 0.58,
+        "driver_cpu_s": [
+          2.189,
+          2.279,
+          2.266,
+          2.215
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 9000,
+        "sent": 9000,
+        "success": 9000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 300.0,
+        "latency_ms": {
+          "p50": 0.947,
+          "p95": 1.126,
+          "p99": 1.293
+        },
+        "scheduled_ms": {
+          "p50": 1.561,
+          "p95": 3.016,
+          "p99": 3.161
+        },
+        "lag_ms": {
+          "p50": 0.599,
+          "p95": 2.051,
+          "p99": 2.101
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.559,
+          "p95": 3.462,
+          "p99": 4.148
+        },
+        "scheduled_ms": {
+          "p50": 3.205,
+          "p95": 4.482,
+          "p99": 5.679
+        },
+        "lag_ms": {
+          "p50": 0.582,
+          "p95": 1.689,
+          "p99": 2.102
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "exact",
+      "window": 2,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 0.899,
+      "resources": {
+        "center_cpu_s": 1.35,
+        "nginx_cpu_s": 0.54,
+        "driver_cpu_s": [
+          2.218,
+          2.283,
+          2.276,
+          2.277
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 9000,
+        "sent": 9000,
+        "success": 9000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 300.0,
+        "latency_ms": {
+          "p50": 0.967,
+          "p95": 1.173,
+          "p99": 1.39
+        },
+        "scheduled_ms": {
+          "p50": 1.596,
+          "p95": 3.043,
+          "p99": 3.204
+        },
+        "lag_ms": {
+          "p50": 0.61,
+          "p95": 2.045,
+          "p99": 2.098
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.592,
+          "p95": 3.349,
+          "p99": 4.444
+        },
+        "scheduled_ms": {
+          "p50": 3.253,
+          "p95": 4.618,
+          "p99": 5.815
+        },
+        "lag_ms": {
+          "p50": 0.593,
+          "p95": 1.868,
+          "p99": 2.079
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "exact",
+      "window": 3,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.064,
+      "resources": {
+        "center_cpu_s": 1.26,
+        "nginx_cpu_s": 0.56,
+        "driver_cpu_s": [
+          2.23,
+          2.261,
+          2.202,
+          2.193
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 9000,
+        "sent": 9000,
+        "success": 9000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 300.0,
+        "latency_ms": {
+          "p50": 0.945,
+          "p95": 1.145,
+          "p99": 1.391
+        },
+        "scheduled_ms": {
+          "p50": 1.555,
+          "p95": 3.019,
+          "p99": 3.17
+        },
+        "lag_ms": {
+          "p50": 0.599,
+          "p95": 2.049,
+          "p99": 2.098
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.535,
+          "p95": 3.314,
+          "p99": 4.583
+        },
+        "scheduled_ms": {
+          "p50": 3.248,
+          "p95": 4.438,
+          "p99": 5.548
+        },
+        "lag_ms": {
+          "p50": 0.655,
+          "p95": 1.606,
+          "p99": 1.963
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "keyword",
+      "window": 1,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.886,
+      "resources": {
+        "center_cpu_s": 4.8,
+        "nginx_cpu_s": 0.28,
+        "driver_cpu_s": [
+          0.876,
+          0.902,
+          0.829,
+          0.832
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 3000,
+        "sent": 3000,
+        "success": 3000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 100.0,
+        "latency_ms": {
+          "p50": 2.35,
+          "p95": 2.652,
+          "p99": 4.108
+        },
+        "scheduled_ms": {
+          "p50": 3.135,
+          "p95": 4.093,
+          "p99": 4.973
+        },
+        "lag_ms": {
+          "p50": 0.752,
+          "p95": 1.371,
+          "p99": 1.957
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.558,
+          "p95": 3.259,
+          "p99": 4.073
+        },
+        "scheduled_ms": {
+          "p50": 3.334,
+          "p95": 4.53,
+          "p99": 5.286
+        },
+        "lag_ms": {
+          "p50": 0.71,
+          "p95": 1.767,
+          "p99": 2.049
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "keyword",
+      "window": 2,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.7,
+      "resources": {
+        "center_cpu_s": 4.85,
+        "nginx_cpu_s": 0.26,
+        "driver_cpu_s": [
+          0.941,
+          0.944,
+          0.899,
+          0.875
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 3000,
+        "sent": 3000,
+        "success": 3000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 100.0,
+        "latency_ms": {
+          "p50": 2.408,
+          "p95": 2.728,
+          "p99": 4.291
+        },
+        "scheduled_ms": {
+          "p50": 3.183,
+          "p95": 4.19,
+          "p99": 5.236
+        },
+        "lag_ms": {
+          "p50": 0.73,
+          "p95": 1.352,
+          "p99": 1.931
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.629,
+          "p95": 3.501,
+          "p99": 4.629
+        },
+        "scheduled_ms": {
+          "p50": 3.378,
+          "p95": 4.63,
+          "p99": 5.616
+        },
+        "lag_ms": {
+          "p50": 0.647,
+          "p95": 1.75,
+          "p99": 2.027
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "keyword",
+      "window": 3,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.784,
+      "resources": {
+        "center_cpu_s": 4.82,
+        "nginx_cpu_s": 0.34,
+        "driver_cpu_s": [
+          0.912,
+          0.899,
+          0.93,
+          0.844
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 3000,
+        "sent": 3000,
+        "success": 3000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 100.0,
+        "latency_ms": {
+          "p50": 2.402,
+          "p95": 2.674,
+          "p99": 4.164
+        },
+        "scheduled_ms": {
+          "p50": 3.135,
+          "p95": 4.067,
+          "p99": 5.09
+        },
+        "lag_ms": {
+          "p50": 0.746,
+          "p95": 1.3,
+          "p99": 1.888
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.629,
+          "p95": 3.715,
+          "p99": 5.135
+        },
+        "scheduled_ms": {
+          "p50": 3.413,
+          "p95": 4.813,
+          "p99": 6.208
+        },
+        "lag_ms": {
+          "p50": 0.709,
+          "p95": 1.64,
+          "p99": 2.067
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "semantic",
+      "window": 1,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.261,
+      "resources": {
+        "center_cpu_s": 5.12,
+        "nginx_cpu_s": 0.24,
+        "driver_cpu_s": [
+          0.778,
+          0.706,
+          0.741,
+          0.749
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 2400,
+        "sent": 2400,
+        "success": 2400,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 80.0,
+        "latency_ms": {
+          "p50": 2.88,
+          "p95": 3.381,
+          "p99": 5.56
+        },
+        "scheduled_ms": {
+          "p50": 3.651,
+          "p95": 4.493,
+          "p99": 6.461
+        },
+        "lag_ms": {
+          "p50": 0.751,
+          "p95": 1.244,
+          "p99": 1.813
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.607,
+          "p95": 3.931,
+          "p99": 5.221
+        },
+        "scheduled_ms": {
+          "p50": 3.406,
+          "p95": 4.914,
+          "p99": 6.288
+        },
+        "lag_ms": {
+          "p50": 0.716,
+          "p95": 1.671,
+          "p99": 2.031
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "semantic",
+      "window": 2,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.497,
+      "resources": {
+        "center_cpu_s": 5.1,
+        "nginx_cpu_s": 0.29,
+        "driver_cpu_s": [
+          0.783,
+          0.759,
+          0.742,
+          0.813
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 2400,
+        "sent": 2400,
+        "success": 2400,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 80.0,
+        "latency_ms": {
+          "p50": 2.893,
+          "p95": 3.352,
+          "p99": 5.673
+        },
+        "scheduled_ms": {
+          "p50": 3.67,
+          "p95": 4.478,
+          "p99": 6.436
+        },
+        "lag_ms": {
+          "p50": 0.753,
+          "p95": 1.236,
+          "p99": 1.818
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.625,
+          "p95": 3.807,
+          "p99": 5.089
+        },
+        "scheduled_ms": {
+          "p50": 3.443,
+          "p95": 4.742,
+          "p99": 5.903
+        },
+        "lag_ms": {
+          "p50": 0.718,
+          "p95": 1.58,
+          "p99": 2.014
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "semantic",
+      "window": 3,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 0.775,
+      "resources": {
+        "center_cpu_s": 5.11,
+        "nginx_cpu_s": 0.19,
+        "driver_cpu_s": [
+          0.782,
+          0.748,
+          0.734,
+          0.752
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 2400,
+        "sent": 2400,
+        "success": 2400,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 80.0,
+        "latency_ms": {
+          "p50": 2.883,
+          "p95": 3.353,
+          "p99": 5.895
+        },
+        "scheduled_ms": {
+          "p50": 3.657,
+          "p95": 4.557,
+          "p99": 6.714
+        },
+        "lag_ms": {
+          "p50": 0.749,
+          "p95": 1.252,
+          "p99": 1.887
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.603,
+          "p95": 3.721,
+          "p99": 5.311
+        },
+        "scheduled_ms": {
+          "p50": 3.363,
+          "p95": 4.737,
+          "p99": 6.303
+        },
+        "lag_ms": {
+          "p50": 0.706,
+          "p95": 1.849,
+          "p99": 2.107
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "relay",
+      "window": 1,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 2.101,
+      "resources": {
+        "center_cpu_s": 0.2,
+        "nginx_cpu_s": 1.08,
+        "driver_cpu_s": [
+          2.787,
+          2.766,
+          2.853,
+          2.767
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 12000,
+        "sent": 12000,
+        "success": 12000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 400.0,
+        "latency_ms": {
+          "p50": 0.832,
+          "p95": 1.003,
+          "p99": 1.147
+        },
+        "scheduled_ms": {
+          "p50": 1.875,
+          "p95": 2.813,
+          "p99": 2.947
+        },
+        "lag_ms": {
+          "p50": 1.032,
+          "p95": 1.972,
+          "p99": 2.064
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.705,
+          "p95": 3.402,
+          "p99": 4.026
+        },
+        "scheduled_ms": {
+          "p50": 3.359,
+          "p95": 4.378,
+          "p99": 4.969
+        },
+        "lag_ms": {
+          "p50": 0.597,
+          "p95": 1.41,
+          "p99": 1.929
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "relay",
+      "window": 2,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 2.031,
+      "resources": {
+        "center_cpu_s": 0.19,
+        "nginx_cpu_s": 1.07,
+        "driver_cpu_s": [
+          2.772,
+          2.947,
+          2.834,
+          2.987
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 12000,
+        "sent": 12000,
+        "success": 12000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 400.0,
+        "latency_ms": {
+          "p50": 0.869,
+          "p95": 1.028,
+          "p99": 1.204
+        },
+        "scheduled_ms": {
+          "p50": 1.912,
+          "p95": 2.858,
+          "p99": 2.993
+        },
+        "lag_ms": {
+          "p50": 1.041,
+          "p95": 1.982,
+          "p99": 2.067
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.684,
+          "p95": 3.597,
+          "p99": 5.342
+        },
+        "scheduled_ms": {
+          "p50": 3.359,
+          "p95": 4.783,
+          "p99": 6.169
+        },
+        "lag_ms": {
+          "p50": 0.635,
+          "p95": 1.656,
+          "p99": 2.029
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "relay",
+      "window": 3,
+      "seconds": 30,
+      "wss": 512,
+      "leases": 512,
+      "drain_ms": 1.309,
+      "resources": {
+        "center_cpu_s": 0.18,
+        "nginx_cpu_s": 1.06,
+        "driver_cpu_s": [
+          2.8,
+          2.931,
+          2.894,
+          2.991
+        ],
+        "peak_in_flight_per_driver": [
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 12000,
+        "sent": 12000,
+        "success": 12000,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 400.0,
+        "latency_ms": {
+          "p50": 0.869,
+          "p95": 1.015,
+          "p99": 1.21
+        },
+        "scheduled_ms": {
+          "p50": 1.904,
+          "p95": 2.854,
+          "p99": 2.992
+        },
+        "lag_ms": {
+          "p50": 1.024,
+          "p95": 1.977,
+          "p99": 2.07
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 512,
+        "sent": 512,
+        "success": 512,
+        "errors": {},
+        "drops": {},
+        "drained": 0,
+        "goodput_s": 17.067,
+        "latency_ms": {
+          "p50": 2.686,
+          "p95": 3.425,
+          "p99": 4.511
+        },
+        "scheduled_ms": {
+          "p50": 3.349,
+          "p95": 4.591,
+          "p99": 5.328
+        },
+        "lag_ms": {
+          "p50": 0.602,
+          "p95": 1.647,
+          "p99": 2.008
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "dialogue",
+      "window": 1,
+      "seconds": 60,
+      "wss": 4000,
+      "leases": 4000,
+      "drain_ms": 7.508,
+      "resources": {
+        "center_cpu_s": 56.23,
+        "nginx_cpu_s": 2.61,
+        "driver_cpu_s": [
+          6.376,
+          6.265,
+          6.361,
+          6.306
+        ],
+        "peak_in_flight_per_driver": [
+          5,
+          4,
+          4,
+          3
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 1000,
+        "sent": 1000,
+        "success": 1000,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 16.65,
+        "latency_ms": {
+          "p50": 68.464,
+          "p95": 74.347,
+          "p99": 79.372
+        },
+        "scheduled_ms": {
+          "p50": 69.194,
+          "p95": 75.029,
+          "p99": 80.337
+        },
+        "lag_ms": {
+          "p50": 0.744,
+          "p95": 1.628,
+          "p99": 2.078
+        },
+        "milestones_ms": {
+          "discovery": {
+            "p50": 52.707,
+            "p95": 58.019,
+            "p99": 59.462
+          },
+          "accepted": {
+            "p50": 59.719,
+            "p95": 65.219,
+            "p99": 67.729
+          },
+          "receipt": {
+            "p50": 63.513,
+            "p95": 69.113,
+            "p99": 73.0
+          }
+        },
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 8000,
+        "sent": 8000,
+        "success": 8000,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 133.317,
+        "latency_ms": {
+          "p50": 2.94,
+          "p95": 22.535,
+          "p99": 36.262
+        },
+        "scheduled_ms": {
+          "p50": 3.983,
+          "p95": 23.528,
+          "p99": 37.106
+        },
+        "lag_ms": {
+          "p50": 0.743,
+          "p95": 1.889,
+          "p99": 2.171
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "dialogue",
+      "window": 2,
+      "seconds": 60,
+      "wss": 4000,
+      "leases": 4000,
+      "drain_ms": 14.351,
+      "resources": {
+        "center_cpu_s": 56.36,
+        "nginx_cpu_s": 2.63,
+        "driver_cpu_s": [
+          6.328,
+          6.315,
+          6.289,
+          6.303
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          3,
+          3,
+          4
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 1000,
+        "sent": 1000,
+        "success": 1000,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 16.65,
+        "latency_ms": {
+          "p50": 67.631,
+          "p95": 73.147,
+          "p99": 76.674
+        },
+        "scheduled_ms": {
+          "p50": 68.29,
+          "p95": 73.891,
+          "p99": 77.142
+        },
+        "lag_ms": {
+          "p50": 0.667,
+          "p95": 1.53,
+          "p99": 1.999
+        },
+        "milestones_ms": {
+          "discovery": {
+            "p50": 52.75,
+            "p95": 57.711,
+            "p99": 59.684
+          },
+          "accepted": {
+            "p50": 58.821,
+            "p95": 63.767,
+            "p99": 66.351
+          },
+          "receipt": {
+            "p50": 62.584,
+            "p95": 67.667,
+            "p99": 71.41
+          }
+        },
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 8000,
+        "sent": 8000,
+        "success": 8000,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 133.317,
+        "latency_ms": {
+          "p50": 2.969,
+          "p95": 21.916,
+          "p99": 36.133
+        },
+        "scheduled_ms": {
+          "p50": 4.024,
+          "p95": 23.024,
+          "p99": 37.074
+        },
+        "lag_ms": {
+          "p50": 0.757,
+          "p95": 1.869,
+          "p99": 2.079
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    },
+    {
+      "case": "dialogue",
+      "window": 3,
+      "seconds": 60,
+      "wss": 4000,
+      "leases": 4000,
+      "drain_ms": 15.85,
+      "resources": {
+        "center_cpu_s": 56.27,
+        "nginx_cpu_s": 2.54,
+        "driver_cpu_s": [
+          6.302,
+          6.293,
+          6.282,
+          6.245
+        ],
+        "peak_in_flight_per_driver": [
+          2,
+          3,
+          3,
+          3
+        ]
+      },
+      "status": "pass",
+      "reasons": [],
+      "work": {
+        "planned": 1000,
+        "sent": 1000,
+        "success": 1000,
+        "errors": {},
+        "drops": {},
+        "drained": 1,
+        "goodput_s": 16.65,
+        "latency_ms": {
+          "p50": 67.529,
+          "p95": 72.747,
+          "p99": 75.733
+        },
+        "scheduled_ms": {
+          "p50": 68.266,
+          "p95": 73.628,
+          "p99": 76.199
+        },
+        "lag_ms": {
+          "p50": 0.695,
+          "p95": 1.593,
+          "p99": 2.087
+        },
+        "milestones_ms": {
+          "discovery": {
+            "p50": 52.771,
+            "p95": 57.794,
+            "p99": 59.767
+          },
+          "accepted": {
+            "p50": 58.792,
+            "p95": 63.934,
+            "p99": 66.272
+          },
+          "receipt": {
+            "p50": 62.567,
+            "p95": 67.631,
+            "p99": 70.913
+          }
+        },
+        "invalid": [],
+        "failures": []
+      },
+      "heartbeat": {
+        "planned": 8000,
+        "sent": 8000,
+        "success": 8000,
+        "errors": {},
+        "drops": {},
+        "drained": 2,
+        "goodput_s": 133.3,
+        "latency_ms": {
+          "p50": 2.987,
+          "p95": 22.265,
+          "p99": 36.134
+        },
+        "scheduled_ms": {
+          "p50": 4.011,
+          "p95": 23.274,
+          "p99": 37.146
+        },
+        "lag_ms": {
+          "p50": 0.749,
+          "p95": 1.848,
+          "p99": 2.077
+        },
+        "milestones_ms": {},
+        "invalid": [],
+        "failures": []
+      }
+    }
+  ],
+  "status": "pass",
+  "ended": "2026-12-25T07:20:39.852041+00:00"
+}

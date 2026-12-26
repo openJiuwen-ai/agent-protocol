@@ -9,13 +9,14 @@
 | MCP C++ SDK | `MCP/cpp-sdk` | C++17，动态库（`libmcp.so`） | Linux（主要）、macOS | CMake ≥ 3.15、OpenSSL、libcurl、libevent、nlohmann_json | `McpClientFactory` / `McpServerFactory`；Streamable HTTP 与 stdio 传输 |
 | A2A C++ SDK | `A2A/cpp-sdk` | C++17，动态库（`liba2a.so`） | Linux（glibc / musl，主要）、macOS | CMake ≥ 3.15、OpenSSL、libcurl、libevent、nlohmann_json | `ClientFactory::Create` / `HttpServerBuilder` + `AgentExecutor`；HTTP + JSON-RPC |
 | A2X Registry | `AgentRegistry` | Python ≥ 3.10，FastAPI 服务 + Python 客户端 + Web UI | 跨平台 | LLM 配置仅搜索需要；向量检索需 `[vector]` 附加 | `a2x-registry` 命令 / `A2XRegistryClient` |
+| OPA | `OPA` | Rust 服务与 Nginx 站点 | Linux x86_64 | Rust ≥ 1.91、musl、Nginx 与 Nchan | `OPA-center/` 和 `OPA-relay/` |
 | A4P Python SDK | `A4P-python-sdk` | Python ≥ 3.10，库（`a4p`） | 跨平台 | `cryptography`、`webauthn`（随 `uv sync` 安装） | `A4PServer` / `A4PClient` / `A4PHTTPServer` |
 | A4P Java SDK | `A4P-java-sdk` | Java 17，Maven 构件（`io.openjiuwen:a4p-java-sdk`） | JVM | JDK ≥ 17、Maven ≥ 3.9 | `A4p` 静态门面；`Signer` / `SignatureVerifier` 注入 |
 | A4P ArkTS SDK | `A4P-arkts-sdk` | ArkTS，HAR 库（模块名 `a4p`） | HarmonyOS（API 12） | DevEco Studio 5.0+、ohpm、hvigorw、Bash | `A4p` / `A4pCodec` 命名空间；`Index.ets` 单一导出入口 |
 | IntelliRouter | `intelli_router` | Python ≥ 3.9，库（`intelli-router`，仅依赖 httpx） | 跨平台 | 无 | `ReliableRouter` / `Deployment`；可选 Prometheus、Bedrock 附加 |
 | openjiuwen-e2a | `openjiuwen-e2a` | Python ≥ 3.11，纯数据结构包（`e2a`，零依赖） | 跨平台 | 无 | `E2AEnvelope` / `E2AResponse` 及 ACP / A2A 适配器 |
 
-> `openjiuwen-e2a` 是 E2A 协议的共享数据结构包，供 jiuwenswarm 与 agent-gateway 两个仓库消费（以 git 子目录 + commit 钉住），不属于根 README 列出的七个对外组件；其行为契约见 agent-gateway 仓库的 E2A 协议文档。
+> `openjiuwen-e2a` 是 E2A 协议的共享数据结构包，供 jiuwenswarm 与 agent-gateway 两个仓库消费（以 git 子目录 + commit 钉住），不属于根 README 列出的八个对外组件；其行为契约见 agent-gateway 仓库的 E2A 协议文档。
 
 ## 2. 版本与协议兼容
 
@@ -25,6 +26,7 @@
 | A4P ArkTS SDK | HAR 1.0.0 | 支付意图协议 1.0 | 协议兼容性由报文 `version` 字段治理，与 HAR 版本无关；Java SDK 由本 SDK 移植而来 |
 | A4P Python SDK | 0.2.0 | Operation / Intent Mandate | 每个服务端实例固定一种用户签名方式（`ed25519` 或 `webauthn`） |
 | A2X Registry | 0.2.0 | — | 与 agent-protocol 发布线对齐（更早的 0.3.x 编号早于对齐） |
+| OPA | Center 3.10.0 | Center 接口 3.10.0、Relay 接口 1.1.0 | 两个模块均使用 v1 接口路径 |
 | IntelliRouter | 0.1.0 | OpenAI 线格式为内部标准 | 经 Provider 适配器转换其他厂商协议 |
 | openjiuwen-e2a | 0.3.0 | E2A `1.0` | 仅数据结构；行为与接口由消费仓库各自持有并同步 |
 
@@ -35,6 +37,7 @@
 | MCP C++ SDK | Streamable HTTP（默认端点 `http://127.0.0.1:8000/mcp`）、stdio；工具 / 资源 / 提示词 / Sampling / Roots / 进度通知 |
 | A2A C++ SDK | HTTP + JSON-RPC（示例默认端点 `http://127.0.0.1:8888/jsonrpc`）、Agent Card（`/.well-known/agent-card.json`）、SSE 流式、显式启用的任务列表、推送通知配置、自定义 `TaskStore` 扩展 |
 | A2X Registry | REST API（`/api/...`，Swagger 见 `/docs`）、WebSocket 流式搜索、SSE 构建日志、Python 客户端、Web UI |
+| OPA | 组织中心通过 HTTPS 提供 JSON-RPC，消息转发站提供 WSS 订阅和 HTTPS POST 投递 |
 | A4P Python SDK | 8 个 POST 端点（`/a4p/v1/...`）+ 进程内门面（`A4PServer`） |
 | A4P Java / ArkTS SDK | 进程内静态 API（`A4p.*`）；上下文 JSON 仅用于本地持久化，不作网络报文 |
 | IntelliRouter | 异步 `completion` / `stream_completion` / `invoke` / `stream`；事件总线、Prometheus、Web 看板 |
@@ -55,6 +58,11 @@
 ### A2X Registry（`AgentRegistry`，文档为中文）
 
 [README](../../../AgentRegistry/README.md)（功能总览与快速开始）· [Agent Team 部署](../../../AgentRegistry/README_forAgentTeam.md) · [分布式部署](../../../AgentRegistry/README_forDistributed.md) · [Python 客户端](../../../AgentRegistry/client/README.md) · [Agent Team 客户端](../../../AgentRegistry/client/README_agentteam.md) · [Web UI](../../../AgentRegistry/ui/README.md) · [架构总览](../../../AgentRegistry/docs/architecture_overview.md) · [后端 API](../../../AgentRegistry/docs/backend_api.md) · [环境变量](../../../AgentRegistry/docs/environment.md) · [A2X 搜索设计](../../../AgentRegistry/docs/a2x_design.md) · [目录构建设计](../../../AgentRegistry/docs/build_design.md) · [注册设计](../../../AgentRegistry/docs/register_design.md) · [搜索流程设计](../../../AgentRegistry/docs/search_design.md) · [前端设计](../../../AgentRegistry/docs/frontend_design.md) · [鉴权设计](../../../AgentRegistry/docs/auth_design.md) · [心跳设计](../../../AgentRegistry/docs/heartbeat_design.md) · [集群设计](../../../AgentRegistry/docs/cluster_design.md) · [curl 测试用例](../../../AgentRegistry/docs/testing/curl_test_cases.md) · [etcd 冒烟测试](../../../AgentRegistry/docs/testing/etcd_backend_smoke_test.md) · [A2X 版本记录](../../../AgentRegistry/a2x_registry/a2x/VERSION.md)
+
+### [OPA](../../../OPA/README.md)（`OPA`，文档为中文）
+
+- **OPA-center** · [使用指南](../../../OPA/OPA-center/README.md) · [接口设计与样例](../../../OPA/OPA-center/docs/README.md) · [部署与升级](../../../OPA/OPA-center/deploy/README.md)
+- **OPA-relay** · [部署与联调](../../../OPA/OPA-relay/README.md) · [接口设计与样例](../../../OPA/OPA-relay/docs/README.md) · [测试客户端](../../../OPA/OPA-relay/client/README.md)
 
 ### A4P Python SDK（`A4P-python-sdk`，文档为中文）
 

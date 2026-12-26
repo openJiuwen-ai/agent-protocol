@@ -1,0 +1,28 @@
+{
+  "v": 3,
+  "frameId": "4ce4ed14-c06f-4b82-9446-5e523a538cf2",
+  "issuedAt": "2026-12-21T02:00:11Z",
+  "from": {
+    "agent": "sunlan-work",
+    "bindingVersion": 1
+  },
+  "to": {
+    "agent": "linyue-work",
+    "bindingVersion": 1
+  },
+  "payload": {
+    "jsonrpc": "2.0",
+    "id": "rpc-1",
+    "result": {
+      "type": "receipt",
+      "request_message_id": "msg_M1",
+      "receipt": "accepted",
+      "task_state": "submitted"
+    }
+  },
+  "sig": {
+    "alg": "EdDSA",
+    "kid": "kb1",
+    "value": "UviuLzVkWQi9Lz2wa9vJQwuLW-tG0EmGF8gEmtnZ1xEcFEjoXb4RdTKmEodM6eGc07V4LaciI-wDEe41k5QUAA"
+  }
+}

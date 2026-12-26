@@ -1,0 +1,327 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="opa-architecture" name="OPA 组织中心 v2 历史架构（已归档）">
+    <mxGraphModel dx="1040" dy="603" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1040" pageHeight="603" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="text-1" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=1;" vertex="1" value="外部组件">
+          <mxGeometry as="geometry" x="24.0" y="10.959999999999999" width="60" height="18.2" />
+        </mxCell>
+        <mxCell id="box-1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#fff1df;strokeColor=#945018;strokeWidth=1.2;" vertex="1" value="">
+          <mxGeometry as="geometry" x="61.0" y="35.0" width="200.0" height="46.0" />
+        </mxCell>
+        <mxCell id="text-2" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=14.0;fontColor=#945018;fontStyle=1;" vertex="1" value="管理员浏览器">
+          <mxGeometry as="geometry" x="116.9" y="40.879999999999995" width="88.2" height="19.599999999999998" />
+        </mxCell>
+        <mxCell id="text-3" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="创建员工账号">
+          <mxGeometry as="geometry" x="123.19999999999999" y="61.04" width="75.60000000000001" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="box-2" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#fff1df;strokeColor=#945018;strokeWidth=1.2;" vertex="1" value="">
+          <mxGeometry as="geometry" x="281.0" y="35.0" width="249.0" height="46.0" />
+        </mxCell>
+        <mxCell id="text-4" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=14.0;fontColor=#945018;fontStyle=1;" vertex="1" value="用户浏览器">
+          <mxGeometry as="geometry" x="368.75" y="40.879999999999995" width="73.5" height="19.599999999999998" />
+        </mxCell>
+        <mxCell id="text-5" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="编辑本人名片、登录 Gateway">
+          <mxGeometry as="geometry" x="298.4" y="61.04" width="214.20000000000002" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="box-3" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#fff1df;strokeColor=#945018;strokeWidth=1.2;" vertex="1" value="">
+          <mxGeometry as="geometry" x="605.5" y="35.0" width="159.0" height="46.0" />
+        </mxCell>
+        <mxCell id="text-6" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=14.0;fontColor=#945018;fontStyle=1;" vertex="1" value="用户智能体">
+          <mxGeometry as="geometry" x="648.25" y="40.879999999999995" width="73.5" height="19.599999999999998" />
+        </mxCell>
+        <mxCell id="text-7" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="独立签名并核验对端 Agent">
+          <mxGeometry as="geometry" x="590.5" y="61.04" width="189.0" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="box-4" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#fff1df;strokeColor=#945018;strokeWidth=1.2;" vertex="1" value="">
+          <mxGeometry as="geometry" x="811.0" y="35.0" width="190.0" height="46.0" />
+        </mxCell>
+        <mxCell id="text-8" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=14.0;fontColor=#945018;fontStyle=1;" vertex="1" value="其他用户智能体">
+          <mxGeometry as="geometry" x="854.55" y="40.879999999999995" width="102.9" height="19.599999999999998" />
+        </mxCell>
+        <mxCell id="text-9" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="提交待查账号或能力需求">
+          <mxGeometry as="geometry" x="836.7" y="61.04" width="138.6" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="box-5" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#fff1df;strokeColor=#945018;strokeWidth=1.2;" vertex="1" value="">
+          <mxGeometry as="geometry" x="607.5" y="101.0" width="155.0" height="48.0" />
+        </mxCell>
+        <mxCell id="text-10" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=14.0;fontColor=#945018;fontStyle=1;" vertex="1" value="Gateway">
+          <mxGeometry as="geometry" x="633.55" y="106.88" width="102.9" height="19.599999999999998" />
+        </mxCell>
+        <mxCell id="text-11" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="OPAService">
+          <mxGeometry as="geometry" x="622.0" y="127.03999999999999" width="126.0" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="edge-1" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="用户浏览器登录 Gateway 业务页，Gateway 自动同步本人 Agent 地址">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="472.0" y="81.0" />
+            <mxPoint as="targetPoint" x="607.5" y="123.0" />
+            <Array as="points">
+              <mxPoint x="472.0" y="123.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-2" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="685.0" y="81.0" />
+            <mxPoint as="targetPoint" x="685.0" y="101.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-3" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="906.0" y="81.0" />
+            <mxPoint as="targetPoint" x="727.0" y="101.0" />
+            <Array as="points">
+              <mxPoint x="906.0" y="91.0" />
+              <mxPoint x="727.0" y="91.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box-6" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=20.0;whiteSpace=wrap;html=0;fillColor=#fbfcfd;strokeColor=#91a4af;strokeWidth=1.3;" vertex="1" value="">
+          <mxGeometry as="geometry" x="15.0" y="162.0" width="1010.0" height="429.0" />
+        </mxCell>
+        <mxCell id="text-12" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=17.0;fontColor=#253b46;fontStyle=1;" vertex="1" value="OPA 组织中心 v2（已归档）">
+          <mxGeometry as="geometry" x="33.0" y="167.64" width="142.8" height="23.799999999999997" />
+        </mxCell>
+        <mxCell id="text-13" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#536874;fontStyle=0;" vertex="1" value="同一 Rust HTTP 进程与监听端口">
+          <mxGeometry as="geometry" x="340.0" y="169.96" width="273.0" height="18.2" />
+        </mxCell>
+        <mxCell id="text-14" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=13.0;fontColor=#536874;fontStyle=0;" vertex="1" value="agent-registry/src/">
+          <mxGeometry as="geometry" x="628.0" y="169.96" width="259.35" height="18.2" />
+        </mxCell>
+        <mxCell id="box-7" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16.0;whiteSpace=wrap;html=0;fillColor=#eaf1ff;strokeColor=#365e9b;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="37.0" y="202.0" width="965.0" height="79.0" />
+        </mxCell>
+        <mxCell id="text-15" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#365e9b;fontStyle=1;" vertex="1" value="api/">
+          <mxGeometry as="geometry" x="51.0" y="204.8" width="63.0" height="21.0" />
+        </mxCell>
+        <mxCell id="box-8" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="52.0" y="230.0" width="291.0" height="42.0" />
+        </mxCell>
+        <mxCell id="box-9" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="365.0" y="230.0" width="297.0" height="42.0" />
+        </mxCell>
+        <mxCell id="box-10" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="684.0" y="230.0" width="301.0" height="42.0" />
+        </mxCell>
+        <mxCell id="text-16" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="web.rs">
+          <mxGeometry as="geometry" x="150.25" y="230.8" width="94.5" height="21.0" />
+        </mxCell>
+        <mxCell id="text-17" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="opa.rs">
+          <mxGeometry as="geometry" x="466.25" y="230.8" width="94.5" height="21.0" />
+        </mxCell>
+        <mxCell id="text-18" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="ard.rs">
+          <mxGeometry as="geometry" x="787.25" y="230.8" width="94.5" height="21.0" />
+        </mxCell>
+        <mxCell id="text-19" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="网页服务 · 页面、静态资源、表单处理">
+          <mxGeometry as="geometry" x="67.82499999999999" y="250.96" width="259.35" height="18.2" />
+        </mxCell>
+        <mxCell id="text-20" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="Gateway 会话、地址绑定、心跳与下线">
+          <mxGeometry as="geometry" x="370.17499999999995" y="250.96" width="286.65000000000003" height="18.2" />
+        </mxCell>
+        <mxCell id="text-21" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="ARD List 与 Search · 免凭证查询">
+          <mxGeometry as="geometry" x="663.875" y="250.96" width="341.25" height="18.2" />
+        </mxCell>
+        <mxCell id="edge-4" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="管理员浏览器向 web.rs 请求页面并提交开户表单">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="161.0" y="81.0" />
+            <mxPoint as="targetPoint" x="161.0" y="230.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-5" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="用户浏览器向 web.rs 请求页面并提交本人名片表单">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="317.0" y="81.0" />
+            <mxPoint as="targetPoint" x="317.0" y="230.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-6" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="Gateway 调用 OPA 业务接口">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="647.0" y="149.0" />
+            <mxPoint as="targetPoint" x="592.0" y="230.0" />
+            <Array as="points">
+              <mxPoint x="647.0" y="156.0" />
+              <mxPoint x="592.0" y="156.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-7" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="Gateway 向目标组织中心发起免凭证 ARD 查询">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="727.0" y="149.0" />
+            <mxPoint as="targetPoint" x="831.0" y="230.0" />
+            <Array as="points">
+              <mxPoint x="727.0" y="156.0" />
+              <mxPoint x="831.0" y="156.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="text-22" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#425f6d;fontStyle=0;" vertex="1" value="访问 /admin">
+          <mxGeometry as="geometry" x="36.599999999999994" y="134.04" width="113.4" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="text-23" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#425f6d;fontStyle=0;" vertex="1" value="访问 /me">
+          <mxGeometry as="geometry" x="328.0" y="134.04" width="75.60000000000001" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="text-24" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=center;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=12.0;fontColor=#425f6d;fontStyle=0;" vertex="1" value="访问 Gateway 业务页">
+          <mxGeometry as="geometry" x="450.8" y="102.03999999999999" width="176.4" height="16.799999999999997" />
+        </mxCell>
+        <mxCell id="edge-8" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="网页服务使用身份模块">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="180.0" y="272.0" />
+            <mxPoint as="targetPoint" x="180.0" y="341.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-9" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="网页服务使用名片模块">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="301.0" y="272.0" />
+            <mxPoint as="targetPoint" x="424.0" y="341.0" />
+            <Array as="points">
+              <mxPoint x="301.0" y="293.0" />
+              <mxPoint x="424.0" y="293.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-10" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=none;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="467.0" y="272.0" />
+            <mxPoint as="targetPoint" x="427.0" y="308.0" />
+            <Array as="points">
+              <mxPoint x="467.0" y="308.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-11" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="OPA 业务使用身份模块">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="421.0" y="308.0" />
+            <mxPoint as="targetPoint" x="313.0" y="341.0" />
+            <Array as="points">
+              <mxPoint x="313.0" y="308.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-12" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="OPA 业务使用名片与绑定模块">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="532.0" y="272.0" />
+            <mxPoint as="targetPoint" x="532.0" y="341.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-13" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.4;" edge="1" value="" tooltip="ARD 查询使用发现模块">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="868.0" y="272.0" />
+            <mxPoint as="targetPoint" x="868.0" y="341.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box-11" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16.0;whiteSpace=wrap;html=0;fillColor=#eaf1ff;strokeColor=#365e9b;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="37.0" y="341.0" width="304.0" height="126.0" />
+        </mxCell>
+        <mxCell id="text-25" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=16.0;fontColor=#365e9b;fontStyle=1;" vertex="1" value="identity/">
+          <mxGeometry as="geometry" x="51.0" y="347.72" width="151.20000000000002" height="22.4" />
+        </mxCell>
+        <mxCell id="box-12" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="49.0" y="376.0" width="280.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-26" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="accounts.rs">
+          <mxGeometry as="geometry" x="59.0" y="383.8" width="173.25" height="21.0" />
+        </mxCell>
+        <mxCell id="text-27" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="开户与密码核验">
+          <mxGeometry as="geometry" x="222.45" y="385.96" width="95.55" height="18.2" />
+        </mxCell>
+        <mxCell id="box-13" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="49.0" y="420.0" width="280.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-28" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="sessions.rs">
+          <mxGeometry as="geometry" x="59.0" y="427.8" width="173.25" height="21.0" />
+        </mxCell>
+        <mxCell id="text-29" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="登录与会话核验">
+          <mxGeometry as="geometry" x="222.45" y="429.96" width="95.55" height="18.2" />
+        </mxCell>
+        <mxCell id="box-14" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16.0;whiteSpace=wrap;html=0;fillColor=#eaf1ff;strokeColor=#365e9b;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="364.0" y="341.0" width="310.0" height="126.0" />
+        </mxCell>
+        <mxCell id="text-30" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=16.0;fontColor=#365e9b;fontStyle=1;" vertex="1" value="directory/">
+          <mxGeometry as="geometry" x="378.0" y="347.72" width="168.0" height="22.4" />
+        </mxCell>
+        <mxCell id="box-15" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="376.0" y="376.0" width="286.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-31" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="cards.rs">
+          <mxGeometry as="geometry" x="386.0" y="383.8" width="126.0" height="21.0" />
+        </mxCell>
+        <mxCell id="text-32" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="名片和发现许可">
+          <mxGeometry as="geometry" x="555.45" y="385.96" width="95.55" height="18.2" />
+        </mxCell>
+        <mxCell id="box-16" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="376.0" y="420.0" width="286.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-33" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="presence.rs">
+          <mxGeometry as="geometry" x="386.0" y="427.8" width="173.25" height="21.0" />
+        </mxCell>
+        <mxCell id="text-34" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="租期、路由与下线">
+          <mxGeometry as="geometry" x="541.8" y="429.96" width="109.2" height="18.2" />
+        </mxCell>
+        <mxCell id="box-17" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16.0;whiteSpace=wrap;html=0;fillColor=#eaf1ff;strokeColor=#365e9b;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="697.0" y="341.0" width="305.0" height="126.0" />
+        </mxCell>
+        <mxCell id="text-35" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=16.0;fontColor=#365e9b;fontStyle=1;" vertex="1" value="discovery/">
+          <mxGeometry as="geometry" x="711.0" y="347.72" width="168.0" height="22.4" />
+        </mxCell>
+        <mxCell id="box-18" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="709.0" y="376.0" width="281.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-36" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="lookup.rs">
+          <mxGeometry as="geometry" x="719.0" y="383.8" width="141.75" height="21.0" />
+        </mxCell>
+        <mxCell id="text-37" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="按账号查询">
+          <mxGeometry as="geometry" x="910.75" y="385.96" width="68.25" height="18.2" />
+        </mxCell>
+        <mxCell id="box-19" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="709.0" y="420.0" width="281.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-38" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="semantic.rs">
+          <mxGeometry as="geometry" x="719.0" y="427.8" width="173.25" height="21.0" />
+        </mxCell>
+        <mxCell id="text-39" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="索引、匹配与排名">
+          <mxGeometry as="geometry" x="869.8" y="429.96" width="109.2" height="18.2" />
+        </mxCell>
+        <mxCell id="edge-14" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=none;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.45;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="188.0" y="467.0" />
+            <mxPoint as="targetPoint" x="520.0" y="482.0" />
+            <Array as="points">
+              <mxPoint x="188.0" y="482.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-15" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=none;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.45;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="846.0" y="467.0" />
+            <mxPoint as="targetPoint" x="520.0" y="482.0" />
+            <Array as="points">
+              <mxPoint x="846.0" y="482.0" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-16" parent="1" style="edgeStyle=none;rounded=0;html=0;endArrow=block;endFill=1;endSize=7;strokeColor=#506574;strokeWidth=1.45;" edge="1" value="">
+          <mxGeometry as="geometry" relative="1">
+            <mxPoint as="sourcePoint" x="520.0" y="467.0" />
+            <mxPoint as="targetPoint" x="520.0" y="501.0" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box-20" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=16.0;whiteSpace=wrap;html=0;fillColor=#eaf1ff;strokeColor=#365e9b;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="37.0" y="501.0" width="965.0" height="76.0" />
+        </mxCell>
+        <mxCell id="text-40" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=16.0;fontColor=#365e9b;fontStyle=1;" vertex="1" value="storage/">
+          <mxGeometry as="geometry" x="51.0" y="507.72" width="134.4" height="22.4" />
+        </mxCell>
+        <mxCell id="box-21" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12.0;whiteSpace=wrap;html=0;fillColor=#ddf5f1;strokeColor=#18675c;strokeWidth=1.4;" vertex="1" value="">
+          <mxGeometry as="geometry" x="179.0" y="526.0" width="716.0" height="38.0" />
+        </mxCell>
+        <mxCell id="text-41" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=left;verticalAlign=middle;spacing=0;fontFamily=Consolas;fontSize=15.0;fontColor=#18675c;fontStyle=1;" vertex="1" value="sqlite.rs">
+          <mxGeometry as="geometry" x="189.0" y="533.8" width="141.75" height="21.0" />
+        </mxCell>
+        <mxCell id="text-42" parent="1" style="text;html=0;whiteSpace=wrap;overflow=visible;resizable=1;fillColor=none;strokeColor=none;align=right;verticalAlign=middle;spacing=0;fontFamily=Microsoft YaHei;fontSize=13.0;fontColor=#253b46;fontStyle=0;" vertex="1" value="账号、名片、当前绑定、心跳与向量索引">
+          <mxGeometry as="geometry" x="638.3" y="535.96" width="245.70000000000002" height="18.2" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

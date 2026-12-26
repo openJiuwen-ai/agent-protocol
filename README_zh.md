@@ -6,7 +6,7 @@
 
 **Agent Protocol** 是 [openJiuwen](https://github.com/openJiuwen-ai) 生态中面向智能体互操作的协议 SDK 与服务注册中心集合，帮助开发者连接智能体与工具、与远端智能体通信、发现可用服务，在多个 LLM 部署间智能路由请求，并在执行敏感操作前落实可验证的用户授权。
 
-智能体应用除了模型和任务逻辑，还需要解决外部能力接入、协作对象发现、消息与任务结果交换，以及代理用户执行操作时的权限边界等问题。本仓库通过 **MCP C++ SDK**、**A2A C++ SDK**、**A2X Registry**、**A4P Python SDK**、**A4P Java SDK**、**A4P ArkTS SDK** 和 **IntelliRouter** 七个互补组件提供支持。开发者可以按需独立使用，也可以结合具体业务进行组合集成。
+智能体应用除了模型和任务逻辑，还需要解决外部能力接入、协作对象发现、消息与任务结果交换，以及代理用户执行操作时的权限边界等问题。本仓库通过 **MCP C++ SDK**、**A2A C++ SDK**、**A2X Registry**、**OPA**、**A4P Python SDK**、**A4P Java SDK**、**A4P ArkTS SDK** 和 **IntelliRouter** 八个互补组件提供支持。开发者可以按需独立使用，也可以结合具体业务进行组合集成。
 
 ## 核心能力
 
@@ -23,6 +23,10 @@ Agent2Agent（A2A）C++ SDK 支持基于 **HTTP 与 JSON-RPC** 的智能体间�
 A2X Registry 管理智能体及其可调用的服务，支持注册与注销、按字段查询、服务卡片更新、online/busy/offline 状态管理、基于所有权的访问控制，以及用于 Agent Team 协同的短时预订锁。
 
 在能力发现方面，A2X 搜索结合自动构建的**层次化能力目录**与 **LLM 语义导航**，帮助智能体根据自然语言需求逐层定位服务。注册中心还提供可选的向量检索、数据集隔离、HTTP API、Python 客户端，以及用于服务管理和搜索探索的 Web UI。A2X 搜索和目录构建需要配置 LLM，基础注册管理操作则不需要。
+
+### 基于 OPA 的组织内寻址与消息转发
+
+OPA（组织个人智能体）包含两个独立部署的模块。Gateway 向 OPA-center 发布助手的连接号和公钥，也可以按职责查找在线名片。发送方通过 HTTPS 向 OPA-relay 投递消息，接收方通过 WebSocket 收件。
 
 ### 基于 A4P 的可验证授权
 
@@ -57,6 +61,7 @@ IntelliRouter 是一个轻量级 **LLM 代理 SDK**，将同一模型名映射�
 | 访问工具、资源和提示词 | MCP C++ SDK | 通过 MCP 客户端与服务端连接智能体和外部能力。 |
 | 委派任务给其他智能体 | A2A C++ SDK | 交换消息、跟踪任务状态并接收流式结果。 |
 | 寻找合适的服务或协作对象 | A2X Registry | 注册服务元数据、发现能力并协调服务可用状态。 |
+| 按职责找到组织内的在线助手并发消息 | OPA | 通过组织中心查询名片和连接号，由消息转发站投递。 |
 | 在用户批准的范围内执行操作 | A4P Python SDK | 获取可验证的授权，并在受保护操作执行前校验授权范围。 |
 | 在批准的意图范围内授权并执行支付 | A4P Java SDK | 验证签名链，在执行全生命周期内落实支付约束。 |
 | 在 HarmonyOS 上运行支付意图全流程 | A4P ArkTS SDK | 在鸿蒙应用内构建签名意图链，并在执行全生命周期内落实支付约束。 |
@@ -69,6 +74,7 @@ agent-protocol/
 ├── MCP/cpp-sdk/          # MCP C++ 客户端/服务端 SDK 与示例
 ├── A2A/cpp-sdk/          # A2A C++ 客户端/服务端 SDK 与示例
 ├── AgentRegistry/        # A2X 注册中心、Python 客户端、Web UI 与文档
+├── OPA/                  # 组织中心和消息转发站的设计、实现与部署指南
 ├── A4P-python-sdk/       # A4P Python SDK、协议文档与示例
 ├── A4P-java-sdk/         # A4P Java 支付意图 SDK、规范化 JSON 规则与示例
 ├── A4P-arkts-sdk/        # A4P ArkTS（HarmonyOS）支付意图 HAR 库与端侧测试
@@ -92,6 +98,7 @@ cd agent-protocol
 | [MCP C++ SDK](./MCP/cpp-sdk/README.md) | C++17、CMake ≥ 3.15 及系统依赖；Linux/macOS | 安装依赖、构建 SDK，运行工具调用的客户端与服务端示例。 |
 | [A2A C++ SDK](./A2A/cpp-sdk/README.md) | C++17、CMake ≥ 3.15 及系统依赖；Linux 为主要验证平台 | 启用示例构建，运行 Hello World 与流式通信示例。 |
 | [A2X Registry](./AgentRegistry/README.md) | Python ≥ 3.10；A2X 搜索需要配置 LLM | 安装并启动注册中心，通过 HTTP API 或 UI 注册和查询服务。 |
+| [OPA](./OPA/README.md) | Linux x86_64 服务器、Rust ≥ 1.91、Nginx 与 Nchan | 分别部署组织中心和消息转发站，验证 Gateway 收发消息。 |
 | [A4P Python SDK](./A4P-python-sdk/README.md) | Python ≥ 3.10 与 uv | 安装依赖，运行无需交互的 Ed25519 授权全链路示例。 |
 | [A4P Java SDK](./A4P-java-sdk/README_zh.md) | JDK ≥ 17、Maven ≥ 3.9 | 在 `A4P-java-sdk` 中运行 `mvn test` 和 `mvn package`，再按 SDK 指南运行 `PaymentExample`。 |
 | [A4P ArkTS SDK](./A4P-arkts-sdk/README_zh.md) | DevEco Studio 5.0 及 HarmonyOS SDK API 12；命令行构建另需 `ohpm`、`hvigorw` 与 Bash | 运行 `scripts/build.sh` 构建 HAR 与端侧测试 HAP，再在 DevEco Studio 中或设备上运行 hypium 测试套件。 |
@@ -105,6 +112,7 @@ cd agent-protocol
 - **MCP：** [API 参考](./MCP/cpp-sdk/docs/api/README.md) · [依赖说明](./MCP/cpp-sdk/docs/dependencies.md) · [测试说明](./MCP/cpp-sdk/docs/testing.md)
 - **A2A：** [API 参考](./A2A/cpp-sdk/docs/api/README.md) · [依赖说明](./A2A/cpp-sdk/docs/dependencies.md) · [错误处理](./A2A/cpp-sdk/docs/errors.md)
 - **A2X：** [注册中心指南](./AgentRegistry/README.md) · [Python 客户端](./AgentRegistry/client/README.md) · [Agent Team 部署](./AgentRegistry/README_forAgentTeam.md)
+- **OPA** · [组织中心](./OPA/OPA-center/README.md) · [消息转发站](./OPA/OPA-relay/README.md)
 - **A4P：** [协议说明](./A4P-python-sdk/A4P_PROTOCOL.md) · [SDK 设计](./A4P-python-sdk/A4P_SDK_DESIGN.md) · [MCP 集成示例](./A4P-python-sdk/examples/note_mcp_a4p/README.md)
 - **A4P Java：** [SDK 指南](./A4P-java-sdk/README_zh.md) · [规范化 JSON 与签名字节](./A4P-java-sdk/docs/serialization_and_signature_rules_zh.md) · [支付示例](./A4P-java-sdk/examples/src/main/java/io/openjiuwen/a4p/examples/PaymentExample.java)
 - **A4P ArkTS：** [SDK 指南](./A4P-arkts-sdk/README_zh.md) · [规范化 JSON 与签名字节](./A4P-java-sdk/docs/serialization_and_signature_rules_zh.md)
