@@ -158,7 +158,8 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 | `server_id` | `local://a4p` | 写入 Mandate，并用于本地 trust store 查找 |
 | `user_signature_method` | `None` | 签名启用时必须显式传入；单实例只启用一种方法 |
 | `require_user_signature` | `True` | 为 `False` 时 method 可为空，用户签名和 signing options 均为空 |
-| `intent_token_usage_store` | `SQLiteIntentTokenUsageStore` | 有执行策略时原子消费额度 |
+| `intent_token_usage_store` | `SQLiteIntentTokenUsageStore` | 有执行策略时原子消费额度；实现撤销扩展方法后可撤销 token/mandate |
+| `intent_audit_sink` | `None` | 可选审计 sink（`InMemoryIntentAuditSink` / `JsonlIntentAuditSink` 或自定义实现）；写入失败 fail-closed |
 | `*_display_text_renderer` | `None` | 自定义文本必须在 Server 签名前生成 |
 
 内置 method 为 `RegisteredEd25519Method` 和 `WebAuthnSignatureMethod`。WebAuthn 的 RP ID、RP name 和 origin 配置属于 `WebAuthnSignatureMethod`。
@@ -171,7 +172,8 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 - 默认超时：`A4P_HTTP_TIMEOUT_S`，未配置时为 300 秒，最小 1 秒；
 - HTTP 非 2xx 或连接失败会转换为 `RuntimeError`；
 - 领域拒绝通常仍是 HTTP 200，由响应中的 `approved`、`valid`、`verificationResult` 表达。
-- `register_ed25519_credential()` 调用一次交互的 Ed25519 公钥注册接口。
+- `register_ed25519_credential()` 调用一次交互的 Ed25519 公钥注册接口；
+- `revoke_intent_token()` 调用 `/a4p/v1/intent-tokens/revoke`，可通过 `revocation_authorization` 提供撤销接口鉴权头。
 
 #### `src/a4p/http_server.py`
 
@@ -183,7 +185,8 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 - 服务端按单个 `Content-Length` 读取请求体，超过 1 MiB 时返回 413。服务端在读取请求体前拒绝重复的 `Content-Length`、重复的 `Authorization` 和任何 `Transfer-Encoding`，返回 400 并关闭连接。
 - 三个凭据注册入口在访问存储或 WebAuthn challenge 前，调用部署层提供的异步 `authenticate_registration(authorization)`。回调收到 `Authorization` 的完整值，验证后返回业务 `userId`，无有效身份时返回 `None`。未配置或未通过认证返回 401，身份与请求不一致返回 403。读完请求后，认证回调获得独立的等待预算，复用 `read_timeout_seconds`（默认 10 秒，可由 `A4P_HTTP_READ_TIMEOUT_S` 配置）。超时取消回调并返回 503，回调应及时响应取消并释放外部请求资源。
 - 请求的 `userId` 必须是不带首尾空白的非空字符串，避免认证身份校验与 credential store 的查找键不同。重复 `Authorization` 请求头在分发前返回 400。认证回调异常只暴露通用 500 消息，不回传身份服务异常内容。
-- endpoint 抛出的普通 `ValueError` 返回 400；稳定协议冲突返回 409；未处理异常返回 500；
+- 撤销接口 `/a4p/v1/intent-tokens/revoke` 使用独立的 `authenticate_revocation(authorization)` 回调完成部署层鉴权，缺少回调或认证失败返回 401，认证超时返回 503；
+- endpoint 抛出的普通 `ValueError` 返回 400；稳定协议冲突返回 409；协议错误按 `A4PProtocolError.http_status` 返回（如审计不可用 503）；未处理异常返回 500；
 - 默认监听 `A4P_SERVER_HOST=127.0.0.1`、`A4P_SERVER_PORT=8961`。
 
 它适用于本地集成和演示。生产级 TLS、身份提供方、限流和完整 HTTP 协议治理由部署层提供。
@@ -246,6 +249,13 @@ Intent action 约束规则：
 #### `src/a4p/intent/usage_store.py`
 
 `A4PIntentTokenUsageStore.consume()` 要求原子完成“检查上限并递增”。默认 `SQLiteIntentTokenUsageStore` 使用 `BEGIN IMMEDIATE`，支持同一普通文件系统上的多进程竞争；同时清理过期记录，并检查数据库中保存的上限、过期时间是否仍与签名 token 一致。
+
+#### 撤销与审计（`src/a4p/audit.py`、`src/a4p/intent/usage_store.py`、`src/a4p/intent/service.py`）
+
+- `SQLiteIntentTokenUsageStore` 增加 `intent_token_revocations`、`intent_mandate_revocations` 与 `intent_token_mandates` 表，提供 `revoke_token()` / `revoke_mandate()` / `get_revocation()` / `is_revoked()` / `register_token_mandate()`；签发/消费时持久化 token→mandate 映射，使 token-only 查询也能识别 mandate 撤销；SQLite 事务内校验撤销状态并通过 `BEGIN IMMEDIATE` 保证跨进程并发安全。消费事务同时检查 token 级与（传入 mandate_id 时的）mandate 级撤销，返回 `(False, -1)`；`refund_consumption()` 在同一事务内回滚一次已验证消费，用于 verify 审计失败的补偿路径。
+- `IntentAuthorizationService.verify_token()` 在消费额度前检查 token/mandate 撤销状态，已撤销返回 `TOKEN_REVOKED` 且不消耗执行次数；撤销存储不可用或仅实现 revoke 而缺少 query 能力（is_revoked/get_revocation）时 fail-closed 返回 `TOKEN_REVOCATION_STORE_ERROR`，`_get_revocation_store()` 同样要求存在查询能力。
+- 可选 `A4PAuditSink` 记录 `intent.prepare` / `intent.complete` / `intent.verify` / `intent.revoke` 结构化事件；`intent.verify` 仅记录 `action` 与参数 SHA-256 摘要，不记录完整参数；撤销事件记录部署层认证 principal（`revokedBy`）。完成审计在移除 pending 前执行，审计失败保留 pending 可重试；验证通过后的审计失败通过 `refund_consumption()` 回滚已消费额度，避免审计失败消耗执行次数；内置 `InMemoryIntentAuditSink`、`JsonlIntentAuditSink`；审计写入失败抛出 `IntentAuditError`（`INTENT_AUDIT_UNAVAILABLE`，HTTP 503）。
+- SDK 仅对 Intent 授权提供撤销与审计闭环；Operation 单次授权语义与审计扩展留待后续独立改动。
 
 ### 4.4 操作授权
 
@@ -381,6 +391,7 @@ class A4PUserSignatureMethod(Protocol):
 | `prepare_intent_authorization()` | `/a4p/v1/intent-authorizations/prepare` | Agent | `agentId`、`userId`、`intent` | `mandate + signingOptions` |
 | `complete_intent_authorization()` | `/a4p/v1/intent-authorizations/complete` | Agent | `signedMandate` | `approved + intentToken` |
 | `verify_intent_token()` | `/a4p/v1/intent-tokens/verify` | Tool Server | `token`、`expected` | `valid + matchedScope` |
+| `revoke_intent_token()` | `/a4p/v1/intent-tokens/revoke` | 授权管理方（部署层鉴权） | `tokenId` 和/或 `mandateId`、可选 `reason` | `revoked + token/mandate 撤销记录` |
 | `prepare_operation_authorization()` | `/a4p/v1/operation-authorizations/prepare` | Tool Server | `agentId`、`userId`、`operation` | `mandate + signingOptions` |
 | `complete_operation_authorization()` | `/a4p/v1/operation-authorizations/complete` | Tool Server | `signedMandate`、当前 `operation` | `approved + operationId` |
 | `register_ed25519_credential()` | `/a4p/v1/user-credentials/ed25519/register` | 凭据注册客户端（生产环境要求强登录态） | `userId`、OKP JWK、可选 metadata | `created + credential` |

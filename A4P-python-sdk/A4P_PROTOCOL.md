@@ -254,7 +254,8 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 | `/a4p/v1/operation-authorizations/complete` | Tool Server | 验证并消费 Operation pending。 |
 | `/a4p/v1/intent-authorizations/prepare` | Agent | 创建 Intent pending，返回 mandate 和 signing options。 |
 | `/a4p/v1/intent-authorizations/complete` | Agent | 验证并消费 Intent pending，签发 token。 |
-| `/a4p/v1/intent-tokens/verify` | Tool Server | 验证 token 与当前调用。 |
+| `/a4p/v1/intent-tokens/verify` | Tool Server | 验证 token 与当前调用；已撤销 token 返回 `TOKEN_REVOKED`，不消费执行额度。 |
+| `/a4p/v1/intent-tokens/revoke` | 授权管理方（部署层鉴权） | 按 `tokenId` 或 `mandateId` 撤销 intent token/授权；请求体可带 `reason`。 |
 | `/a4p/v1/user-credentials/ed25519/register` | 凭据注册客户端 | 一次注册 Ed25519 OKP JWK。 |
 | `/a4p/v1/user-credentials/webauthn/register/options` | 凭据注册客户端 | 获取注册 options 并转发给 User Authorizer。 |
 | `/a4p/v1/user-credentials/webauthn/register/verify` | 凭据注册客户端 | 转发 registration credential，由 Server 验证并保存。 |
@@ -262,3 +263,8 @@ A4P Server 在 complete 时从 pending Mandate 重新派生同一个 challenge�
 调用与当前实例载体不匹配的注册接口返回 HTTP 409、`SIGNATURE_METHOD_NOT_ENABLED`。当前用户没有已注册凭据时，prepare 返回 `USER_CREDENTIAL_NOT_REGISTERED` 且不创建 pending。JSON credential store 使用 `schemaVersion: 2`。
 
 Python SDK 的内置 HTTP 服务在注册接口上使用部署层提供的认证回调。缺少回调、没有认证凭证或回调未返回有效身份时返回 HTTP 401，认证身份与请求中的 `userId` 不一致时返回 HTTP 403，`userId` 首尾含空白时返回 HTTP 400。重复的 `Authorization` 请求头返回 HTTP 400。认证超时返回 HTTP 503 和 `registration_authentication_timeout`。
+
+### 撤销与审计（Python SDK 扩展）
+
+- **撤销**：`POST /a4p/v1/intent-tokens/revoke` 需要部署层提供的 `authenticate_revocation` 回调；缺少回调或认证失败返回 401 `revocation_authentication_required`，认证超时返回 503 `revocation_authentication_timeout`。请求体至少包含非空 `tokenId` 或 `mandateId` 之一，可选 `reason`；重复撤销幂等并返回首次撤销时间与原因。按 `mandateId` 撤销后，该 mandate 下所有 intent token 均失效。验证时先检查撤销再消费执行额度，撤销状态存储在 SQLite usage store 的独立撤销表中，跨进程/重启持久化。
+- **审计**：`A4PServer(..., intent_audit_sink=...)` 支持可选审计 sink（内置 `InMemoryIntentAuditSink` / `JsonlIntentAuditSink`）。记录 `intent.prepare`、`intent.complete`、`intent.verify`、`intent.revoke` 结构化事件；`intent.verify` 仅记录 `action` 与参数 SHA-256 摘要，不记录完整参数值或密钥。审计 sink 写入失败时 fail-closed，返回/抛出 `INTENT_AUDIT_UNAVAILABLE`（HTTP 503）；若发生在验证通过后的审计写入阶段，已消费的执行额度会通过补偿事务回滚，重试不会因审计故障被误判超限。

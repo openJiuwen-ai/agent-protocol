@@ -38,6 +38,24 @@ class UserCredentialNotRegisteredError(A4PProtocolError):
         )
 
 
+class IntentAuditError(A4PProtocolError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Intent audit log unavailable",
+            code="INTENT_AUDIT_UNAVAILABLE",
+            http_status=503,
+        )
+
+
+class IntentTokenRevocationError(A4PProtocolError):
+    def __init__(self, message: str = "Intent token revocation is not supported") -> None:
+        super().__init__(
+            message,
+            code="INTENT_REVOCATION_UNSUPPORTED",
+            http_status=501,
+        )
+
+
 class IntentPendingCapacityError(A4PProtocolError):
     def __init__(self) -> None:
         super().__init__(
@@ -50,7 +68,9 @@ class IntentPendingCapacityError(A4PProtocolError):
 __all__ = [
     "A4PProtocolError",
     "CredentialKeyConflictError",
+    "IntentAuditError",
     "IntentPendingCapacityError",
+    "IntentTokenRevocationError",
     "SignatureMethodNotEnabledError",
     "UserCredentialNotRegisteredError",
 ]
