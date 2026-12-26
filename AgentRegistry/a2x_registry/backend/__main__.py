@@ -280,6 +280,8 @@ def _serve(argv) -> None:
             ssl_keyfile=cfg.tls_keyfile,
             ssl_ca_certs=cfg.tls_ca_certs,
             ssl_cert_reqs=ssl.CERT_REQUIRED,
+            # Restrict TLS 1.2 to ECDHE + AEAD. TLS 1.3 suites are independent.
+            ssl_ciphers="ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!eNULL",
         )
 
     import signal
