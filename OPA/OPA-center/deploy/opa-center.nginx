@@ -1,0 +1,23 @@
+upstream opa_center_backend {
+    server 127.0.0.1:18443;
+    keepalive 16;
+    keepalive_timeout 15s;
+}
+
+server {
+    listen 9000 ssl;
+    server_name opa-ioa.com;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_certificate /etc/opa-center/tls/preview-9000/server.crt;
+    ssl_certificate_key /etc/opa-center/tls/preview-9000/server.key;
+    location / {
+        proxy_pass https://opa_center_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_ssl_server_name on;
+        proxy_ssl_name opa-ioa.com;
+        proxy_ssl_trusted_certificate /etc/opa-center/tls/loopback.pem;
+        proxy_ssl_verify on;
+        proxy_set_header Host $http_host;
+    }
+}

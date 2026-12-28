@@ -11,6 +11,7 @@
 | 访问工具、资源和提示词 | MCP C++ SDK | 通过 MCP 客户端 / 服务端连接智能体和外部能力 |
 | 委派任务给其他智能体 | A2A C++ SDK | 交换消息、跟踪任务状态并接收流式结果 |
 | 寻找合适的服务或协作对象 | A2X Registry | 注册服务元数据、发现能力并协调服务可用状态 |
+| 按职责找到组织内的在线助手并发消息 | [OPA](../../../OPA/README.md) | 通过组织中心查询名片和连接号，由消息转发站投递 |
 | 在用户批准的范围内执行操作 | A4P Python SDK | 获取可验证授权，并在受保护操作执行前校验授权范围 |
 | 在批准的意图范围内授权并执行支付 | A4P Java SDK | 验证签名链，在执行全生命周期内落实支付约束 |
 | 在 HarmonyOS 上运行支付意图全流程 | A4P ArkTS SDK | 在鸿蒙应用内构建签名意图链并落实支付约束 |
@@ -36,6 +37,7 @@
 | --- | --- |
 | C++ 技术栈、嵌入式 / 高性能场景（Linux / macOS） | MCP C++ SDK、A2A C++ SDK |
 | Python 服务端（≥ 3.10） | A2X Registry、A4P Python SDK |
+| Linux x86_64 服务器、Rust ≥ 1.91、Nginx 与 Nchan | OPA |
 | Python ≥ 3.9、LLM 网关 / 代理场景 | IntelliRouter |
 | JVM 服务端（JDK ≥ 17，Maven ≥ 3.9） | A4P Java SDK |
 | HarmonyOS 应用（DevEco Studio 5.0+，API 12） | A4P ArkTS SDK |

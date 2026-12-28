@@ -18,6 +18,7 @@
 | [MCP C++ SDK 快速开始](../MCP/cpp-sdk/docs/quick-start_zh.md) | 构建 MCP C++ SDK，运行服务端与工具客户端示例，完成一次 `CallTool` 往返 |
 | [A2A C++ SDK 快速开始](../A2A/cpp-sdk/docs/quick-start_zh.md) | 构建 A2A C++ SDK，运行 Hello World 与流式、持久化示例 |
 | [A2X Registry 快速开始](../AgentRegistry/docs/quick-start_zh.md) | 启动 A2X Registry，完成「注册 → 查询 → 注销」闭环并启用语义搜索 |
+| [OPA 消息收发](../OPA/OPA-relay/client/README.md) | 用两个终端验证消息投递，再用测试账号验证组织中心绑定 |
 | [A4P Python SDK 快速开始](../A4P-python-sdk/docs/quick-start_zh.md) | 跑通 A4P 非交互式 Ed25519 授权全链路 |
 | [A4P Java SDK 快速开始](../A4P-java-sdk/docs/quick-start_zh.md) | 构建测试 A4P Java SDK 并运行 `PaymentExample` 支付意图全生命周期 |
 | [A4P ArkTS SDK 快速开始](../A4P-arkts-sdk/docs/quick-start_zh.md) | 构建 `a4p` HAR 库与端侧测试 HAP，了解设备测试路径 |
@@ -51,6 +52,7 @@
 | MCP C++ SDK | [README](../MCP/cpp-sdk/README.md) · [API 文档](../MCP/cpp-sdk/docs/api/README.md) · [依赖说明](../MCP/cpp-sdk/docs/dependencies.md) |
 | A2A C++ SDK | [README](../A2A/cpp-sdk/README.md) · [API 文档](../A2A/cpp-sdk/docs/api/README.md) · [依赖说明](../A2A/cpp-sdk/docs/dependencies.md) |
 | A2X Registry | [README](../AgentRegistry/README.md) · [后端 API](../AgentRegistry/docs/backend_api.md) · [环境变量](../AgentRegistry/docs/environment.md) · [Python 客户端](../AgentRegistry/client/README.md) |
+| OPA | [README](../OPA/README.md) · [组织中心设计](../OPA/OPA-center/docs/README.md) · [消息转发设计](../OPA/OPA-relay/docs/README.md) |
 | A4P Python SDK | [README](../A4P-python-sdk/README.md) · [协议规范](../A4P-python-sdk/A4P_PROTOCOL.md) · [SDK 设计](../A4P-python-sdk/A4P_SDK_DESIGN.md) |
 | A4P Java SDK | [README（中文）](../A4P-java-sdk/README_zh.md) · [API 参考（中文）](../A4P-java-sdk/docs/API_zh.md) · [规范化 JSON 与签名规则](../A4P-java-sdk/docs/serialization_and_signature_rules_zh.md) |
 | A4P ArkTS SDK | [README（中文）](../A4P-arkts-sdk/README_zh.md) |

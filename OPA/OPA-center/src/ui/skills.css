@@ -1,0 +1,21 @@
+.skill-editor { min-width: 0; border-block: 1px solid var(--line); padding: .9rem 0 }
+.skill-editor h3 small { margin-left: .75rem }
+.skill-editor .secondary { color: var(--teal); background: #edf7f5 }
+.skill-entry { margin-top: .7rem; border: 1px solid var(--line); border-radius: .65rem; background: white }
+.skill-entry summary { padding: .75rem .9rem; cursor: pointer; color: var(--teal); font-weight: 600; overflow-wrap: anywhere }
+.skill-entry[open] > summary { background: #edf6f5; border-radius: .65rem .65rem 0 0 }
+.skill-body { display: grid; padding: .9rem; gap: .75rem; min-width: 0 }
+.skill-body > button { justify-self: end }
+.skill-pair { display: grid; grid-template-columns: 1fr 1.1fr; align-items: end; gap: .65rem }
+.skill-value { display: flex; align-items: end; gap: .4rem; margin-bottom: .5rem }
+.skill-value label { flex: 1 }
+.skill-extra { border-block: 1px solid var(--line) }
+.skill-extra summary { font-size: .95rem; padding: .7rem .3rem }
+.skill-extra .skill-list { margin-bottom: .6rem }
+.skill-editor button.plain { font-size: .92rem; padding: .35rem .4rem }
+@media (max-width: 480px) {
+  .skill-value { flex-direction: column; align-items: stretch }
+  .skill-value button { align-self: end }
+  .skill-pair { grid-template-columns: 1fr }
+  .skill-body { padding: .7rem }
+}

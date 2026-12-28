@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="524" viewBox="0 0 1100 524" role="img">
+<title>在线人数与 100% 成功率下的最高实测收发人数</title>
+<desc>每个点标注参与收发的总人数和从查找到答复验签的 P95 耗时。</desc>
+<rect width="1100" height="524" rx="18" fill="#ffffff"/>
+<g font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" fill="#18384b">
+<text x="32" y="42" font-size="24" font-weight="700">100% 成功率下的最高实测收发人数</text>
+<text x="1068" y="40" font-size="16" fill="#536977" text-anchor="end">每对每 30 秒一轮 · 请求和答复各 200 字</text>
+<g fill="#526c79" font-size="16" text-anchor="middle">
+<text x="23" y="258">收</text>
+<text x="23" y="278">发</text>
+<text x="23" y="298">人</text>
+<text x="23" y="318">数</text>
+</g>
+<path d="M140 438H1010" stroke="#dce8e9"/>
+<text x="84" y="444" font-size="16" fill="#526c79" text-anchor="end">0</text>
+<path d="M140 387H1010" stroke="#dce8e9"/>
+<text x="84" y="393" font-size="16" fill="#526c79" text-anchor="end">500</text>
+<path d="M140 336H1010" stroke="#dce8e9"/>
+<text x="84" y="342" font-size="16" fill="#526c79" text-anchor="end">1,000</text>
+<path d="M140 285H1010" stroke="#dce8e9"/>
+<text x="84" y="291" font-size="16" fill="#526c79" text-anchor="end">1,500</text>
+<path d="M140 234H1010" stroke="#dce8e9"/>
+<text x="84" y="240" font-size="16" fill="#526c79" text-anchor="end">2,000</text>
+<path d="M140 183H1010" stroke="#dce8e9"/>
+<text x="84" y="189" font-size="16" fill="#526c79" text-anchor="end">2,500</text>
+<path d="M140 132H1010" stroke="#dce8e9"/>
+<text x="84" y="138" font-size="16" fill="#526c79" text-anchor="end">3,000</text>
+<polygon points="140,438 140,234 314,173 430,193 720,295 836,336 1010,412 1010,438" fill="#e1f4ef"/>
+<polyline points="140,234 314,173 430,193 720,295 836,336 1010,412" stroke="#08796e" stroke-width="4" fill="none" stroke-linejoin="round"/>
+<g text-anchor="middle" transform="translate(140 0)">
+<path d="M0 234V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="234" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="171" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">2,000 人</text>
+<text y="195" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 36.9 ms</text>
+<text y="468" font-size="17">2,000</text></g>
+<g text-anchor="middle" transform="translate(314 0)">
+<path d="M0 173V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="173" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="128" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">2,600 人</text>
+<text y="152" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 66.6 ms</text>
+<text y="468" font-size="17">2,600</text></g>
+<g text-anchor="middle" transform="translate(430 0)">
+<path d="M0 193V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="193" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="139" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">2,400 人</text>
+<text y="163" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 70.2 ms</text>
+<text y="468" font-size="17">3,000</text></g>
+<g text-anchor="middle" transform="translate(720 0)">
+<path d="M0 295V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="295" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="232" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">1,400 人</text>
+<text y="256" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 83.5 ms</text>
+<text y="468" font-size="17">4,000</text></g>
+<g text-anchor="middle" transform="translate(836 0)">
+<path d="M0 336V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="336" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="273" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">1,000 人</text>
+<text y="297" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 82.9 ms</text>
+<text y="468" font-size="17">4,400</text></g>
+<g text-anchor="middle" transform="translate(1010 0)">
+<path d="M0 412V438" stroke="#87bab3" stroke-dasharray="4 5"/>
+<circle cy="412" r="7" stroke="#08796e" fill="white" stroke-width="4"/>
+<text y="344" stroke="white" stroke-width="5" paint-order="stroke" font-size="22" font-weight="700" fill="#035f58">250 人</text>
+<text y="368" stroke="white" stroke-width="5" paint-order="stroke" font-size="16" fill="#38566a">P95 95.9 ms</text>
+<text y="468" font-size="17">5,000</text></g>
+<text x="575" y="503" text-anchor="middle" font-size="17" fill="#526c79">在线人数</text>
+</g></svg>

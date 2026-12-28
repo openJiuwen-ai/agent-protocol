@@ -1,0 +1,19 @@
+[Unit]
+Description=OPA-center organization directory
+After=network.target
+
+[Service]
+User=opa-center
+Group=opa-center
+ExecStart=/opt/opa-center/current/opa-center --config /etc/opa-center/center.yaml
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/opa-center
+
+[Install]
+WantedBy=multi-user.target

@@ -18,6 +18,8 @@ generated: true
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+| [OPA/OPA-center](#module-OPA-OPA-center) |
+| [OPA/OPA-relay](#module-OPA-OPA-relay) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -57,6 +59,22 @@ generated: true
 |---|---|---|---|---|
 | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) | D | MCP 版本发现、旧版兼容与双向互通 | YiyangShao | — |
 | [F_20261215_1558_mcp_interop](features/F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) |
+
+<a id="module-OPA-OPA-center"></a>
+
+## OPA/OPA-center
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1152_opa_center_relay](features/F_20261226_1152_opa_center_relay.md) | F | OPA 组织中心和消息转发站迁移 | WeiZheng96 | 无独立 D：迁入两个已有组件，沿用各自的接口与设计，无独立设计提案。 |
+
+<a id="module-OPA-OPA-relay"></a>
+
+## OPA/OPA-relay
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1152_opa_center_relay](features/F_20261226_1152_opa_center_relay.md) | F | OPA 组织中心和消息转发站迁移 | WeiZheng96 | 无独立 D：迁入两个已有组件，沿用各自的接口与设计，无独立设计提案。 |
 
 <a id="module-unclassified"></a>
 

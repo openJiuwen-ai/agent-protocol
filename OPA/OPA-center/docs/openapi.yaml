@@ -1,0 +1,1062 @@
+openapi: 3.1.0
+info:
+  title: OPA-center 组织中心
+  version: 3.10.0
+  description: User、Agent、Profile 构成目录。publicKey 仅支持查验与撤销。一个请求只调用一个方法，字段见 components.schemas，权限表见组织中心设计。
+servers:
+  - url: https://opa-ioa.com:9000
+    description: 官方组织中心，使用项目私有测试 CA 校验证书。
+  - url: https://center.bank.example
+    description: 独立部署示例域名，仅供配置模板和离线报文使用。
+paths:
+  /opa/v1/center:
+    post:
+      operationId: centerRpc
+      summary: 7 个 JSON-RPC 方法共用组织中心入口
+      description: >-
+        新库默认开放模式（open），可选监管模式（regulated）。permission.preset 只提供策略初值，按覆盖后的有效配置核权。管理员写权限取 adminPermissions，覆盖普通用户可获的目录写权限。普通用户仅可按 User.permissions 写本人资源。策略和管理员权限不通过 RPC 传入。
+        CreateSession 使用账号密码登录。管理 Cookie 用于查写目录。业务 Bearer 首次心跳前仅能首次发布或取消，激活后可查询、心跳和签名退出。跨账号管理权限只在管理 Cookie 下生效。同时提交管理 Cookie 和 Bearer 返回 UNAUTHENTICATED，不选择其中之一。CreateSession 也拒绝 Bearer，浏览器自动附带的单个旧 Cookie 不参与登录认证。按 id 找回原请求的方法和资源，用 x-opa-rpc-methods 中对应的 resultByResource 或 result 校验成功结果。
+      security:
+        - {}
+        - managementCookie: []
+        - businessBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CenterRpcRequest'}
+      responses:
+        '200':
+          description: JSON-RPC 成功或业务错误。管理 Cookie 限定 Path=/opa/v1/center，设置 Secure、HttpOnly、SameSite=Strict。管理登录成功替换 Cookie，管理退出、本人改密、本人冻结、本人注销或管理凭据失效时清除。
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CenterRpcResponse'}
+        '400': {description: 请求不是有效 JSON-RPC 报文。}
+        '413': {description: 请求体过大。}
+        '415': {description: 请求媒体类型不受支持。}
+      x-opa-rpc-methods:
+        CreateSession:
+          description: 仅用账号密码认证。浏览器自动附带的旧 Cookie 不参与认证。管理登录成功时替换随请求带来的旧管理会话。服务端在签发管理会话 12 小时后使其过期，访问不续期。业务登录不改变管理会话。
+          params: {$ref: '#/components/schemas/CreateSessionParams'}
+          result: {$ref: '#/components/schemas/CreateSessionResult'}
+          security:
+            - {}
+        Create:
+          description: >-
+            自助注册与管理员开户共用 resource=user。先识别凭据，再校验本次允许的参数。
+            仅无凭据的 user 请求可按 selfRegistration 自助注册。关闭时返回 FORBIDDEN，开启时按 anonymousParams 校验，字段违规返回 INVALID_PARAMS。无凭据创建独立 agent 或 profile 返回 UNAUTHENTICATED。
+            管理 Cookie 按资源检查 user.create、agent.create 或 profile.create，内嵌创建逐项核权。普通用户 Cookie 不可开户，业务 Bearer 不可创建，均返回 FORBIDDEN。
+            无效凭据返回 UNAUTHENTICATED，禁止回退到匿名注册。两种开户均返回 UserWriteResult，不签发会话。
+          params: {$ref: '#/components/schemas/CreateParams'}
+          anonymousParams: {$ref: '#/components/schemas/SelfRegistrationParams'}
+          result: {$ref: '#/components/schemas/CreateResult'}
+          resultByResource:
+            user: {$ref: '#/components/schemas/UserWriteResult'}
+            agent: {$ref: '#/components/schemas/AgentWriteResult'}
+            profile: {$ref: '#/components/schemas/ProfileWriteResult'}
+          security:
+            - {}
+            - managementCookie: []
+        Query:
+          description: 仅 profile 接受 text。其他资源传 text（含空串）返回 INVALID_PARAMS。用户名和名称按资源精确过滤，displayName 按目标资源的展示名做关键词匹配。
+          params: {$ref: '#/components/schemas/QueryParams'}
+          result: {$ref: '#/components/schemas/QueryResult'}
+          resultByResource:
+            user: {$ref: '#/components/schemas/UserPage'}
+            agent: {$ref: '#/components/schemas/AgentPage'}
+            profile: {$ref: '#/components/schemas/ProfilePage'}
+            publicKey: {$ref: '#/components/schemas/HistoricalKeyPage'}
+          security:
+            - managementCookie: []
+            - businessBearer: []
+        Update:
+          description: 按 permissionByField[resource] 对 patch 的所有字段取所需权限的并集。缺少任一权限则整次拒绝。该映射仅供服务端核权。
+          permissionByField:
+            user:
+              displayName: user.update
+              password: user.resetPassword
+              enabled: user.disable
+              role: user.setRole
+              permissions: user.setPermissions
+              defaultAgent: user.setDefaultAgent
+            agent:
+              description: agent.update
+            profile:
+              displayName: profile.update
+              description: profile.update
+              skills: profile.update
+              semanticOptIn: profile.update
+              availability: profile.update
+              unreachableHint: profile.update
+              enabled: profile.setEnabled
+              visible: profile.setVisibility
+            publicKey:
+              status: publicKey.revoke
+          params: {$ref: '#/components/schemas/UpdateParams'}
+          result: {$ref: '#/components/schemas/UpdateResult'}
+          resultByResource:
+            user: {$ref: '#/components/schemas/UserWriteResult'}
+            agent: {$ref: '#/components/schemas/AgentWriteResult'}
+            profile: {$ref: '#/components/schemas/ProfileWriteResult'}
+            publicKey: {$ref: '#/components/schemas/RevokeKeyResult'}
+          security:
+            - managementCookie: []
+        Delete:
+          description: 本人和管理员都按实际删除的对象类型逐项核对 user.delete、agent.delete、profile.delete。级联请求缺少任一删除权返回 FORBIDDEN，不执行部分删除。
+          params: {$ref: '#/components/schemas/DeleteParams'}
+          result: {$ref: '#/components/schemas/DeleteResult'}
+          resultByResource:
+            user: {$ref: '#/components/schemas/UserDeleteResult'}
+            agent: {$ref: '#/components/schemas/AgentTarget'}
+            profile: {$ref: '#/components/schemas/ProfileTarget'}
+          security:
+            - managementCookie: []
+        ReportHeartbeat:
+          params: {$ref: '#/components/schemas/ReportHeartbeatParams'}
+          result: {$ref: '#/components/schemas/ReportHeartbeatResult'}
+          security:
+            - businessBearer: []
+        CloseSession:
+          params: {$ref: '#/components/schemas/CloseSessionParams'}
+          result: {$ref: '#/components/schemas/CloseSessionResult'}
+          security:
+            - managementCookie: []
+            - businessBearer: []
+components:
+  securitySchemes:
+    managementCookie: {type: apiKey, in: cookie, name: opa_session}
+    businessBearer: {type: http, scheme: bearer}
+  schemas:
+    Username:
+      type: string
+      description: 组织内唯一的规范账号。
+      pattern: ^(?!\.{1,2}$)[a-z0-9.-]+(?![\s\S])
+      examples: [hdsunlan]
+    LoginName:
+      type: string
+      description: 输入允许大小写，按 ASCII 小写规范化后校验唯一性和匹配。
+      pattern: ^(?!\.{1,2}$)[A-Za-z0-9.-]+(?![\s\S])
+      examples: [hdsunlan]
+    UserRevision:
+      type: string
+      description: 一次开户对应的稳定代次。独立创建 Agent 时回传以确认父账号，更新或删除目录项只传 revision。
+      examples: [usr-sunlan-1]
+      pattern: \S
+    AgentName: {type: string, pattern: '^[a-z][a-z0-9-]{0,62}(?![\s\S])'}
+    ProfileName:
+      type: string
+      minLength: 1
+      pattern: ^(?!\s)(?![\s\S]*[\x00-\x1F\x7F-\x9F])[\s\S]*\S(?![\s\S])
+      description: 组织内唯一，NFC 规范化，区分大小写，禁止首尾空白和控制字符。
+      examples: [孙岚的信贷秘书]
+    AgentSkill:
+      type: object
+      required: [id, name, description, tags]
+      properties:
+        id: {type: string, description: 同一名片内唯一的技能标识。, pattern: \S}
+        name: {type: string, description: 技能名称。, pattern: \S}
+        description: {type: string, description: 技能说明。}
+        tags:
+          type: array
+          items: {type: string}
+        examples:
+          type: array
+          items: {type: string}
+        inputModes:
+          type: array
+          items: {type: string}
+        outputModes:
+          type: array
+          items: {type: string}
+      additionalProperties: false
+      description: id 和 name 必须含非空白字符。id 卡内唯一，说明和标签必传，无内容可分别传空串和空数组。
+    CardSkills:
+      type: array
+      items: {$ref: '#/components/schemas/AgentSkill'}
+      uniqueItems: true
+      description: 全量替换，空数组清空。服务端检查同一张卡的技能 id 不重复。
+    Revision:
+      type: string
+      pattern: \S
+      description: 服务端签发的非空不透明版本，绑定组织、账号代次、资源类型、唯一键和静态子树。写入时原样回传，心跳不改变此值。
+      examples: [rev-uC7]
+    Permissions:
+      type: array
+      uniqueItems: true
+      items:
+        type: string
+        enum: [user.update, user.disable, user.resetPassword, user.delete, user.setDefaultAgent, agent.create, agent.update, agent.delete, profile.create, profile.update, profile.setEnabled, profile.setVisibility, profile.delete, publicKey.revoke]
+      description: 普通用户对本人资源的写权限。开放模式默认授予全部 14 项。监管模式默认授予 user.update 和 profile.update，可另授予 Agent 的增删改以及名片的创建、删除、启停和公开范围管理权。服务端按 allowedUserPermissions 和 adminPermissions 校验。整组替换，空数组收回全部。不能委派开户、角色和权限管理。
+    Agents:
+      description: 只含本人唯一的助手名。保留数组格式，开放模式和监管模式均适用。
+      type: array
+      items: {$ref: '#/components/schemas/AgentName'}
+      minItems: 1
+      maxItems: 1
+    Route: {type: string, pattern: '^r-[0-9a-f]{32}(?![\s\S])'}
+    BindingVersion:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+      description: 账号内每次成功发布分配递增版本。普通续租保持版本，换机时同一助手的全部名片使用新版本。
+    PublicKey:
+      type: string
+      description: 用户的 Ed25519 消息验签公钥，SPKI DER 使用无填充的规范 base64url 编码。
+      pattern: ^MCowBQYDK2VwAyEA[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\s\S])
+    Timestamp: {type: string, format: date-time}
+    KeyId: {type: string, pattern: \S, description: 用户范围内不复用的公钥编号，与绑定版本无关。}
+    Signature:
+      type: object
+      additionalProperties: false
+      required: [kid, alg, value]
+      properties:
+        kid: {$ref: '#/components/schemas/KeyId'}
+        alg: {const: EdDSA}
+        value: {type: string, pattern: '^[A-Za-z0-9_-]{85}[AQgw](?![\s\S])'}
+      description: 签名字段 sig 的 alg、kid、value。控制请求签名输入见绑定与密钥.md 的“控制请求如何签名”。
+    RpcId:
+      oneOf:
+        - {type: integer, minimum: -9007199254740991, maximum: 9007199254740991}
+        - {type: string, pattern: \S}
+      description: 请求和响应共用的标识。建议用字符串，整数须能由常用 JSON 客户端精确表示。
+    Key:
+      type: object
+      additionalProperties: false
+      required: [kid, publicKey]
+      properties:
+        kid: {$ref: '#/components/schemas/KeyId'}
+        publicKey: {$ref: '#/components/schemas/PublicKey'}
+    CreateSessionParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [username, password, purpose]
+          properties:
+            username: {$ref: '#/components/schemas/LoginName'}
+            password: {type: string, minLength: 1, writeOnly: true}
+            purpose: {const: management}
+        - type: object
+          additionalProperties: false
+          required: [username, password]
+          properties:
+            username: {$ref: '#/components/schemas/LoginName'}
+            password: {type: string, minLength: 1, writeOnly: true}
+            agents: {$ref: '#/components/schemas/Agents'}
+            purpose: {const: binding, default: binding, description: 省略即业务登录。仅管理登录需显式指定 management。}
+      description: 登录不创建助手。业务登录省略 agents 时选择默认助手，无默认助手返回 NO_DEFAULT。显式指定两个不同助手或非本人助手返回 FORBIDDEN。管理登录不受影响。
+    CreateSessionResult:
+      description: 管理会话从签发起最多 12 小时，超时须重新登录。业务会话另按 sessionExpiresAt 处理。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [purpose]
+          properties:
+            purpose: {const: management}
+        - type: object
+          additionalProperties: false
+          required: [purpose, agents, accessToken, sessionExpiresAt]
+          properties:
+            purpose: {const: binding}
+            agents: {$ref: '#/components/schemas/Agents'}
+            accessToken:
+              type: string
+              pattern: \S
+              description: 待激活令牌。签发后 120 秒内且早于 sessionExpiresAt 首次发布，成功后沿用此令牌查询、续租和退出。取消待激活登录用 CloseSession({})。
+            sessionExpiresAt: {$ref: '#/components/schemas/Timestamp', description: 整个业务会话的最晚截止时间，不随心跳延长。}
+    EditableText:
+      type: string
+      anyOf:
+        - {const: ''}
+        - {pattern: \S}
+      description: 至少含一个非空白字符，或传空串恢复字段默认值。
+    InitialProfileFields:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: '#/components/schemas/ProfileName'}
+        displayName: {$ref: '#/components/schemas/EditableText', description: 默认使用卡名。}
+        description: {$ref: '#/components/schemas/EditableText', description: 默认空串。}
+        skills: {$ref: '#/components/schemas/CardSkills'}
+        visible: {type: boolean, description: 开户首卡默认公开。独立创建的卡默认私有，显式传入另需 profile.setVisibility。}
+      description: 两种建卡入口共用的资料。有职责或技能时默认参与语义检索。父助手和初始启用状态由入口决定。
+    FirstAgent:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {$ref: '#/components/schemas/AgentName'}
+        description: {$ref: '#/components/schemas/EditableText', description: 默认使用助手名。}
+        profile:
+          $ref: '#/components/schemas/InitialProfileFields'
+          unevaluatedProperties: false
+          description: 从外层助手取得归属，首卡自动启用。
+      description: 自助注册必须带助手和首卡。管理员开户可省略助手或只建助手。内嵌首卡同一事务创建并启用。
+    SelfRegistrationParams:
+      $ref: '#/components/schemas/CreateParams'
+      description: >-
+        无凭据的 Create user 复用创建参数，额外要求首个 Agent 和首张名片，禁止传 permissions（含空数组）。
+        角色固定为 user，按 defaultUserPermissions 授权。账号和首卡启用，首个助手设为默认项。无需独立创建权。
+        三项原子提交。重名返回 ALREADY_EXISTS，不覆盖、不追加。
+      type: object
+      properties:
+        resource: {const: user}
+        data:
+          type: object
+          required: [agent]
+          properties:
+            permissions: false
+            agent:
+              type: object
+              required: [profile]
+    CreateParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [resource, data]
+          properties:
+            resource: {const: user}
+            data:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: {$ref: '#/components/schemas/LoginName'}
+                password: {type: string, minLength: 1, writeOnly: true}
+                displayName: {$ref: '#/components/schemas/EditableText', description: 默认使用规范账号名。}
+                agent: {$ref: '#/components/schemas/FirstAgent'}
+                permissions:
+                  $ref: '#/components/schemas/Permissions'
+                  description: 省略时按 defaultUserPermissions 初始化。显式传入（含空数组）另需 user.setPermissions。
+              description: 自助注册须同时满足 SelfRegistrationParams。管理员开户需 user.create，内嵌助手另需 agent.create，内嵌首卡会自动启用，另需 profile.create、profile.setEnabled 和 profile.setVisibility。管理员省略 agent 时 defaultAgent 初始为 null。
+        - type: object
+          additionalProperties: false
+          required: [resource, data]
+          properties:
+            resource: {const: agent}
+            data:
+              type: object
+              additionalProperties: false
+              required: [username, userRevision, name]
+              properties:
+                username: {$ref: '#/components/schemas/LoginName'}
+                userRevision: {$ref: '#/components/schemas/UserRevision'}
+                name: {$ref: '#/components/schemas/AgentName'}
+                description: {$ref: '#/components/schemas/EditableText', description: 默认使用助手名。}
+              description: 创建 Agent 需 agent.create 和所属账号的 userRevision。创建后自动成为默认助手。两种模式下每个账号至多一个 Agent，同一 Agent 可有多张名片。
+        - type: object
+          additionalProperties: false
+          required: [resource, data]
+          properties:
+            resource: {const: profile}
+            data:
+              $ref: '#/components/schemas/InitialProfileFields'
+              type: object
+              required: [agent]
+              properties:
+                agent: {$ref: '#/components/schemas/AgentName'}
+              unevaluatedProperties: false
+              description: 独立建卡需 profile.create，按现有助手名确定归属，新卡初始停用且默认私有。显式指定 visible 另需 profile.setVisibility。
+      description: 无凭据自助注册按 SelfRegistrationParams 校验，其他创建须带管理 Cookie。所有建助手路径在同一事务内检查账号是否已有助手。再次创建返回 FORBIDDEN，管理员也受限。整次创建原子提交。按目录与权限.md 的规则重试，已删除或同名重开的目标不重建。
+    CurrentPassword:
+      type: string
+      minLength: 1
+      writeOnly: true
+      description: 本人改密、冻结或注销时必填，含管理员操作本人。服务端按会话及目标账号代次判断本人，校验当前密码后才提交。其他操作及跨账号管理禁止携带。缺失或多传返回 INVALID_PARAMS，密码错误返回 FORBIDDEN。不记录、不返回。
+    UserPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: {$ref: '#/components/schemas/EditableText', description: 默认使用规范账号名。}
+        role:
+          enum: [user, admin]
+        enabled: {type: boolean}
+        defaultAgent: {$ref: '#/components/schemas/AgentName', description: 仅接受目标账号唯一的助手名，不能新增或转移助手。}
+        password: {type: string, minLength: 1, writeOnly: true}
+        permissions: {$ref: '#/components/schemas/Permissions'}
+      minProperties: 1
+      description: displayName 需 user.update，enabled 需 user.disable，password 需 user.resetPassword，defaultAgent 需 user.setDefaultAgent。普通用户仅能操作本人，enabled 只允许 false。解冻须由有权管理员办理。改本人密码或冻结本人时必须传 params.currentPassword。只有管理员可改 role 或 permissions，分别要求 user.setRole 或 user.setPermissions。任一字段越权则整次拒绝。
+    AgentPatch:
+      type: object
+      additionalProperties: false
+      required: [description]
+      properties:
+        description: {$ref: '#/components/schemas/EditableText', description: 默认使用助手名。}
+      description: 修改助手说明需 agent.update。
+    ProfilePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: {$ref: '#/components/schemas/EditableText', description: 默认使用卡名。}
+        description: {$ref: '#/components/schemas/EditableText', description: 默认空串，表示没有职责说明。}
+        skills: {$ref: '#/components/schemas/CardSkills'}
+        enabled: {type: boolean}
+        visible: {type: boolean}
+        semanticOptIn: {type: boolean, description: 开启时至少保留非空职责或一个技能。}
+        availability:
+          enum:
+            - available
+            - away
+            - null
+        unreachableHint:
+          type: [string, 'null']
+          pattern: \S
+      minProperties: 1
+      description: 编辑名片资料需 profile.update，enabled 需 profile.setEnabled，visible 需 profile.setVisibility。按显式字段取权限并集，缺一项就整次拒绝。按名片所属助手追溯账号及代次，普通用户仅可修改自己的卡。按合并后的资料校验技能和语义开关。职责和技能都清空时自动关闭语义检索，显式要求开启则拒绝。两个提示传 null 清除。
+      allOf:
+        - not:
+            required: [semanticOptIn, description, skills]
+            properties:
+              semanticOptIn: {const: true}
+              description: {pattern: ^\s*$}
+              skills: {maxItems: 0}
+    UserTarget:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username: {$ref: '#/components/schemas/LoginName'}
+    AgentTarget:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {$ref: '#/components/schemas/AgentName'}
+    ProfileTarget:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {$ref: '#/components/schemas/ProfileName'}
+    UpdateParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision, patch]
+          properties:
+            resource: {const: user}
+            filter: {$ref: '#/components/schemas/UserTarget'}
+            revision: {$ref: '#/components/schemas/Revision'}
+            patch: {$ref: '#/components/schemas/UserPatch'}
+            currentPassword: {$ref: '#/components/schemas/CurrentPassword'}
+          if:
+            required: [currentPassword]
+          then:
+            properties:
+              patch:
+                anyOf:
+                  - required: [password]
+                  - required: [enabled]
+                    properties:
+                      enabled: {const: false}
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision, patch]
+          properties:
+            resource: {const: agent}
+            filter: {$ref: '#/components/schemas/AgentTarget'}
+            revision: {$ref: '#/components/schemas/Revision'}
+            patch: {$ref: '#/components/schemas/AgentPatch'}
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision, patch]
+          properties:
+            resource: {const: profile}
+            filter: {$ref: '#/components/schemas/ProfileTarget'}
+            revision: {$ref: '#/components/schemas/Revision'}
+            patch: {$ref: '#/components/schemas/ProfilePatch'}
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, patch]
+          properties:
+            resource: {const: publicKey}
+            filter:
+              type: object
+              additionalProperties: false
+              required: [username, kid]
+              properties:
+                username: {$ref: '#/components/schemas/LoginName'}
+                kid: {$ref: '#/components/schemas/KeyId'}
+            patch:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: {const: revoked}
+      description: 目录按唯一键和当前 revision 条件更新。撤钥需 publicKey.revoke，按 username 和 kid 定位。普通用户须核对目标密钥归属本次开户，不能撤销同名旧账号的密钥。
+    DeleteParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision]
+          properties:
+            resource: {const: user}
+            filter: {$ref: '#/components/schemas/UserTarget'}
+            currentPassword: {$ref: '#/components/schemas/CurrentPassword'}
+            revision: {$ref: '#/components/schemas/Revision'}
+            cascade:
+              type: boolean
+              default: false
+              description: 显式级联时，有助手另需 agent.delete，有名片再需 profile.delete。省略或 false 时有子项返回 HAS_CHILDREN。
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision]
+          properties:
+            resource: {const: agent}
+            filter: {$ref: '#/components/schemas/AgentTarget'}
+            revision: {$ref: '#/components/schemas/Revision'}
+            cascade:
+              type: boolean
+              default: false
+              description: 本人和管理员显式级联删除带卡的助手都须有 profile.delete。省略或 false 时有子项返回 HAS_CHILDREN。
+          description: 删除助手时清空账号的默认项并撤销该助手的绑定。
+        - type: object
+          additionalProperties: false
+          required: [resource, filter, revision]
+          properties:
+            resource: {const: profile}
+            filter: {$ref: '#/components/schemas/ProfileTarget'}
+            revision: {$ref: '#/components/schemas/Revision'}
+      description: 注销账号需 user.delete，本人注销必须传 params.currentPassword。按唯一键和静态目录版本删除，保护最后一名启用的管理员。非级联删除有子项的目标时返回 HAS_CHILDREN。非级联只核对目标删除权。级联另核对实际子项删除权。Profile 禁止带 cascade。版本冲突后重读并确认范围。
+    UserWriteResult:
+      type: object
+      additionalProperties: false
+      required: [username, userRevision, revision]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        userRevision: {$ref: '#/components/schemas/UserRevision'}
+        revision: {$ref: '#/components/schemas/Revision'}
+      description: 账号及其代次和目录版本。
+    AgentWriteResult:
+      type: object
+      additionalProperties: false
+      required: [name, revision]
+      properties:
+        name: {$ref: '#/components/schemas/AgentName'}
+        revision: {$ref: '#/components/schemas/Revision'}
+    ProfileWriteResult:
+      type: object
+      additionalProperties: false
+      required: [name, revision]
+      properties:
+        name: {$ref: '#/components/schemas/ProfileName'}
+        revision: {$ref: '#/components/schemas/Revision'}
+    WriteResult:
+      anyOf:
+        - {$ref: '#/components/schemas/UserWriteResult'}
+        - {$ref: '#/components/schemas/AgentWriteResult'}
+        - {$ref: '#/components/schemas/ProfileWriteResult'}
+      description: 只返回目标标识和新版本。助手名也是合法卡名，按请求资源选择结果，不能从 name 推断资源类型。
+    UserDeleteResult:
+      type: object
+      additionalProperties: false
+      required: [username, userRevision]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        userRevision: {$ref: '#/components/schemas/UserRevision'}
+    DeleteResult:
+      anyOf:
+        - {$ref: '#/components/schemas/UserDeleteResult'}
+        - {$ref: '#/components/schemas/AgentTarget'}
+        - {$ref: '#/components/schemas/ProfileTarget'}
+      description: 只确认所选根目标。删除用户时附原 userRevision。
+    Keyword: {type: string, pattern: \S, description: 去首尾空白后按 NFC 子串匹配，ASCII 字母忽略大小写。}
+    PageSize:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 5
+    Cursor:
+      type: string
+      pattern: \S
+      description: 保留主体、权限范围、条件和页大小，原样传回 nextCursor。结果成员、筛选资料、顺序或语义排序分值发生变化时返回 INVALID_CURSOR。
+    QueryParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [resource]
+          properties:
+            resource: {const: user}
+            filter:
+              type: object
+              additionalProperties: false
+              properties:
+                username: {$ref: '#/components/schemas/LoginName'}
+                keyword: {$ref: '#/components/schemas/Keyword'}
+                displayName: {$ref: '#/components/schemas/Keyword'}
+              minProperties: 1
+              description: 多个条件取交集。标识和归属键按完整值匹配，其他字段按关键词匹配。keyword 跨字段查账号和人的 displayName。
+            limit: {$ref: '#/components/schemas/PageSize'}
+            cursor: {$ref: '#/components/schemas/Cursor'}
+        - type: object
+          additionalProperties: false
+          required: [resource]
+          properties:
+            resource: {const: agent}
+            filter:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {$ref: '#/components/schemas/AgentName'}
+                username: {$ref: '#/components/schemas/LoginName'}
+                keyword: {$ref: '#/components/schemas/Keyword'}
+                description: {$ref: '#/components/schemas/Keyword'}
+              minProperties: 1
+              description: 多个条件取交集。标识和归属键按完整值匹配，其他字段按关键词匹配。keyword 跨字段查助手名、所属账号和说明。
+            limit: {$ref: '#/components/schemas/PageSize'}
+            cursor: {$ref: '#/components/schemas/Cursor'}
+        - type: object
+          additionalProperties: false
+          required: [resource]
+          properties:
+            resource: {const: profile}
+            filter:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {$ref: '#/components/schemas/ProfileName'}
+                agent: {$ref: '#/components/schemas/AgentName'}
+                username: {$ref: '#/components/schemas/LoginName'}
+                keyword: {$ref: '#/components/schemas/Keyword'}
+                displayName: {$ref: '#/components/schemas/Keyword'}
+                description: {$ref: '#/components/schemas/Keyword'}
+                skills:
+                  $ref: '#/components/schemas/Keyword'
+                  description: 一个关键词，匹配任一技能的 id、name、description、tags 或 examples。
+              minProperties: 1
+              description: 多个条件取交集。标识和归属键按完整值匹配，其他字段按关键词匹配。keyword 跨字段查卡名、展示名、职责、技能、所属账号和人的 displayName。允许按人名匹配可读卡，不返回 User 资料。
+            text: {type: string, description: 非空时对过滤后的 Profile 按展示名、职责和技能做向量检索。空串或全空白等同省略，不依赖模型。}
+            limit: {$ref: '#/components/schemas/PageSize'}
+            cursor: {$ref: '#/components/schemas/Cursor'}
+        - type: object
+          additionalProperties: false
+          required: [resource, filter]
+          properties:
+            resource: {const: publicKey}
+            filter:
+              type: object
+              additionalProperties: false
+              required: [agent, kid]
+              properties:
+                agent: {$ref: '#/components/schemas/AgentName'}
+                kid: {$ref: '#/components/schemas/KeyId'}
+      description: 凭管理 Cookie 或已激活的业务 Bearer 查询。先核权，再过滤、按需做语义检索，最后分页。管理页可查本人或所管理账号的未上线、停用和隐藏项。publicKey 只接受 agent 与 kid 的精确组合。
+    User:
+      type: object
+      additionalProperties: false
+      required: [username, userRevision, displayName, role, enabled, defaultAgent, permissions, revision]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        userRevision: {$ref: '#/components/schemas/UserRevision'}
+        displayName: {type: string, pattern: \S}
+        role:
+          enum: [user, admin]
+        enabled: {type: boolean}
+        defaultAgent:
+          oneOf:
+            - {$ref: '#/components/schemas/AgentName'}
+            - {type: 'null'}
+          description: 唯一的 Agent 自动成为默认项，无助手时为空。
+        permissions: {$ref: '#/components/schemas/Permissions'}
+        revision: {$ref: '#/components/schemas/Revision'}
+      description: 本人（含已激活的业务会话）和管理员管理会话可见。userRevision 标识此次开户，revision 用于条件写。没有助手时 defaultAgent 为 null。
+    ActiveKeys:
+      type: array
+      items: {$ref: '#/components/schemas/Key'}
+      minItems: 1
+      uniqueItems: true
+      description: 当前会话的公钥。服务端保证 kid 和 publicKey 各自不重复。
+    Agent:
+      type: object
+      additionalProperties: false
+      required: [name, username, description, route]
+      properties:
+        name: {$ref: '#/components/schemas/AgentName'}
+        username: {$ref: '#/components/schemas/Username'}
+        description: {type: string, pattern: \S}
+        route:
+          oneOf:
+            - {$ref: '#/components/schemas/Route'}
+            - {type: 'null'}
+        bindingVersion: {$ref: '#/components/schemas/BindingVersion'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+        keys: {$ref: '#/components/schemas/ActiveKeys'}
+        revision: {$ref: '#/components/schemas/Revision'}
+      if:
+        properties:
+          route: {type: 'null'}
+        required: [route]
+      then:
+        properties: {bindingVersion: false, expiresAt: false, keys: false}
+        required: [revision]
+      else:
+        required: [bindingVersion, expiresAt, keys]
+      description: 业务查询只含在线助手，跨账号还需有启用的公开卡。管理页查看本人或所管理的助手可读离线项。本人（含已激活的业务会话）和管理员管理会话可读 revision。
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [name, displayName, description, skills, username, agent, route]
+      properties:
+        name: {$ref: '#/components/schemas/ProfileName'}
+        displayName: {type: string, description: 有效展示名。未指定或写入空串时返回卡名。, pattern: \S}
+        description: {$ref: '#/components/schemas/EditableText', description: 职责说明，无说明返回空串。}
+        skills: {$ref: '#/components/schemas/CardSkills'}
+        enabled: {type: boolean}
+        username: {$ref: '#/components/schemas/Username'}
+        agent: {$ref: '#/components/schemas/AgentName'}
+        route:
+          oneOf:
+            - {$ref: '#/components/schemas/Route'}
+            - {type: 'null'}
+        bindingVersion: {$ref: '#/components/schemas/BindingVersion'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+        keys: {$ref: '#/components/schemas/ActiveKeys'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        visible: {type: boolean}
+        semanticOptIn: {type: boolean, description: 参与语义搜索。开启需有非空职责或技能。}
+        availability:
+          enum: [available, away]
+        unreachableHint: {type: string, pattern: \S}
+      if:
+        properties:
+          route: {type: 'null'}
+      then:
+        properties: {bindingVersion: false, expiresAt: false, keys: false}
+      else:
+        required: [bindingVersion, expiresAt, keys]
+      oneOf:
+        - required: [enabled, revision, visible, semanticOptIn]
+        - properties:
+            revision: false
+            visible: false
+            semanticOptIn: false
+            availability: false
+            unreachableHint: false
+            enabled: false
+            route: {$ref: '#/components/schemas/Route'}
+      allOf:
+        - if:
+            properties:
+              semanticOptIn: {const: true}
+            required: [semanticOptIn]
+          then:
+            anyOf:
+              - required: [description]
+                properties:
+                  description: {type: string, pattern: \S}
+              - required: [skills]
+                properties:
+                  skills: {minItems: 1}
+        - if:
+            properties:
+              enabled: {const: false}
+            required: [enabled]
+          then:
+            properties:
+              route: {type: 'null'}
+      description: 业务查询仅返回启用且在线的卡。本人（含已激活的业务会话）和管理员管理会话可读管理字段，未设置的提示省略。管理页中停用或离线卡的 route 为 null。
+    HistoricalKey:
+      type: object
+      additionalProperties: false
+      required: [username, agent, kid, publicKey, status, validFrom]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        agent: {$ref: '#/components/schemas/AgentName'}
+        kid: {$ref: '#/components/schemas/KeyId'}
+        publicKey: {$ref: '#/components/schemas/PublicKey'}
+        status:
+          enum: [active, retired, revoked]
+        validFrom: {$ref: '#/components/schemas/Timestamp'}
+        validTo: {$ref: '#/components/schemas/Timestamp'}
+      if:
+        properties:
+          status: {const: active}
+      then:
+        properties: {validTo: false}
+      else:
+        required: [validTo]
+      description: 指定 Agent 的授权区间。status 表示该 Agent 上的状态，撤销按用户密钥全局生效。
+    DirectoryPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 100}
+        nextCursor: {$ref: '#/components/schemas/Cursor'}
+      if:
+        required: [nextCursor]
+      then:
+        properties:
+          items: {minItems: 1}
+    UserPage:
+      $ref: '#/components/schemas/DirectoryPage'
+      properties:
+        items: {items: {$ref: '#/components/schemas/User'}}
+    AgentPage:
+      $ref: '#/components/schemas/DirectoryPage'
+      properties:
+        items: {items: {$ref: '#/components/schemas/Agent'}}
+    ProfilePage:
+      $ref: '#/components/schemas/DirectoryPage'
+      properties:
+        items: {items: {$ref: '#/components/schemas/Profile'}}
+    HistoricalKeyPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 1
+          items: {$ref: '#/components/schemas/HistoricalKey'}
+    QueryResult:
+      anyOf:
+        - {$ref: '#/components/schemas/UserPage'}
+        - {$ref: '#/components/schemas/AgentPage'}
+        - {$ref: '#/components/schemas/ProfilePage'}
+        - {$ref: '#/components/schemas/HistoricalKeyPage'}
+      description: 匹配原请求的资源类型。无匹配返回空数组，仅有下一页才带 nextCursor。公钥查验最多一条且无游标。
+    ReportHeartbeatParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [seq, route, publicKeys]
+          properties:
+            seq: {type: integer, const: 1}
+            route: {$ref: '#/components/schemas/Route'}
+            publicKeys:
+              type: array
+              items: {$ref: '#/components/schemas/PublicKey'}
+              minItems: 1
+              uniqueItems: true
+        - type: object
+          additionalProperties: false
+          required: [seq, sig]
+          properties:
+            seq: {type: integer, minimum: 2, maximum: 9007199254740991}
+            sig: {$ref: '#/components/schemas/Signature'}
+            route: {$ref: '#/components/schemas/Route'}
+            publicKeys:
+              type: array
+              items: {$ref: '#/components/schemas/PublicKey'}
+              minItems: 1
+              uniqueItems: true
+      description: 首次 seq=1 必须提交连接号和公钥组。以后用 seq 和 sig 续租，重连传 route，轮换传完整 publicKeys。结果未知时先核实原操作，只有已提交的序号禁止换参。已失效的地址不得重新发布，见绑定与密钥.md。
+    ReportHeartbeatResult:
+      type: object
+      additionalProperties: false
+      required: [agents, bindingVersion, expiresAt, kids]
+      properties:
+        agents: {$ref: '#/components/schemas/Agents'}
+        bindingVersion: {$ref: '#/components/schemas/BindingVersion'}
+        expiresAt: {$ref: '#/components/schemas/Timestamp'}
+        kids:
+          type: array
+          items: {$ref: '#/components/schemas/KeyId'}
+          minItems: 1
+          uniqueItems: true
+          description: 完整当前公钥列表的编号，顺序与最近一次提交的 publicKeys 一致。
+      description: 只应用本会话当前待确认操作的首个有效响应。agents 只含当前助手名，重试不延长租约。
+    CloseSessionParams:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          description: 管理 Cookie 退出管理页，待激活 Bearer 取消整次登录。已激活的 Bearer 传空对象返回 INVALID_STATE。
+        - type: object
+          additionalProperties: false
+          required: [seq, sig]
+          properties:
+            seq: {type: integer, minimum: 2, maximum: 9007199254740991}
+            sig: {$ref: '#/components/schemas/Signature'}
+            agents: {$ref: '#/components/schemas/Agents'}
+          description: 已激活的业务会话须签名并沿用心跳序号。可省略 agents，指定时只接受本会话的助手名。
+    CloseSessionResult:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [closed]
+          properties:
+            closed: {const: true}
+        - type: object
+          additionalProperties: false
+          required: [agents]
+          properties:
+            agents:
+              type: array
+              maxItems: 0
+      description: 管理退出返回 closed=true。取消待激活登录或退出业务会话均返回空数组 agents。
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: CreateSession}
+        params: {$ref: '#/components/schemas/CreateSessionParams'}
+    CreateRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id:
+          $ref: '#/components/schemas/RpcId'
+          description: 匿名注册的 id 只关联响应，结果未知时先管理登录核对账号，禁止自动重发。同一管理会话每次新建选用新 id。超时只用同一 id 重发原 params，换参返回 IDEMPOTENCY_CONFLICT。会话失效后先核对目录。
+        method: {const: Create}
+        params: {$ref: '#/components/schemas/CreateParams'}
+    QueryRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: Query}
+        params: {$ref: '#/components/schemas/QueryParams'}
+    UpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: Update}
+        params: {$ref: '#/components/schemas/UpdateParams'}
+    DeleteRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: Delete}
+        params: {$ref: '#/components/schemas/DeleteParams'}
+    ReportHeartbeatRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: ReportHeartbeat}
+        params: {$ref: '#/components/schemas/ReportHeartbeatParams'}
+    CloseSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, id, method, params]
+      properties:
+        jsonrpc: {const: '2.0'}
+        id: {$ref: '#/components/schemas/RpcId'}
+        method: {const: CloseSession}
+        params: {$ref: '#/components/schemas/CloseSessionParams'}
+    CenterRpcRequest:
+      oneOf:
+        - {$ref: '#/components/schemas/CreateSessionRequest'}
+        - {$ref: '#/components/schemas/CreateRequest'}
+        - {$ref: '#/components/schemas/QueryRequest'}
+        - {$ref: '#/components/schemas/UpdateRequest'}
+        - {$ref: '#/components/schemas/DeleteRequest'}
+        - {$ref: '#/components/schemas/ReportHeartbeatRequest'}
+        - {$ref: '#/components/schemas/CloseSessionRequest'}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, data]
+      properties:
+        code: {type: integer}
+        message: {type: string, pattern: \S}
+        data:
+          type: object
+          additionalProperties: false
+          required: [errorCode]
+          properties:
+            errorCode: {type: string, pattern: \S}
+      description: 业务错误按 data.errorCode 分支，code 必须与之匹配。恢复步骤见 examples/rpc.md。
+      oneOf:
+        - properties:
+            code: {const: -32602}
+            data:
+              properties:
+                errorCode: {enum: [INVALID_PARAMS]}
+        - properties:
+            code: {const: -32001}
+            data:
+              properties:
+                errorCode: {enum: [UNAUTHENTICATED]}
+        - properties:
+            code: {const: -32003}
+            data:
+              properties:
+                errorCode: {enum: [FORBIDDEN]}
+        - properties:
+            code: {const: -32004}
+            data:
+              properties:
+                errorCode: {enum: [NO_DEFAULT, NOT_FOUND]}
+        - properties:
+            code: {const: -32009}
+            data:
+              properties:
+                errorCode: {enum: [REVISION_CONFLICT, ALREADY_EXISTS, HAS_CHILDREN, INVALID_STATE]}
+        - properties:
+            code: {const: -32010}
+            data:
+              properties:
+                errorCode: {enum: [IDEMPOTENCY_CONFLICT, BINDING_REPLACED, LEASE_EXPIRED, INVALID_SEQUENCE]}
+        - properties:
+            code: {const: -32012}
+            data:
+              properties:
+                errorCode: {enum: [INVALID_CURSOR]}
+        - properties:
+            code: {const: -32013}
+            data:
+              properties:
+                errorCode: {enum: [SEMANTIC_UNAVAILABLE]}
+        - properties:
+            code: {const: -32603}
+            data:
+              properties:
+                errorCode: {enum: [INTERNAL_ERROR]}
+    CenterRpcResponse:
+      description: 统一响应外壳。成功时还须按原请求的 method 和 resource 选择结果校验，映射见 x-opa-rpc-methods。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [jsonrpc, id, result]
+          properties:
+            jsonrpc: {const: '2.0'}
+            id: {$ref: '#/components/schemas/RpcId'}
+            result:
+              oneOf:
+                - {$ref: '#/components/schemas/CreateSessionResult'}
+                - {$ref: '#/components/schemas/UpdateResult'}
+                - {$ref: '#/components/schemas/QueryResult'}
+                - {$ref: '#/components/schemas/DeleteResult'}
+                - {$ref: '#/components/schemas/ReportHeartbeatResult'}
+                - {$ref: '#/components/schemas/CloseSessionResult'}
+        - type: object
+          additionalProperties: false
+          required: [jsonrpc, id, error]
+          properties:
+            jsonrpc: {const: '2.0'}
+            id: {$ref: '#/components/schemas/RpcId'}
+            error: {$ref: '#/components/schemas/Error'}
+    CreateResult: {$ref: '#/components/schemas/WriteResult'}
+    RevokeKeyResult:
+      type: object
+      additionalProperties: false
+      required: [username, kid, status]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        kid: {$ref: '#/components/schemas/KeyId'}
+        status: {const: revoked}
+    UpdateResult:
+      oneOf:
+        - {$ref: '#/components/schemas/WriteResult'}
+        - {$ref: '#/components/schemas/RevokeKeyResult'}

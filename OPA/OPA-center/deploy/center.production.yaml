@@ -1,0 +1,11 @@
+listen: 127.0.0.1:18443
+publicUrl: https://opa-ioa.com:9000/opa/v1/center
+database: /var/lib/opa-center/center.sqlite3
+permission:
+  preset: open
+discovery:
+  modelDir: /opt/opa-center/current/models/zh-static-v1
+  cursorKeyFile: /etc/opa-center/cursor.key
+tls:
+  certFile: /etc/opa-center/tls/loopback.pem
+  keyFile: /etc/opa-center/tls/loopback.key

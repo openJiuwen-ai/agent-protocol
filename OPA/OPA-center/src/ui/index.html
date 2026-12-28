@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OPA 组织中心</title>
+  <script type="application/json" id="page-context">{{PAGE_CONTEXT}}</script>
+  <link rel="stylesheet" href="/ui/app.css">
+  <link rel="stylesheet" href="/ui/skills.css">
+  <script defer src="/ui/skills.js"></script>
+  <script defer src="/ui/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M10 22 18 10 26 22ZM18 10V26" stroke="#92dfd2" fill="none" stroke-width="2"/>
+        <g fill="white"><circle cx="18" cy="10" r="4"/><circle cx="10" cy="22" r="4"/><circle cx="26" cy="22" r="4"/></g>
+      </svg>
+      <strong>OPA</strong> 组织中心
+    </div>
+    <nav aria-label="工作区" id="nav" hidden>
+      <a href="#/admin" id="admin" hidden>组织目录</a>
+      <a href="#/me">我的资料</a>
+      <a href="#/find">查找名片</a>
+    </nav>
+    <div class="actions" id="session" hidden>
+      <span id="identity"></span>
+      <button type="button" id="logout" class="plain">退出</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <p id="status" role="status" aria-live="polite"></p>
+  <form id="login" method="post" class="panel" hidden>
+    <div class="welcome">
+      <svg viewBox="0 0 330 210" aria-hidden="true">
+        <g stroke="#98ddd3" stroke-width="1.5" fill="none">
+          <ellipse cx="166" cy="101" rx="150" ry="62" transform="rotate(-21 166 101)" opacity=".6" stroke-dasharray="4 5"/>
+          <ellipse cx="166" cy="101" rx="150" ry="62" transform="rotate(21 166 101)" opacity=".4"/>
+        </g>
+        <g fill="#97ecdc"><circle cx="41" cy="62" r="6"/><circle cx="296" cy="81" r="4"/><circle cx="241" cy="179" r="5"/></g>
+        <rect x="73" y="46" width="192" height="119" rx="15" fill="#77c5c1" opacity=".8" transform="rotate(9 169 105)"/>
+        <g transform="rotate(-6 165 102)">
+          <rect x="65" y="40" width="192" height="119" rx="15" fill="#f3fffd"/>
+          <circle cx="111" cy="91" r="26" fill="#d2f3ec"/>
+          <circle cx="111" cy="83" r="9" fill="#158a7c"/>
+          <path d="M94 108a17 15 0 0 1 34 0Z" fill="#158a7c"/>
+          <path d="M154 80H211" stroke="#11685f" stroke-linecap="round" stroke-width="9"/>
+          <path d="M154 100H231M154 114H207" stroke="#a2d4d0" stroke-linecap="round" stroke-width="6"/>
+          <rect x="88" y="133" width="144" height="4" rx="2" fill="#d2ece8"/>
+        </g>
+      </svg>
+      <h2>用名片找到协作伙伴</h2>
+      <p>管理你的助手与名片，按职责或技能查找同事。</p>
+    </div>
+    <div class="stack login-fields">
+      <div>
+        <h1>登录组织账号</h1>
+        <p id="login-intro"></p>
+      </div>
+      <label>账号<input name="username" required spellcheck="false" autocomplete="username" placeholder="请输入账号" autofocus></label>
+      <label>密码<input name="password" type="password" required autocomplete="current-password" placeholder="请输入密码"></label>
+      <button type="submit">登录</button>
+      <button type="button" class="secondary" id="register" hidden>注册账号</button>
+    </div>
+  </form>
+  <section id="directory" hidden>
+    <div class="between">
+      <div>
+        <h1 id="title"></h1>
+        <p id="intro"></p>
+      </div>
+      <button id="new-user" hidden>新建账号</button>
+    </div>
+    <div class="panel">
+      <div id="tabs" class="tabs" role="group" aria-label="资料类型">
+        <button data-type="user">账号</button>
+        <button data-type="agent">助手</button>
+        <button data-type="profile">名片</button>
+      </div>
+      <form class="search" id="search">
+        <select aria-label="搜索方式" id="mode"></select>
+        <input type="search" aria-label="搜索内容" placeholder="输入关键词" id="term" autocomplete="off">
+        <button>查找</button>
+        <button type="button" class="secondary" id="reset">重置</button>
+      </form>
+      <div id="items" aria-live="polite"></div>
+      <footer class="between">
+        <span id="page"></span>
+        <div class="actions">
+          <button class="plain" id="refresh">刷新</button>
+          <button class="secondary" id="prev">上一页</button>
+          <button class="secondary" id="next">下一页</button>
+        </div>
+      </footer>
+    </div>
+  </section>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <form id="editor" method="post">
+    <div class="dialog-head between">
+      <div>
+        <h2 id="dialog-title"></h2>
+        <p id="context"></p>
+      </div>
+      <button type="button" id="close" class="icon" aria-label="关闭">×</button>
+    </div>
+    <div class="stack" id="fields"></div>
+    <div class="dialog-bottom">
+      <p role="alert" id="issue"></p>
+      <div class="actions">
+        <button type="button" class="secondary" id="cancel">取消</button>
+        <button type="button" class="secondary" id="reload" hidden>重新读取</button>
+        <button id="save">保存修改</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

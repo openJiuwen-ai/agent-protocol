@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" lang="zh-CN" role="img" aria-labelledby="title desc" width="1280" height="864" viewBox="0 0 1280 864">
+  <title id="title">OPA-center 的入口、事务与模块调用方向</title>
+  <desc id="desc">浏览器、管理后端和 Gateway 共用 http.rs。页面由 ui/web.rs 提供，RPC 事务由 rpc.rs 控制。目录写入、在线绑定和查询共享同一事务上下文，写权限由 policy.rs 检查。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="9.5" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#506574"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 17px; fill: #253b46; }
+    .section { font-size: 22px; font-weight: 700; }
+    .actor { fill: #fff1df; stroke: #945018; }
+    .role { fill: #85440f; font-size: 19px; font-weight: 700; }
+    .file { fill: #ddf5f1; stroke: #18675c; }
+    .name, .route { font-family: Consolas, "Liberation Mono", monospace; font-weight: 700; font-size: 21px; }
+    .name { fill: #18675c; }
+    .route { fill: #365e9b; font-size: 17px; }
+    .note { font-size: 16px; fill: #435b69; }
+    .edge, .bus { fill: none; stroke: #506574; stroke-width: 1.8; stroke-linejoin: round; }
+    .edge { marker-end: url(#arrow); }
+  </style>
+  <rect width="1280" height="864" fill="#fff"/>
+  <text x="36" y="35" class="section">OPA-center · 请求处理与模块分工</text>
+  <text x="1244" y="34" text-anchor="end" class="note">箭头表示主要调用方向，文件路径相对 OPA-center/src/</text>
+  <rect x="14" y="165" width="1252" height="680" rx="12" fill="#f8fafc" stroke="#91a4af"/>
+
+  <g text-anchor="middle" aria-label="三类调用方">
+    <rect x="36" y="56" width="384" height="80" rx="8" class="actor"/>
+    <text x="228" y="88" class="role">管理员和用户的浏览器</text>
+    <text x="228" y="116">加载页面、自助注册、登录和管理</text>
+    <rect x="448" y="56" width="384" height="80" rx="8" class="actor"/>
+    <text x="640" y="88" class="role">管理后端</text>
+    <text x="640" y="116">管理员登录、开户和授权</text>
+    <rect x="860" y="56" width="384" height="80" rx="8" class="actor"/>
+    <text x="1052" y="88" class="role">Gateway</text>
+    <text x="1052" y="116">业务登录、心跳、查询和退出</text>
+    <path d="M228 136V190" class="edge"/>
+    <path d="M640 136V190" class="edge"/>
+    <path d="M1052 136V190" class="edge"/>
+  </g>
+
+  <g text-anchor="middle" aria-label="HTTP 入口和会话">
+    <rect x="36" y="190" width="1208" height="74" rx="8" class="file"/>
+    <text x="640" y="219" class="name">http.rs</text>
+    <text x="640" y="247">校验来源、匹配路径、提取凭据并解析 JSON-RPC</text>
+    <path d="M80 264V324" class="edge"/>
+    <text x="209" y="300" class="route">GET /opa/v1/center/</text>
+    <path d="M711 264V324" class="edge"/>
+    <text x="842" y="300" class="route">POST /opa/v1/center</text>
+    <rect x="36" y="324" width="340" height="94" rx="8" class="file"/>
+    <text x="206" y="362" class="name">ui/web.rs</text>
+    <text x="206" y="394">按生效策略和登录状态生成管理页</text>
+    <path d="M376 376H504" class="edge"/>
+    <text x="440" y="364" class="note">校验会话</text>
+    <rect x="504" y="324" width="740" height="94" rx="8" class="file"/>
+    <text x="874" y="362" class="name">rpc.rs</text>
+    <text x="874" y="394">登录和管理退出 · 校验会话和当前授权 · 分派请求 · 控制事务</text>
+  </g>
+
+  <g text-anchor="middle" aria-label="RPC 分派，目录和查询按需调用绑定模块">
+    <path d="M874 418V452M206 452H1074" class="bus"/>
+    <path d="M206 452V486" class="edge"/>
+    <path d="M640 452V486" class="edge"/>
+    <path d="M1074 452V486" class="edge"/>
+    <rect x="36" y="486" width="340" height="118" rx="8" class="file"/>
+    <text x="206" y="520" class="name">catalog.rs</text>
+    <text x="206" y="553">账号、助手和名片的增删改</text>
+    <text x="206" y="581">归属、数量、版本和重试记录</text>
+    <rect x="470" y="486" width="340" height="118" rx="8" class="file"/>
+    <text x="640" y="520" class="name">binding.rs</text>
+    <text x="640" y="553">业务登录、心跳、退出和撤钥</text>
+    <text x="640" y="581">租约、签名序号和密钥有效期</text>
+    <rect x="904" y="486" width="340" height="118" rx="8" class="file"/>
+    <text x="1074" y="520" class="name">query.rs</text>
+    <text x="1074" y="553">目录和历史公钥查询</text>
+    <text x="1074" y="581">可见范围、过滤、排序和分页</text>
+    <path d="M376 552H470" class="edge"/>
+    <text x="423" y="540" class="note">撤销绑定</text>
+    <path d="M904 552H810" class="edge"/>
+    <text x="857" y="540" class="note">读取绑定</text>
+  </g>
+
+  <g text-anchor="middle" aria-label="授权检查与存储上下文">
+    <path d="M116 604V706" class="edge"/>
+    <text x="176" y="655" class="note">写权限检查</text>
+    <path d="M315 604V643H1074V604M640 604V643" class="bus"/>
+    <path d="M968 643V706" class="edge"/>
+    <text x="726" y="682" class="note">共享同一 SQLite 连接和事务上下文</text>
+    <rect x="36" y="706" width="531" height="116" rx="8" fill="#f1edfc" stroke="#725c9a"/>
+    <text x="302" y="740" class="name" style="fill:#65478d">policy.rs</text>
+    <text x="302" y="772">展开并校验预设，按身份、归属和字段判断写权限</text>
+    <text x="302" y="800" class="note">目录写入和撤钥共用此规则，策略模块不读库</text>
+    <rect x="713" y="706" width="531" height="116" rx="8" fill="#eaf1ff" stroke="#365e9b"/>
+    <text x="978" y="740" class="name" style="fill:#365e9b">storage.rs</text>
+    <text x="978" y="772">初始化数据库并保存生效策略，提供连接和事务上下文</text>
+    <text x="978" y="800" class="note">后台清理过期会话并更新本地向量索引</text>
+    <path d="M713 769H567" class="edge"/>
+    <text x="640" y="757" class="note">启动时加载</text>
+  </g>
+</svg>

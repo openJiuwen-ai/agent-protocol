@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="828" viewBox="0 0 1080 828" role="img">
+<title>固定并发下的吞吐量与 P95 时延</title>
+<desc>各行纵轴从零起按场景单独缩放，横轴使用等距并发档位。橙色空心点为未通过或发压受限。</desc>
+<rect width="100%" height="100%" rx="14" fill="#ffffff"/>
+<g font-family="Segoe UI,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" fill="#17344a">
+<text x="26" y="34" text-anchor="start" font-size="23" font-weight="700" fill="#17344a">满载吞吐量与时延</text>
+<text x="1052" y="33" text-anchor="end" font-size="15" font-weight="400" fill="#455e70">横轴为等距排列的并发档位   ·   每档 15 秒   ·   各图纵轴单独缩放</text>
+<text x="26" y="76" text-anchor="start" font-size="16" font-weight="600" fill="#455e70">测试场景</text>
+<text x="351" y="76" text-anchor="middle" font-size="17" font-weight="700" fill="#007666">每秒完成量</text>
+<text x="840" y="76" text-anchor="middle" font-size="17" font-weight="700" fill="#2957a5">P95 时延（毫秒）</text>
+<path d="M24 88H1056" stroke="#d4e0ea"/>
+<text x="26" y="140" text-anchor="start" font-size="17" font-weight="600" fill="#17344a">精确查询</text>
+<text x="26" y="165" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">QPS</text>
+<path d="M211 186h334" stroke="#e0e9ed"/>
+<path d="M211 149h334" stroke="#e0e9ed"/>
+<path d="M211 112h334" stroke="#e0e9ed"/>
+<text x="201" y="190" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="201" y="117" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">18,759.5</text>
+<polyline points="211,164 259,129 306,112 354,121 402,134 450,137 497,140 545,141" fill="none" stroke="#007666" stroke-width="2.5"/>
+<circle cx="211" cy="164" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 1 · 5550.67 · 通过</title></circle>
+<text x="211" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="259" cy="129" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 4 · 14409.1 · 通过</title></circle>
+<text x="259" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="306" cy="112" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 8 · 18759.5 · 通过</title></circle>
+<text x="306" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="354" cy="121" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 16 · 16501.6 · 通过</title></circle>
+<text x="354" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="402" cy="134" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 32 · 13239.3 · 通过</title></circle>
+<text x="402" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="450" cy="137" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 64 · 12458.2 · 通过</title></circle>
+<text x="450" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="497" cy="140" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 128 · 11590.5 · 通过</title></circle>
+<text x="497" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="545" cy="141" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 256 · 11534.5 · 通过</title></circle>
+<text x="545" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M700 186h334" stroke="#e0e9ed"/>
+<path d="M700 149h334" stroke="#e0e9ed"/>
+<path d="M700 112h334" stroke="#e0e9ed"/>
+<text x="690" y="190" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="690" y="117" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">39.0</text>
+<polyline points="700,186 748,185 795,185 843,183 891,180 939,153 986,132 1034,112" fill="none" stroke="#2957a5" stroke-width="2.5"/>
+<circle cx="700" cy="186" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 1 · 0.22 · 通过</title></circle>
+<text x="700" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="748" cy="185" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 4 · 0.319 · 通过</title></circle>
+<text x="748" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="795" cy="185" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 8 · 0.5 · 通过</title></circle>
+<text x="795" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="843" cy="183" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 16 · 1.342 · 通过</title></circle>
+<text x="843" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="891" cy="180" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 32 · 3.224 · 通过</title></circle>
+<text x="891" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="939" cy="153" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 64 · 17.565 · 通过</title></circle>
+<text x="939" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="986" cy="132" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 128 · 28.355 · 通过</title></circle>
+<text x="986" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="1034" cy="112" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 256 · 39.01 · 通过</title></circle>
+<text x="1034" y="210" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M24 230H1056" stroke="#d4e0ea"/>
+<text x="26" y="282" text-anchor="start" font-size="17" font-weight="600" fill="#17344a">关键词查询</text>
+<text x="26" y="307" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">QPS</text>
+<path d="M211 328h334" stroke="#e0e9ed"/>
+<path d="M211 291h334" stroke="#e0e9ed"/>
+<path d="M211 254h334" stroke="#e0e9ed"/>
+<text x="201" y="332" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="201" y="259" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">970.9</text>
+<polyline points="211,281 259,254 306,298 354,304 402,306 450,305 497,306 545,306" fill="none" stroke="#007666" stroke-width="2.5"/>
+<circle cx="211" cy="281" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 1 · 617.8 · 通过</title></circle>
+<text x="211" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="259" cy="254" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 4 · 970.867 · 通过</title></circle>
+<text x="259" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="306" cy="298" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 8 · 395.133 · 通过</title></circle>
+<text x="306" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="354" cy="304" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 16 · 321.2 · 通过</title></circle>
+<text x="354" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="402" cy="306" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 32 · 291.933 · 通过</title></circle>
+<text x="402" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="450" cy="305" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 64 · 302.733 · 未达标</title></circle>
+<text x="450" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="497" cy="306" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 128 · 286.867 · 未达标</title></circle>
+<text x="497" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="545" cy="306" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 289.667 · 未达标</title></circle>
+<text x="545" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M700 328h334" stroke="#e0e9ed"/>
+<path d="M700 291h334" stroke="#e0e9ed"/>
+<path d="M700 254h334" stroke="#e0e9ed"/>
+<text x="690" y="332" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="690" y="259" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">1,068.7</text>
+<polyline points="700,328 748,327 795,326 843,318 891,315 939,307 986,288 1034,254" fill="none" stroke="#2957a5" stroke-width="2.5"/>
+<circle cx="700" cy="328" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 1 · 1.7 · 通过</title></circle>
+<text x="700" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="748" cy="327" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 4 · 7.674 · 通过</title></circle>
+<text x="748" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="795" cy="326" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 8 · 33.955 · 通过</title></circle>
+<text x="795" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="843" cy="318" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 16 · 141.168 · 通过</title></circle>
+<text x="843" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="891" cy="315" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 32 · 188.862 · 通过</title></circle>
+<text x="891" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="939" cy="307" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 64 · 296.765 · 未达标</title></circle>
+<text x="939" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="986" cy="288" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 128 · 576.863 · 未达标</title></circle>
+<text x="986" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="1034" cy="254" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 1068.7 · 未达标</title></circle>
+<text x="1034" y="352" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M24 372H1056" stroke="#d4e0ea"/>
+<text x="26" y="424" text-anchor="start" font-size="17" font-weight="600" fill="#17344a">语义查询</text>
+<text x="26" y="449" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">QPS</text>
+<path d="M211 470h334" stroke="#e0e9ed"/>
+<path d="M211 433h334" stroke="#e0e9ed"/>
+<path d="M211 396h334" stroke="#e0e9ed"/>
+<text x="201" y="474" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="201" y="401" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">780.3</text>
+<polyline points="211,427 259,396 306,441 354,444 402,447 450,446 497,446 545,446" fill="none" stroke="#007666" stroke-width="2.5"/>
+<circle cx="211" cy="427" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 1 · 457.4 · 通过</title></circle>
+<text x="211" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="259" cy="396" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 4 · 780.333 · 通过</title></circle>
+<text x="259" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="306" cy="441" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 8 · 306.6 · 通过</title></circle>
+<text x="306" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="354" cy="444" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 16 · 271 · 通过</title></circle>
+<text x="354" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="402" cy="447" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 32 · 244.867 · 通过</title></circle>
+<text x="402" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="450" cy="446" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 64 · 250 · 未达标</title></circle>
+<text x="450" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="497" cy="446" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 128 · 258.2 · 未达标</title></circle>
+<text x="497" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="545" cy="446" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 248.2 · 未达标</title></circle>
+<text x="545" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M700 470h334" stroke="#e0e9ed"/>
+<path d="M700 433h334" stroke="#e0e9ed"/>
+<path d="M700 396h334" stroke="#e0e9ed"/>
+<text x="690" y="474" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="690" y="401" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">1,210.6</text>
+<polyline points="700,470 748,469 795,467 843,460 891,456 939,448 986,432 1034,396" fill="none" stroke="#2957a5" stroke-width="2.5"/>
+<circle cx="700" cy="470" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 1 · 2.295 · 通过</title></circle>
+<text x="700" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="748" cy="469" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 4 · 9.978 · 通过</title></circle>
+<text x="748" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="795" cy="467" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 8 · 42.198 · 通过</title></circle>
+<text x="795" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="843" cy="460" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 16 · 163.113 · 通过</title></circle>
+<text x="843" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="891" cy="456" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 32 · 227.919 · 通过</title></circle>
+<text x="891" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="939" cy="448" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 64 · 358.497 · 未达标</title></circle>
+<text x="939" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="986" cy="432" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 128 · 627.265 · 未达标</title></circle>
+<text x="986" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="1034" cy="396" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 1210.63 · 未达标</title></circle>
+<text x="1034" y="494" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M24 514H1056" stroke="#d4e0ea"/>
+<text x="26" y="566" text-anchor="start" font-size="17" font-weight="600" fill="#17344a">Relay 2 GiB</text>
+<text x="26" y="591" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">条/秒</text>
+<path d="M211 612h334" stroke="#e0e9ed"/>
+<path d="M211 575h334" stroke="#e0e9ed"/>
+<path d="M211 538h334" stroke="#e0e9ed"/>
+<text x="201" y="616" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="201" y="543" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">83,252.8</text>
+<polyline points="211,602 259,581 306,570 354,550 402,545 450,541 497,539 545,538" fill="none" stroke="#007666" stroke-width="2.5"/>
+<circle cx="211" cy="602" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 1 · 10713.6 · 通过</title></circle>
+<text x="211" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="259" cy="581" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 4 · 34388.7 · 通过</title></circle>
+<text x="259" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="306" cy="570" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 8 · 47540.9 · 通过</title></circle>
+<text x="306" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="354" cy="550" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 16 · 69546.4 · 通过</title></circle>
+<text x="354" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="402" cy="545" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 32 · 75681.8 · 通过</title></circle>
+<text x="402" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="450" cy="541" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 64 · 80231.5 · 通过</title></circle>
+<text x="450" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="497" cy="539" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 128 · 82132.1 · 通过</title></circle>
+<text x="497" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="545" cy="538" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 83252.8 · 发压受限</title></circle>
+<text x="545" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M700 612h334" stroke="#e0e9ed"/>
+<path d="M700 575h334" stroke="#e0e9ed"/>
+<path d="M700 538h334" stroke="#e0e9ed"/>
+<text x="690" y="616" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="690" y="543" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">4.0</text>
+<polyline points="700,610 748,609 795,608 843,606 891,600 939,592 986,575 1034,538" fill="none" stroke="#2957a5" stroke-width="2.5"/>
+<circle cx="700" cy="610" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 1 · 0.117 · 通过</title></circle>
+<text x="700" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="748" cy="609" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 4 · 0.138 · 通过</title></circle>
+<text x="748" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="795" cy="608" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 8 · 0.206 · 通过</title></circle>
+<text x="795" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<circle cx="843" cy="606" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 16 · 0.326 · 通过</title></circle>
+<text x="843" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">16</text>
+<circle cx="891" cy="600" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 32 · 0.628 · 通过</title></circle>
+<text x="891" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">32</text>
+<circle cx="939" cy="592" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 64 · 1.084 · 通过</title></circle>
+<text x="939" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">64</text>
+<circle cx="986" cy="575" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 128 · 1.991 · 通过</title></circle>
+<text x="986" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">128</text>
+<circle cx="1034" cy="538" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 256 · 3.97 · 发压受限</title></circle>
+<text x="1034" y="636" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">256</text>
+<path d="M24 656H1056" stroke="#d4e0ea"/>
+<text x="26" y="708" text-anchor="start" font-size="17" font-weight="600" fill="#17344a">完整对话</text>
+<text x="26" y="733" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">轮/秒</text>
+<path d="M211 754h334" stroke="#e0e9ed"/>
+<path d="M211 717h334" stroke="#e0e9ed"/>
+<path d="M211 680h334" stroke="#e0e9ed"/>
+<text x="201" y="758" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="201" y="685" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">29.9</text>
+<polyline points="211,718 322,691 434,680 545,684" fill="none" stroke="#007666" stroke-width="2.5"/>
+<circle cx="211" cy="718" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 1 · 14.467 · 通过</title></circle>
+<text x="211" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="322" cy="691" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 2 · 25.467 · 通过</title></circle>
+<text x="322" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">2</text>
+<circle cx="434" cy="680" r="4.3" stroke="#007666" stroke-width="2" fill="#007666"><title>并发 4 · 29.867 · 通过</title></circle>
+<text x="434" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="545" cy="684" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 8 · 28.067 · 未达标</title></circle>
+<text x="545" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<path d="M700 754h334" stroke="#e0e9ed"/>
+<path d="M700 717h334" stroke="#e0e9ed"/>
+<path d="M700 680h334" stroke="#e0e9ed"/>
+<text x="690" y="758" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">0</text>
+<text x="690" y="685" text-anchor="end" font-size="13" font-weight="400" fill="#455e70">972.1</text>
+<polyline points="700,748 811,745 923,732 1034,680" fill="none" stroke="#2957a5" stroke-width="2.5"/>
+<circle cx="700" cy="748" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 1 · 76.9 · 通过</title></circle>
+<text x="700" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">1</text>
+<circle cx="811" cy="745" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 2 · 113.165 · 通过</title></circle>
+<text x="811" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">2</text>
+<circle cx="923" cy="732" r="4.3" stroke="#2957a5" stroke-width="2" fill="#2957a5"><title>并发 4 · 284.241 · 通过</title></circle>
+<text x="923" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">4</text>
+<circle cx="1034" cy="680" r="4.3" stroke="#b55012" stroke-width="2" fill="white"><title>并发 8 · 972.075 · 未达标</title></circle>
+<text x="1034" y="778" text-anchor="middle" font-size="14" font-weight="400" fill="#455e70">8</text>
+<text x="26" y="814" text-anchor="start" font-size="14" font-weight="400" fill="#455e70">实心点为通过，空心点为未达标或发压受限。具体数值和原因见下表。</text>
+</g></svg>

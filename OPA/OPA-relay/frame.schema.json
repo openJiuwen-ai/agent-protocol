@@ -1,0 +1,1145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OPA-relay 传输帧",
+  "description": "按 Agent 名和租约版本寻址，cardName 取 Profile 的 name。Gateway 核验归属和签名，站点按连接号透传。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "frameId",
+    "issuedAt",
+    "from",
+    "to",
+    "payload",
+    "sig"
+  ],
+  "properties": {
+    "v": {
+      "const": 3
+    },
+    "frameId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "issuedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "from": {
+      "$ref": "#/$defs/Party"
+    },
+    "to": {
+      "$ref": "#/$defs/Party"
+    },
+    "payload": {
+      "$ref": "#/$defs/Payload"
+    },
+    "sig": {
+      "$ref": "#/$defs/Signature"
+    }
+  },
+  "$defs": {
+    "Party": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "bindingVersion"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(?![\\s\\S])",
+          "description": "Agent 在组织内的唯一名称，由目录核对账号归属。",
+          "examples": [
+            "sunlan-work"
+          ]
+        },
+        "bindingVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "Id": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      ],
+      "description": "请求和响应共用的标识。建议用字符串，整数须能由常用 JSON 客户端精确表示。"
+    },
+    "Payload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "method",
+            "params"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "method": {
+              "const": "opa.send"
+            },
+            "params": {
+              "type": "object",
+              "required": [
+                "message"
+              ],
+              "properties": {
+                "message": {
+                  "$ref": "#/$defs/Message",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "request",
+                        "close"
+                      ]
+                    }
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "method",
+            "params"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "method": {
+              "const": "opa.event"
+            },
+            "params": {
+              "$ref": "#/$defs/MessageEvent"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "method",
+            "params"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "method": {
+              "const": "opa.task.sync"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "task",
+                "after_peer_seq",
+                "auth"
+              ],
+              "properties": {
+                "task": {
+                  "$ref": "#/$defs/TaskId"
+                },
+                "after_peer_seq": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "auth": {
+                  "$ref": "#/$defs/SyncAuthToken"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "method",
+            "params"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "method": {
+              "const": "opa.file.get"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ref",
+                "auth"
+              ],
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^opa-file://[^/]+/f_[A-Za-z0-9]+$"
+                },
+                "auth": {
+                  "$ref": "#/$defs/SyncAuthToken"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "method",
+            "params"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "method": {
+              "const": "opa.ping"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "node"
+              ],
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "result"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "result": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ReceiptEvent"
+                },
+                {
+                  "$ref": "#/$defs/TaskPage"
+                },
+                {
+                  "$ref": "#/$defs/FileContent"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "node",
+                    "versions",
+                    "capabilities"
+                  ],
+                  "properties": {
+                    "node": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "const": "2.0"
+                      }
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc",
+            "id",
+            "error"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "const": "2.0"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "integer"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "data": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CardName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!\\s)(?![\\s\\S]*[\\x00-\\x1F\\x7F-\\x9F])[\\s\\S]*\\S(?![\\s\\S])",
+      "description": "OPA Profile 的 name。按 NFC 规范化，区分大小写，组织内唯一。创建后不可更名、转让或复用。",
+      "examples": [
+        "孙岚的信贷秘书"
+      ]
+    },
+    "Message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "opa",
+        "id",
+        "kind",
+        "conversation_id",
+        "seq",
+        "from",
+        "to",
+        "cardName",
+        "valid_until",
+        "created_at",
+        "sig"
+      ],
+      "properties": {
+        "opa": {
+          "const": "2.0"
+        },
+        "id": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "request",
+            "update",
+            "reply",
+            "close",
+            "event"
+          ]
+        },
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/ConversationId"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "from": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "agent",
+            "owner"
+          ],
+          "properties": {
+            "agent": {
+              "$ref": "#/$defs/AgentAddress"
+            },
+            "cardName": {
+              "$ref": "#/$defs/CardName"
+            },
+            "owner": {
+              "$ref": "#/$defs/MemberAddress"
+            }
+          }
+        },
+        "to": {
+          "$ref": "#/$defs/AgentAddress"
+        },
+        "cardName": {
+          "$ref": "#/$defs/CardName",
+          "description": "原协作接待名片的 name。答复、补读和关闭均沿用原值。"
+        },
+        "on_behalf_of": {
+          "$ref": "#/$defs/MemberAddress"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "secretary"
+          ]
+        },
+        "task_deadline": {
+          "$ref": "#/$defs/Rfc3339DateTime"
+        },
+        "reply_to": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "working",
+            "waiting",
+            "input_required"
+          ]
+        },
+        "wait": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "until": {
+              "$ref": "#/$defs/Rfc3339DateTime"
+            }
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "required"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "rejected",
+            "failed"
+          ]
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "declined",
+            "unable",
+            "timeout"
+          ]
+        },
+        "approval": {
+          "$ref": "#/$defs/ApprovalProof"
+        },
+        "label": {
+          "$ref": "#/$defs/Label"
+        },
+        "ext": {
+          "type": "object"
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Part"
+          }
+        },
+        "valid_until": {
+          "$ref": "#/$defs/Rfc3339DateTime"
+        },
+        "created_at": {
+          "$ref": "#/$defs/Rfc3339DateTime"
+        },
+        "sig": {
+          "$ref": "#/$defs/Signature"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "request"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "origin",
+              "task_deadline"
+            ]
+          },
+          "else": {
+            "properties": {
+              "origin": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "origin"
+            ],
+            "properties": {
+              "origin": {
+                "const": "secretary"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "from": {
+                "required": [
+                  "cardName"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "from": {
+                "properties": {
+                  "cardName": false
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "update"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "phase"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "close"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "task": false,
+              "parts": false,
+              "task_deadline": false,
+              "origin": false,
+              "reply_to": false,
+              "phase": false,
+              "wait": false,
+              "missing": false
+            }
+          },
+          "else": {
+            "required": [
+              "task",
+              "parts"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reply",
+                  "update",
+                  "event"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reply_to"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "event"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "outcome",
+              "reason_code"
+            ]
+          },
+          "else": {
+            "properties": {
+              "outcome": false,
+              "reason_code": false
+            }
+          }
+        }
+      ]
+    },
+    "TaskEventMessage": {
+      "$ref": "#/$defs/Message",
+      "properties": {
+        "kind": {
+          "enum": [
+            "update",
+            "reply",
+            "event"
+          ]
+        }
+      }
+    },
+    "MessageEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "peer_seq",
+        "message"
+      ],
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "peer_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "$ref": "#/$defs/TaskEventMessage"
+        }
+      }
+    },
+    "TaskPage": {
+      "$ref": "#/$defs/TaskCompletion",
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "conversation_state": {
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "peer_seq": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "$ref": "#/$defs/TaskEventMessage"
+              }
+            },
+            "required": [
+              "peer_seq",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "next_cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "terminal": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task",
+        "state",
+        "conversation_state",
+        "messages",
+        "next_cursor",
+        "more",
+        "terminal"
+      ],
+      "additionalProperties": false
+    },
+    "Signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kid",
+        "alg",
+        "value"
+      ],
+      "properties": {
+        "kid": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "按签名用户分配，同名账号重开后也不复用。"
+        },
+        "alg": {
+          "const": "EdDSA"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{85}[AQgw](?![\\s\\S])"
+        }
+      }
+    },
+    "AgentAddress": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}/[a-z0-9-]+@[a-z0-9.-]+(?![\\s\\S])"
+    },
+    "ApprovalProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "typ",
+        "id",
+        "purpose",
+        "subject_digest",
+        "confirmer",
+        "on_behalf_of",
+        "at",
+        "sig"
+      ],
+      "properties": {
+        "typ": {
+          "const": "opa-approval"
+        },
+        "id": {
+          "$ref": "#/$defs/ConfirmId"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "reply",
+            "outbound"
+          ]
+        },
+        "subject_digest": {
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "confirmer": {
+          "$ref": "#/$defs/MemberAddress"
+        },
+        "on_behalf_of": {
+          "$ref": "#/$defs/MemberAddress"
+        },
+        "at": {
+          "$ref": "#/$defs/Rfc3339DateTime"
+        },
+        "sig": {
+          "$ref": "#/$defs/Signature"
+        }
+      }
+    },
+    "ConversationId": {
+      "type": "string",
+      "pattern": "^cnv_[A-Za-z0-9]+$"
+    },
+    "FileContent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mime": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/PartFile/properties/sha256"
+        },
+        "bytes": {
+          "type": "string",
+          "maxLength": 700000,
+          "contentEncoding": "base64"
+        }
+      },
+      "required": [
+        "name",
+        "mime",
+        "size",
+        "sha256",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "Label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "forward"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ]
+        },
+        "forward": {
+          "type": "string",
+          "enum": [
+            "domain",
+            "group",
+            "none"
+          ]
+        }
+      }
+    },
+    "MemberAddress": {
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}@)[a-z0-9.-]+@[a-z0-9.-]+(?![\\s\\S])"
+    },
+    "MessageId": {
+      "type": "string",
+      "pattern": "^msg_[A-Za-z0-9]+$"
+    },
+    "Part": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PartText"
+        },
+        {
+          "$ref": "#/$defs/PartData"
+        },
+        {
+          "$ref": "#/$defs/PartFile"
+        }
+      ]
+    },
+    "ReceiptEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "request_message_id",
+        "receipt"
+      ],
+      "if": {
+        "required": [
+          "conversation_state"
+        ]
+      },
+      "then": {
+        "required": [
+          "conversation_id",
+          "sig"
+        ],
+        "properties": {
+          "task_state": false
+        }
+      },
+      "else": {
+        "required": [
+          "task_state"
+        ],
+        "properties": {
+          "conversation_id": false,
+          "sig": false
+        }
+      },
+      "properties": {
+        "type": {
+          "const": "receipt"
+        },
+        "request_message_id": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "conversation_state": {
+          "const": "closed"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/ConversationId"
+        },
+        "sig": {
+          "$ref": "#/$defs/Signature"
+        },
+        "receipt": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "duplicate"
+          ]
+        },
+        "task_state": {
+          "$ref": "#/$defs/TaskState"
+        }
+      }
+    },
+    "Rfc3339DateTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "SyncAuthToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task",
+        "agent",
+        "ts",
+        "sig"
+      ],
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "agent": {
+          "$ref": "#/$defs/AgentAddress"
+        },
+        "ts": {
+          "$ref": "#/$defs/Rfc3339DateTime"
+        },
+        "sig": {
+          "$ref": "#/$defs/Signature"
+        }
+      }
+    },
+    "TaskCompletion": {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "completed",
+              "rejected",
+              "failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "terminal": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "terminal": {
+            "const": false
+          }
+        }
+      }
+    },
+    "TaskId": {
+      "type": "string",
+      "pattern": "^tsk_[A-Za-z0-9]+$"
+    },
+    "TaskState": {
+      "enum": [
+        "submitted",
+        "working",
+        "waiting",
+        "input_required",
+        "completed",
+        "rejected",
+        "failed"
+      ]
+    },
+    "ConfirmId": {
+      "type": "string",
+      "pattern": "^cfm_[A-Za-z0-9]+$"
+    },
+    "PartData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "data"
+      ],
+      "properties": {
+        "type": {
+          "const": "data"
+        },
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "PartFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "mime",
+        "size",
+        "sha256"
+      ],
+      "properties": {
+        "type": {
+          "const": "file"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mime": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "bytes": {
+          "type": "string",
+          "maxLength": 700000
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^opa-file://[^/]+/f_[A-Za-z0-9]+$"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "bytes"
+          ]
+        },
+        {
+          "required": [
+            "ref"
+          ]
+        }
+      ]
+    },
+    "PartText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    }
+  }
+}

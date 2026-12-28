@@ -18,6 +18,7 @@ Each component's quick start and full documentation live inside its component di
 | [MCP C++ SDK quick start](../MCP/cpp-sdk/docs/quick-start.md) | Build the MCP C++ SDK, run the server and tool client examples, and complete one `CallTool` round trip |
 | [A2A C++ SDK quick start](../A2A/cpp-sdk/docs/quick-start.md) | Build the A2A C++ SDK and run the Hello World, streaming, and persistence examples |
 | [A2X Registry quick start](../AgentRegistry/docs/quick-start.md) | Start the A2X Registry, complete a "register → query → deregister" loop, and enable semantic search |
+| [OPA messaging](../OPA/OPA-relay/client/README.md) | Check delivery between two terminals, then verify agent binding with a test account |
 | [A4P Python SDK quick start](../A4P-python-sdk/docs/quick-start.md) | Run the complete non-interactive Ed25519 authorization flow of the A4P Python SDK |
 | [A4P Java SDK quick start](../A4P-java-sdk/docs/quick-start.md) | Build and test the A4P Java SDK and run `PaymentExample` through the full payment-intent lifecycle |
 | [A4P ArkTS SDK quick start](../A4P-arkts-sdk/docs/quick-start.md) | Build the `a4p` HAR library and on-device test HAP, and learn the device test path |
@@ -51,6 +52,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 | MCP C++ SDK | [README](../MCP/cpp-sdk/README.md) · [API index](../MCP/cpp-sdk/docs/api/README.md) · [Dependencies](../MCP/cpp-sdk/docs/dependencies.md) |
 | A2A C++ SDK | [README](../A2A/cpp-sdk/README.md) · [API index](../A2A/cpp-sdk/docs/api/README.md) · [Dependencies](../A2A/cpp-sdk/docs/dependencies.md) |
 | A2X Registry | [README](../AgentRegistry/README.md) · [Backend API](../AgentRegistry/docs/backend_api.md) · [Environment variables](../AgentRegistry/docs/environment.md) · [Python client](../AgentRegistry/client/README.md) |
+| OPA | [README](../OPA/README.md) · [Directory design](../OPA/OPA-center/docs/README.md) · [Relay design](../OPA/OPA-relay/docs/README.md) |
 | A4P Python SDK | [README](../A4P-python-sdk/README.md) · [Protocol](../A4P-python-sdk/A4P_PROTOCOL.md) · [SDK design](../A4P-python-sdk/A4P_SDK_DESIGN.md) |
 | A4P Java SDK | [README](../A4P-java-sdk/README.md) · [API reference](../A4P-java-sdk/docs/API.md) · [Canonical JSON and signature rules](../A4P-java-sdk/docs/serialization_and_signature_rules.md) |
 | A4P ArkTS SDK | [README](../A4P-arkts-sdk/README.md) |

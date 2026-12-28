@@ -1,0 +1,54 @@
+{
+  "v": 3,
+  "frameId": "4ce4ed14-c06f-4b82-9446-5e523a538cf1",
+  "issuedAt": "2026-12-21T02:00:10Z",
+  "from": {
+    "agent": "linyue-work",
+    "bindingVersion": 1
+  },
+  "to": {
+    "agent": "sunlan-work",
+    "bindingVersion": 1
+  },
+  "payload": {
+    "jsonrpc": "2.0",
+    "id": "rpc-1",
+    "method": "opa.send",
+    "params": {
+      "message": {
+        "opa": "2.0",
+        "id": "msg_M1",
+        "kind": "request",
+        "conversation_id": "cnv_C1",
+        "task": "tsk_T1",
+        "cardName": "孙岚的信贷秘书",
+        "seq": 1,
+        "from": {
+          "agent": "linyue-work/jiuwen@bank.example",
+          "owner": "hdlinyue@bank.example"
+        },
+        "to": "sunlan-work/jiuwen@bank.example",
+        "origin": "owner",
+        "task_deadline": "2026-12-21T02:05:10Z",
+        "parts": [
+          {
+            "type": "text",
+            "text": "明天十点能一起核对续贷材料吗？"
+          }
+        ],
+        "created_at": "2026-12-21T02:00:10Z",
+        "valid_until": "2026-12-21T02:05:10Z",
+        "sig": {
+          "alg": "EdDSA",
+          "kid": "ka1",
+          "value": "VbZZfiKxt48OqEef7h7aNRVcwv09eFpXy1DivUogDo0272Jv_GR1ePeUTJhxRuz9iTx3KQcMyeJ0qfEJs3itBA"
+        }
+      }
+    }
+  },
+  "sig": {
+    "alg": "EdDSA",
+    "kid": "ka1",
+    "value": "7kwIO_k6IouT4hLyjINLAjNEl9M49Qugb659MEoMd1yJ3Sot-288Ouq-B4Gk6wDJF7ZgwLk2EHRwd8SX1pOPDw"
+  }
+}

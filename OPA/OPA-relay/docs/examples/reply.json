@@ -1,0 +1,54 @@
+{
+  "v": 3,
+  "frameId": "4ce4ed14-c06f-4b82-9446-5e523a538cf3",
+  "issuedAt": "2026-12-21T02:00:15Z",
+  "from": {
+    "agent": "sunlan-work",
+    "bindingVersion": 1
+  },
+  "to": {
+    "agent": "linyue-work",
+    "bindingVersion": 1
+  },
+  "payload": {
+    "jsonrpc": "2.0",
+    "method": "opa.event",
+    "params": {
+      "type": "message",
+      "peer_seq": 1,
+      "message": {
+        "opa": "2.0",
+        "id": "msg_M2",
+        "kind": "reply",
+        "conversation_id": "cnv_C1",
+        "task": "tsk_T1",
+        "cardName": "孙岚的信贷秘书",
+        "seq": 1,
+        "from": {
+          "agent": "sunlan-work/jiuwen@bank.example",
+          "owner": "hdsunlan@bank.example"
+        },
+        "to": "linyue-work/jiuwen@bank.example",
+        "reply_to": "msg_M1",
+        "parts": [
+          {
+            "type": "text",
+            "text": "可以，请带上续贷申请表。"
+          }
+        ],
+        "created_at": "2026-12-21T02:00:15Z",
+        "valid_until": "2026-12-21T02:05:10Z",
+        "sig": {
+          "alg": "EdDSA",
+          "kid": "kb1",
+          "value": "5IyRUzlcCevzk1PK1p_cnmT7JsrQ63elcasL3y1kYbhXiNgRGy0MoZhKsSvQnF1yvDfrokIlKmqjpqRqjXz0CA"
+        }
+      }
+    }
+  },
+  "sig": {
+    "alg": "EdDSA",
+    "kid": "kb1",
+    "value": "kw534Hd3eiubw6TybATtiMSqFHPMygnXDMXsURVaTY6vwUVXpf7W8-UkgmWmPUBM0hkTAnHEu2zrM6loa_1KBg"
+  }
+}

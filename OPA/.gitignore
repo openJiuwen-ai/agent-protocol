@@ -1,0 +1,12 @@
+# Local credentials, TLS private keys and runtime data
+.env
+.env.local
+*.key
+*.pem
+*.p12
+*.pfx
+bootstrap-password
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

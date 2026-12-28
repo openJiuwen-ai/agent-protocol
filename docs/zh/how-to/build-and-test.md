@@ -61,6 +61,17 @@ pip install -e '.[dev]'
 python -m pytest
 ```
 
+### OPA（`OPA`）
+
+在 `OPA/` 下用装有 PyYAML、`jsonschema>=4.18` 和 rfc3339-validator 的 Python 3.11+ 环境离线核对契约与样例。
+
+```bash
+python -B -X utf8 OPA-center/docs/check_contracts.py
+python -B OPA-relay/tests/test_contracts.py
+```
+
+[组织中心的构建和 Rust 测试](../../../OPA/OPA-center/deploy/README.md)仅在服务器执行。[消息转发站](../../../OPA/OPA-relay/README.md)使用 Nginx 与 Nchan 独立部署。
+
 ### A4P Python SDK（`A4P-python-sdk`，Python ≥ 3.10 + uv）
 
 ```bash
