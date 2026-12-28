@@ -1,0 +1,13 @@
+{
+  "component": "A4P-java-sdk",
+  "week": "2026W53",
+  "generated_at": "2026-12-28T09:54:40+08:00",
+  "base_develop_sha": "0640f333901fe5da6577b9cd644c63069ebd",
+  "checks": [
+    "version-metadata: VERSION.md 0.3.0、README_zh 依赖片段 0.3.0、parent-pom revision 0.3.0 三处一致",
+    "relative-links: 组件内 13 个 Markdown 文件相对链接检查，0 失效",
+    "dependency-locks: 未执行升级——依赖变更需全量测试证据（仓规 AGENTS.md），不满足可安全更新标准"
+  ],
+  "result": "no-meaningful-update-found",
+  "notes": "本周智能刷新未发现值得提交的实际数据更新；本文件为周刷新保底记录。"
+}
