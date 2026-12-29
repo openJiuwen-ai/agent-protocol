@@ -56,6 +56,9 @@ private:
     std::shared_ptr<Transport::ServerTransport> transport_;
     std::atomic<bool> started_;
 
+    void HandleRpcRequest(const std::string& reqBody, std::string& respBody,
+        const std::shared_ptr<Transport::TransportEmitter>& emitter);
+
     void HandleStreamingRequest(
         const nlohmann::json& req, const std::string& method,
         const std::shared_ptr<Transport::TransportEmitter>& emitter);

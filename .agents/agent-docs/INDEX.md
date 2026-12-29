@@ -30,6 +30,7 @@ generated: true
 | [D-20261215-1705-a2a-sqlite-task-store](designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) | D | A2A 可选 SQLite 任务存储 | YiyangShao | — |
 | [F_20261209_1855_a2a_list_tasks](features/F_20261209_1855_a2a_list_tasks.md) | F | A2A ListTasks 开发记录 | YiyangShao | [D-20261209-1803-a2a-list-tasks-interop](designs/active/D-20261209-1803-a2a-list-tasks-interop/design.md) |
 | [F_20261215_1731_a2a_sqlite](features/F_20261215_1731_a2a_sqlite.md) | F | A2A SQLite 任务存储 | YiyangShao | [D-20261215-1705-a2a-sqlite-task-store](designs/active/D-20261215-1705-a2a-sqlite-task-store/design.md) |
+| [F_20261226_1716_a2a_version_error_codes](features/F_20261226_1716_a2a_version_error_codes.md) | F | A2A A2A-Version 校验与 JSON-RPC 错误码细分 | xieyuantao7 | 无独立 D：无独立设计；在 HTTP 入口增加协议版本头校验，并将 JSON-RPC 参数/解析异常映射到标准错误码。 |
 | [S_01_list_tasks](specs/A2A/S_01_list_tasks.md) | S | A2A ListTasks 契约 | YiyangShao | — |
 
 <a id="module-A4P-python-sdk-src-a4p"></a>
