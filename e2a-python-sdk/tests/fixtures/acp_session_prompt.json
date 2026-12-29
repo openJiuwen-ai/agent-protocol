@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "session/prompt",
+  "params": {
+    "session_id": "sess-golden",
+    "prompt": [{"type": "text", "text": "hello"}],
+    "_meta": {"trace": "t-golden"}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "protocol_version": "1.0",
+  "response_id": "resp-golden-1",
+  "request_id": "req-golden-1",
+  "sequence": 1,
+  "is_final": false,
+  "status": "in_progress",
+  "response_kind": "e2a.chunk",
+  "timestamp": "2026-12-26T09:00:01+00:00",
+  "provenance": {"source_protocol": "e2a"},
+  "body": {"delta": {"content": "hel"}},
+  "identity_origin": "agent",
+  "channel": "acp",
+  "is_stream": true
+}

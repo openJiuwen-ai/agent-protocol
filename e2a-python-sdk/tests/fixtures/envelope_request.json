@@ -1,0 +1,20 @@
+{
+  "protocol_version": "1.0",
+  "provenance": {"source_protocol": "acp", "converter": "gateway", "details": {"jsonrpc_method": "session/prompt"}},
+  "request_id": "req-golden-1",
+  "jsonrpc_id": 42,
+  "correlation_id": "corr-1",
+  "session_id": "sess-1",
+  "message_id": "msg-1",
+  "timestamp": "2026-12-26T09:00:00+00:00",
+  "identity_origin": "user",
+  "channel": "acp",
+  "user_id": "user-1",
+  "method": "session/prompt",
+  "params": {"prompt": [{"type": "text", "text": "hello"}], "mode": "agent"},
+  "is_stream": true,
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "channel_context": {"locale": "zh-CN"},
+  "a2a_metadata": {"trace": "t-1"},
+  "acp_meta": {"trace": "t-2"}
+}
