@@ -37,6 +37,17 @@ static std::unique_ptr<Transport::ServerTransport> BuildAgentCardTransport(
     return nullptr;
 }
 
+static HttpPushNotificationSenderConfig ToPushSenderConfig(const HttpConfig& config)
+{
+    HttpPushNotificationSenderConfig pushConfig;
+    pushConfig.allowPrivateAddresses = config.pushNotificationAllowPrivateAddresses;
+    pushConfig.signingSecret = config.pushNotificationSigningSecret;
+    pushConfig.timeoutMs = config.pushNotificationTimeoutMs;
+    pushConfig.maxRetries = config.pushNotificationMaxRetries;
+    pushConfig.retryDelayMs = config.pushNotificationRetryDelayMs;
+    return pushConfig;
+}
+
 ServerImpl::ServerImpl(std::shared_ptr<AgentCard> agentCard,
     std::shared_ptr<AgentCard> extendedAgentCard,
     const std::shared_ptr<AgentExecutor>& agentExecutor,
@@ -45,7 +56,8 @@ ServerImpl::ServerImpl(std::shared_ptr<AgentCard> agentCard,
     : agentCard_(std::move(agentCard)),
     extendedAgentCard_(std::move(extendedAgentCard)),
     config_(std::move(config)),
-    handler_(std::make_shared<DefaultRequestHandler>(agentExecutor, agentCard_, taskStore)),
+    handler_(std::make_shared<DefaultRequestHandler>(agentExecutor, agentCard_, taskStore,
+        ToPushSenderConfig(config_))),
     jsonRpcHandler_(std::make_unique<JSONRPCHandler>(handler_)),
     transport_(BuildAgentCardTransport(agentCard_, config_)),
     started_(false)
@@ -61,7 +73,8 @@ ServerImpl::ServerImpl(std::shared_ptr<AgentCard> agentCard,
     : agentCard_(std::move(agentCard)),
     extendedAgentCard_(std::move(extendedAgentCard)),
     config_(std::move(config)),
-    handler_(std::make_shared<DefaultRequestHandler>(agentExecutor, agentCard_, taskStore)),
+    handler_(std::make_shared<DefaultRequestHandler>(agentExecutor, agentCard_, taskStore,
+        ToPushSenderConfig(config_))),
     jsonRpcHandler_(std::make_unique<JSONRPCHandler>(handler_)),
     transport_(transport),
     started_(false)
