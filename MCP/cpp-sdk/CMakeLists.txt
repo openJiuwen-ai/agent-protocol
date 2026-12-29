@@ -45,9 +45,7 @@ include(third_party/third_party.cmake)
 
 find_package(OpenSSL REQUIRED)
 
-if(MCP_BUILD_CLIENT AND MCP_WITH_HTTP)
-    find_package(CURL REQUIRED)
-endif()
+find_package(CURL REQUIRED)
 
 add_compile_options(-fPIC)
 add_compile_options(-ftrapv)
@@ -169,9 +167,7 @@ endif()
 target_link_libraries(mcp PUBLIC ${_mcp_libevent_target} nlohmann_json::nlohmann_json nlohmann_json_schema_validator)
 target_link_libraries(mcp PRIVATE http_parser)
 
-if(MCP_BUILD_CLIENT AND MCP_WITH_HTTP)
-	target_link_libraries(mcp PUBLIC CURL::libcurl)
-endif()
+target_link_libraries(mcp PUBLIC CURL::libcurl)
 
 target_link_libraries(mcp PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 target_link_libraries(mcp PUBLIC ${_mcp_event_pthreads_target})

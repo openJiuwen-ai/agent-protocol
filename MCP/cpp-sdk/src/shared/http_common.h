@@ -99,6 +99,7 @@ struct ServerSentEvent {
 struct UserData {
     RequestId requestId = int64_t(0);
     std::string method;
+    int attempt = 0;
 };
 
 enum class HttpSendType {
