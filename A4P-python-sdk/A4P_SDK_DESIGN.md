@@ -372,6 +372,12 @@ class A4PUserSignatureMethod(Protocol):
 
 ## 5. 对外接口总览
 
+### 5.0 策略钩子与 OAuth/OIDC 桥接
+
+`policy_evaluator` 为可选同步回调，接收 `PolicyEvaluationContext`（`stage`、`authorization_type`、`agentId`/`userId`、`action`/`params`、`actions`/`intent`/`operation`、原始 `request`）。`evaluate_policy()` 归一化 `bool`、`PolicyDecision` 或映射返回值；拒绝返回 `POLICY_DENIED` 或 `POLICY_CONFIRMATION_REQUIRED`，异常返回 `POLICY_EVALUATOR_ERROR` 且不授予权限。Intent/Operation 的 prepare 拒绝不写入 pending；complete 拒绝保留 pending 允许后续重新完成。
+
+`a4p.integrations.OAuthIntrospectionAuthenticator` 使用标准库实现 RFC 7662 Token Introspection，校验 `active`、必需 scope 与 audience，返回配置的 `user_id_claim` 作为业务 `userId`；可直接作为 `A4PHTTPServer(authenticate_registration=...)` 的异步回调，网络/解析失败 fail-closed 返回 `None`。
+
 ### 5.1 Python 与 HTTP 接口映射
 
 所有 HTTP endpoint 都使用 JSON `POST`。

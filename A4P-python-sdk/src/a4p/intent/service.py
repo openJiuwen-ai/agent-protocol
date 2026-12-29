@@ -6,6 +6,7 @@ import asyncio
 import calendar
 import threading
 import time
+from copy import deepcopy
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any
@@ -22,6 +23,12 @@ from a4p.intent.mandate import (
 from a4p.intent.token import issue_intent_token, verify_intent_token
 from a4p.intent.usage_store import A4PIntentTokenUsageStore, IntentTokenUsageStoreError
 from a4p.mandate_security import mandate_identifier
+from a4p.policy import (
+    PolicyEvaluationContext,
+    PolicyEvaluator,
+    decision_code,
+    evaluate_policy,
+)
 from a4p.types import (
     IntentAuthorizationRequest,
     IntentAuthorizationResponse,
@@ -41,6 +48,7 @@ MAX_PENDING_INTENT_AGE_SECONDS = 600
 class _PendingIntent:
     mandate: IntentMandate
     server: str
+    agent_id: str
     user_id: str
     mandate_deadline: int
     pending_deadline: float
@@ -60,12 +68,14 @@ class IntentAuthorizationService:
         require_user_signature: bool,
         user_signature_method: A4PUserSignatureMethod | None,
         token_usage_store: A4PIntentTokenUsageStore,
+        policy_evaluator: PolicyEvaluator | None = None,
     ) -> None:
         self.server_id = server_id
         self.display_text_renderer = display_text_renderer
         self.require_user_signature = require_user_signature
         self.user_signature_method = user_signature_method
         self.token_usage_store = token_usage_store
+        self.policy_evaluator = policy_evaluator
         self._pending: dict[str, _PendingIntent] = {}
         # Lookup, admission, pruning and completion claims share one lock
         # because completion verifies and consumes pending entries in a worker.
@@ -96,6 +106,27 @@ class IntentAuthorizationService:
                 raise ValueError("executionPolicy must include maxExecutions")
             server = str(request_payload.get("server") or self.server_id)
             pending_deadline = monotonic() + MAX_PENDING_INTENT_AGE_SECONDS
+            decision = evaluate_policy(
+                self.policy_evaluator,
+                PolicyEvaluationContext(
+                    stage="prepare",
+                    authorization_type="intent",
+                    agent_id=agent_id,
+                    user_id=user_id,
+                    actions=deepcopy(
+                        intent.get("actions") if isinstance(intent.get("actions"), list) else []
+                    ),
+                    intent=deepcopy(intent),
+                    request=deepcopy(request_payload),
+                ),
+            )
+            if not decision.allowed:
+                reason = decision.reason or "Policy denied authorization"
+                return IntentAuthorizationResponse(
+                    approved=False,
+                    rejectReason=reason,
+                    verificationResult=VerificationResult.fail(reason, decision_code(decision)),
+                )
             mandate = create_intent_mandate(
                 server=server,
                 agent_id=agent_id,
@@ -141,7 +172,9 @@ class IntentAuthorizationService:
                 rejectReason=str(exc),
                 verificationResult=VerificationResult.fail(str(exc), "MANDATE_INVALID"),
             )
-        pending = _PendingIntent(mandate, server, user_id, mandate_deadline, pending_deadline)
+        pending = _PendingIntent(
+            mandate, server, agent_id, user_id, mandate_deadline, pending_deadline
+        )
         with self._pending_lock:
             now = time.time()
             elapsed = monotonic()
@@ -266,6 +299,31 @@ class IntentAuthorizationService:
                 approved=False,
                 rejectReason=reason,
                 verificationResult=VerificationResult.fail(reason, "MANDATE_PENDING_MISMATCH"),
+            )
+        mandate_intent = mandate.get("intent") if isinstance(mandate.get("intent"), dict) else {}
+        decision = evaluate_policy(
+            self.policy_evaluator,
+            PolicyEvaluationContext(
+                stage="complete",
+                authorization_type="intent",
+                agent_id=pending.agent_id,
+                user_id=pending.user_id,
+                actions=deepcopy(
+                    mandate_intent.get("actions")
+                    if isinstance(mandate_intent.get("actions"), list)
+                    else []
+                ),
+                intent=deepcopy(mandate_intent),
+                request=deepcopy({"signedMandate": signed_mandate}),
+            ),
+        )
+        if not decision.allowed:
+            reason = decision.reason or "Policy denied authorization"
+            return IntentAuthorizationResponse(
+                mandate=mandate,
+                approved=False,
+                rejectReason=reason,
+                verificationResult=VerificationResult.fail(reason, decision_code(decision)),
             )
         # Signature verification reaches the credential store, where a
         # cross-process file lock can wait for seconds; this runs off the
