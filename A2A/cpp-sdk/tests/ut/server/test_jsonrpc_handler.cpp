@@ -543,4 +543,57 @@ TEST_F(JSONRPCHandlerTest, OnResubscribeToTask_WhenParamsMissingId_Throws)
     EXPECT_THROW(handler->OnResubscribeToTask(req, emit), std::exception);
 }
 
+TEST_F(JSONRPCHandlerTest, OnMessageSendMissingParamsReturnsInvalidParams)
+{
+    const json req = MakeBaseReq();
+    const json resp = handler->OnMessageSend(req, [](const auto&) {}, METHOD_MESSAGE_SEND);
+    EXPECT_EQ(resp.at("error").at("code"), static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+}
+
+TEST_F(JSONRPCHandlerTest, OnGetTaskInvalidParamsTypeReturnsInvalidParams)
+{
+    json req = MakeBaseReq();
+    req["params"] = "not-an-object";
+    const json resp = handler->OnGetTask(req);
+    EXPECT_EQ(resp.at("error").at("code"), static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+}
+
+TEST_F(JSONRPCHandlerTest, OnCancelTaskMissingParamsReturnsInvalidParams)
+{
+    const json req = MakeBaseReq();
+    const json resp = handler->OnCancelTask(req);
+    EXPECT_EQ(resp.at("error").at("code"), static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+}
+
+TEST_F(JSONRPCHandlerTest, OnSetPushNotificationConfigInvalidParamsReturnsInvalidParams)
+{
+    json req = MakeBaseReq();
+    req["params"] = json::array();
+    const json resp = handler->OnSetPushNotificationConfig(req);
+    EXPECT_EQ(resp.at("error").at("code"), static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+}
+
+TEST_F(JSONRPCHandlerTest, OnMessageSendStreamingMissingParamsThrowsInvalidParams)
+{
+    const json req = MakeBaseReq();
+    try {
+        handler->OnMessageSendStreaming(req, [](const auto&) {});
+        FAIL() << "expected A2AServerError";
+    } catch (const A2AServerError& e) {
+        EXPECT_EQ(e.statusCode, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+    }
+}
+
+TEST_F(JSONRPCHandlerTest, OnResubscribeToTaskInvalidParamsThrowsInvalidParams)
+{
+    json req = MakeBaseReq();
+    req["params"] = "bad";
+    try {
+        handler->OnResubscribeToTask(req, [](const auto&) {});
+        FAIL() << "expected A2AServerError";
+    } catch (const A2AServerError& e) {
+        EXPECT_EQ(e.statusCode, static_cast<int>(A2AErrorCode::JSONRPC_INVALID_PARAMS));
+    }
+}
+
 } // namespace

@@ -127,11 +127,16 @@ Server 收到请求后，常见映射：
 
 | 情况 | 典型 `A2AErrorCode` |
 |------|---------------------|
+| JSON 解析失败 | `JSONRPC_PARSE_ERROR`（-32700） |
+| 请求体结构非法（如 method 非字符串） | `JSONRPC_INVALID_REQUEST`（-32600） |
 | 未知 method | `JSONRPC_METHOD_NOT_FOUND`（-32601） |
-| params 类型/字段错误 | `JSONRPC_INVALID_PARAMS`（-32602） |
+| params 缺失/类型/字段错误（含流式请求） | `JSONRPC_INVALID_PARAMS`（-32602） |
 | 任务不存在 | `TASK_NOT_FOUND`（-32001） |
 | 方法未实现 | `MethodNotImplementedError` → -32601 |
+| 不支持的 `A2A-Version` 请求头 | `VERSION_NOT_SUPPORTED_ERROR`（-32009），`error.data` 含 `requestedVersion` / `supportedVersions` |
 | 内部未预期异常 | `JSONRPC_INTERNAL_ERROR`（-32603） |
+
+服务端 JSON-RPC 入口校验 `A2A-Version` 请求头：`1.0`（允许首尾空白）以及缺省/空值（向后兼容旧客户端）可通过；其他值在调用业务 handler 前返回 HTTP 200 JSON-RPC error `VERSION_NOT_SUPPORTED_ERROR`。
 
 ### AgentExecutor 业务错误
 
