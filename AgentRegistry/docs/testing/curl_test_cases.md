@@ -157,11 +157,13 @@ curl 'http://127.0.0.1:8000/api/images?framework=opencode'
   "mounts": [{"source": "/data/agent", "target": "/data"}],
   "env_vars": {"A2X_LLM_KEY": "${A2X_LLM_KEY}"},
   "uploaded_by": "user-01",
-  "created_at": "2026-07-06T10:00:00Z"
+  "source": "thirdparty",
+  "created_at": "2026-07-06T10:00:00Z",
+  "update_time": "2026-07-06T10:00:00Z"
 }]
 ```
 
-**效果**：扁平数组返回（一条目 = 一个 name 的一个版本），`runtime_spec` 为不透明透传。排序 `name asc, version_key desc`（同 name 新版本在前）。不传参数返回全部；`?name=` 按主键过滤，`?framework=` 按展示字段过滤。支持 `?size` / `?page` 分页。
+**效果**：扁平数组返回（一条目 = 一个 name 的一个版本），`runtime_spec` 为不透明透传。排序 `name asc, version_key desc`（同 name 新版本在前）。不传参数返回全部；`?name=` 按主键过滤，`?framework=` 按展示字段过滤。支持 `?size` / `?page` 分页。`update_time` 格式同 `created_at`（ISO8601 UTC），首次注册等于 `created_at`；`PATCH` 更新 `data` 内字段时刷新，仅改 `framework` 时不刷新。`source` 表示上传来源：内置镜像（`uploaded_by="system"`）固定为 `system`，其它镜像为 `thirdparty`。
 
 **分页上限**：`size` 与全量结果数均受 `A2X_REGISTRY_MAX_PAGE_SIZE`（默认 4000）约束，严格大于即 `400`。`size=-1`（默认，返回全部）时若匹配行数 > 上限同样 `400`，需改用分页；等于上限放行。
 
@@ -322,24 +324,27 @@ curl -X PATCH http://127.0.0.1:8000/api/images/opencode/v0.2.0 \
   "runtime_spec": {"runtime": "python3.12", "rootfs": {"imageurl": "..."}, "cpu": 2000, ...},
   "access_mode": [{"name": "tui", ...}, {"name": "web", ...}],
   "uploaded_by": "user-01",
-  "created_at": "2026-07-06T10:00:00Z"
+  "source": "thirdparty",
+  "created_at": "2026-07-06T10:00:00Z",
+  "update_time": "2026-07-06T10:05:00Z"
 }
 ```
 
-**效果**：部分更新一行镜像的可变字段，**至少给一个字段**。可改 `framework` / `description` / `package_path` / `image_archive_path` / `runtime_spec` / `access_mode` / `env_vars` / `workspace` / `mounts`；`runtime_spec` 为不透明 JSON **整体替换**。主键 `name` / `version` 与 `is_default` **不可改**（默认版本走 `PUT …/default`）--请求里带这些字段会被忽略，若全部字段被忽略则等价空 body 返回 `400`。底层复用 `patch` 部分更新原语（`framework` 走提升列，其余字段读-改-写合并进 `data` JSON；SQL / etcd 两后端行为一致）。
+**效果**：部分更新一行镜像的可变字段，**至少给一个字段**。可改 `framework` / `description` / `package_path` / `image_archive_path` / `runtime_spec` / `access_mode` / `env_vars` / `workspace` / `mounts`；`runtime_spec` 为不透明 JSON **整体替换**。主键 `name` / `version` 与 `is_default` **不可改**（默认版本走 `PUT …/default`）--请求里带这些字段会被忽略，若全部字段被忽略则等价空 body 返回 `400`。底层复用 `patch` 部分更新原语（`framework` 走提升列，其余字段读-改-写合并进 `data` JSON；SQL / etcd 两后端行为一致）。仅当本次更新包含 `data` 内字段时刷新 `data.update_time`（`created_at` 保持不变）；只改展示字段 `framework` 时 `data` 与 `update_time` 均不变。
 **错误**：一个可改字段都不给 -> `400 {"detail":"at least one field must be provided"}`；`name@version` 不存在 -> `404 {"detail":"..."}`。
 
 **数据库验证**：
 ```bash
-# data JSON 中对应字段已更新；created_at 保留注册时间（不被清掉）
+# data JSON 中对应字段已更新；created_at 保留注册时间（不被清掉），update_time 刷新为本次 PATCH 时间
 sqlite3 "$A2X_REGISTRY_DB" \
   "SELECT json_extract(data,'$.description') AS description,
           json_extract(data,'$.package_path') AS package_path,
           json_extract(data,'$.runtime_spec.rootfs.imageurl') AS imageurl,
           json_extract(data,'$.runtime_spec.cpu') AS cpu,
-          json_extract(data,'$.created_at') AS created_at
+          json_extract(data,'$.created_at') AS created_at,
+          json_extract(data,'$.update_time') AS update_time
    FROM image WHERE registry='images' AND name='opencode' AND version='v0.2.0';"
-# 预期：opencode 适配镜像（更新后）|/pkg/opencode/v2/|harbor.local/adapted/opencode:v0.2.0-mod2.0|2000|<注册时的 created_at>
+# 预期：opencode 适配镜像（更新后）|/pkg/opencode/v2/|harbor.local/adapted/opencode:v0.2.0-mod2.0|2000|<注册时的 created_at>|<本次 PATCH 时间>
 ```
 
 ### 1.6 注销镜像

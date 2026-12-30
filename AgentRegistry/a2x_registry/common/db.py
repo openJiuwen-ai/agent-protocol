@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS image (
   version_key       TEXT NOT NULL,               -- sort: normalized semver key computed at registration (see image/version_key.py)
   is_default        INTEGER NOT NULL DEFAULT 0,  -- default-version flag for a name (exactly one row per name = 1); not part of sort order
   uploaded_by       TEXT,                        -- hot: filter by uploader; pre-seeded entries are 'system'
-  data              TEXT NOT NULL,               -- JSON flat (no rootfs wrapper): {runtime_spec, access_mode, env_vars, workspace, mounts, description, package_path, image_archive_path, image_module_version, created_at}
+  data              TEXT NOT NULL,               -- JSON flat (no rootfs wrapper): {runtime_spec, access_mode, env_vars, workspace, mounts, description, package_path, image_archive_path, image_module_version, source, created_at, update_time}
   PRIMARY KEY (registry, service_id)
 );
 CREATE INDEX IF NOT EXISTS idx_image_name    ON image(registry, name);

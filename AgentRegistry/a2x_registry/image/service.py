@@ -15,7 +15,9 @@ Responsibilities:
   (``LIMIT/OFFSET``). Returns ``(rows, total)`` tuple.
 - ``update_image``: partially update mutable fields of one row (§8) -
   ``framework`` as a promoted column, the rest merged into ``data``
-  read-modify-write; primary key / ``is_default`` untouched.
+  read-modify-write (refreshing ``data.update_time``); primary key /
+  ``is_default`` untouched. A framework-only patch leaves ``data`` (and
+  ``update_time``) unchanged.
 - ``deregister``: verify no in-use instances; delete repo image file (stub)
   and delete the row; promote the latest remaining version to default.
 - ``set_default`` / ``get_default_version``: default-version management
@@ -68,6 +70,11 @@ INSTANCE_REGISTRY = "instances"
 # Owner of pre-seeded / built-in rows (see the image table schema comment).
 SYSTEM_UPLOADED_BY = "system"
 
+# Upload source exposed on query results: built-in rows are "system", every
+# other upload (including HTTP registrations) is "thirdparty".
+SOURCE_SYSTEM = "system"
+SOURCE_THIRDPARTY = "thirdparty"
+
 # Web access-mode port allocation window: a ``web_svc_port`` entry's ``port``
 # must be an integer within [WEB_PORT_MIN, WEB_PORT_MAX]. Plain constants for
 # now — will become configurable later. (The legacy ``web`` name is NOT
@@ -87,8 +94,8 @@ _IMAGE_ORDER = (
 )
 
 # Mutable ``data``-JSON fields patchable via ``update_image`` (§8).
-# Everything else inside ``data`` (image_module_version / created_at) is
-# not patchable via the image PATCH endpoint.
+# Everything else inside ``data`` (image_module_version / created_at /
+# update_time) is not patchable via the image PATCH endpoint.
 _MUTABLE_DATA_FIELDS = (
     "description",
     "package_path",
@@ -138,8 +145,11 @@ class ImageService:
         ``runtime_spec`` is stored as opaque JSON passthrough. ``data``
         JSON = ``{runtime_spec, access_mode, env_vars, workspace, mounts,
         description, package_path, image_archive_path,
-        image_module_version, created_at}``. ``created_at`` overrides the
-        generated / preserved timestamp (system rows pass an empty value).
+        image_module_version, source, created_at, update_time}``.
+        ``created_at`` overrides the generated / preserved timestamp (system
+        rows pass an empty value). A new row's ``update_time`` mirrors
+        ``created_at``; an upsert refreshes it to the current time. ``source``
+        is ``system`` for built-in rows and ``thirdparty`` otherwise.
         """
         if not name or not version:
             raise ImageValidationError("name and version must not be empty")
@@ -151,6 +161,7 @@ class ImageService:
         self._assert_ports_free(name, web_ports)
 
         sid = image_sid(name, version)
+        now = now_iso()
         existing = self._table_svc.query(
             IMAGE_REGISTRY,
             {"name": name, "version": version},
@@ -172,15 +183,17 @@ class ImageService:
                 created_at
                 if created_at is not None
                 else (existing[0].get("data") or {}).get(
-                    "created_at", now_iso()
+                    "created_at", now
                 )
             )
+            update_time_value = now
         else:
             is_default = not self._has_default(name)
             status = "registered"
             created_at_value = (
-                created_at if created_at is not None else now_iso()
+                created_at if created_at is not None else now
             )
+            update_time_value = created_at_value
 
         vk = version_key(version)
 
@@ -194,7 +207,9 @@ class ImageService:
             "package_path": package_path,
             "image_archive_path": image_archive_path,
             "image_module_version": image_module_version,
+            "source": self._source_for(uploaded_by),
             "created_at": created_at_value,
+            "update_time": update_time_value,
         }
 
         entry = {
@@ -487,6 +502,7 @@ class ImageService:
                 data[key] = fields[key]
                 dirty = True
         if dirty:
+            data["update_time"] = now_iso()
             patch_fields["data"] = data
 
         updated = self._table_svc.patch(
@@ -769,6 +785,14 @@ class ImageService:
         )
 
     @staticmethod
+    def _source_for(uploaded_by: Optional[str]) -> str:
+        return (
+            SOURCE_SYSTEM
+            if uploaded_by == SYSTEM_UPLOADED_BY
+            else SOURCE_THIRDPARTY
+        )
+
+    @staticmethod
     def _row_to_entry(row: Dict[str, Any]) -> Dict[str, Any]:
         """Convert a DB row (merged entry dict) into a image entry."""
         data = row.get("data", {}) or {}
@@ -789,7 +813,10 @@ class ImageService:
             "env_vars": data.get("env_vars", {}),
             "image_module_version": data.get("image_module_version"),
             "uploaded_by": row.get("uploaded_by"),
+            "source": data.get("source")
+            or ImageService._source_for(row.get("uploaded_by")),
             "created_at": data.get("created_at"),
+            "update_time": data.get("update_time") or data.get("created_at"),
         }
 
     def _delete_repo_image(self, data: Dict[str, Any]) -> bool:

@@ -239,7 +239,9 @@ class ImageEntry(BaseModel):
     env_vars: Dict[str, str] = Field(default_factory=dict)
     image_module_version: Optional[str] = None
     uploaded_by: Optional[str] = None
+    source: Optional[str] = None
     created_at: Optional[str] = None
+    update_time: Optional[str] = None
 
 
 class LaunchSpecResponse(BaseModel):
