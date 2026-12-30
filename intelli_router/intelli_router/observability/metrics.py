@@ -177,6 +177,9 @@ class MetricsCollector(EventHandler):
         # Token 统计
         self._total_prompt_tokens: int = 0
         self._total_completion_tokens: int = 0
+        # total 在有 prompt/completion 拆分时等于二者之和；只上报
+        # total_tokens 时回退到事件字段，避免与终态事件口径分叉。
+        self._total_tokens: int = 0
 
         # Stream 统计
         self._stream_count: int = 0
@@ -258,6 +261,15 @@ class MetricsCollector(EventHandler):
             ),
         }
 
+    @staticmethod
+    def _tokens_from_event(event: RoutingEvent) -> int:
+        """终态事件的 total 口径：有拆分时取 prompt+completion，否则回退 total_tokens。"""
+        prompt = event.prompt_tokens or 0
+        completion = event.completion_tokens or 0
+        if prompt or completion:
+            return prompt + completion
+        return event.total_tokens or 0
+
     async def handle_event(self, event: RoutingEvent) -> None:
         """处理事件并更新指标（线程安全）"""
         et = event.event_type
@@ -301,7 +313,7 @@ class MetricsCollector(EventHandler):
                 self._deployment_provider[event.deployment_id] = event.provider
             if event.latency is not None:
                 self._deployment_latency[event.deployment_id].observe(event.latency)
-            total_tok = (event.prompt_tokens or 0) + (event.completion_tokens or 0)
+            total_tok = self._tokens_from_event(event)
             if total_tok:
                 self._deployment_tokens[event.deployment_id] += total_tok
         if event.latency is not None:
@@ -311,6 +323,7 @@ class MetricsCollector(EventHandler):
             self._total_prompt_tokens += event.prompt_tokens
         if event.completion_tokens:
             self._total_completion_tokens += event.completion_tokens
+        self._total_tokens += self._tokens_from_event(event)
         # 吐字速率
         if event.completion_tokens and event.latency and event.latency > 0:
             self._tokens_per_sec.observe(event.completion_tokens / event.latency)
@@ -322,7 +335,7 @@ class MetricsCollector(EventHandler):
             "model": event.model,
             "deployment": event.deployment_id,
             "latency": event.latency,
-            "tokens": (event.prompt_tokens or 0) + (event.completion_tokens or 0),
+            "tokens": self._tokens_from_event(event),
         })
 
         if self._prom:
@@ -396,7 +409,7 @@ class MetricsCollector(EventHandler):
                 self._deployment_latency[event.deployment_id].observe(event.latency)
             # router 从流式 usage 中提取的真实 token 数（未携带时为
             # None/0，不统计），补齐此前流式输出完全不计 token 的缺口
-            total_tok = (event.prompt_tokens or 0) + (event.completion_tokens or 0)
+            total_tok = self._tokens_from_event(event)
             if total_tok:
                 self._deployment_tokens[event.deployment_id] += total_tok
         if event.latency is not None:
@@ -406,6 +419,7 @@ class MetricsCollector(EventHandler):
             self._total_prompt_tokens += event.prompt_tokens
         if event.completion_tokens:
             self._total_completion_tokens += event.completion_tokens
+        self._total_tokens += self._tokens_from_event(event)
         # 真实 token 的吐字速率（与 !315 意见14 的约束不冲突：该约束
         # 禁止的是把 chunk 数冒充 token，这里是 usage 上报的真值）
         if event.completion_tokens and event.latency and event.latency > 0:
@@ -571,6 +585,7 @@ class MetricsCollector(EventHandler):
                 "total_chunks": self._total_chunks,
                 "tokens_prompt": self._total_prompt_tokens,
                 "tokens_completion": self._total_completion_tokens,
+                "tokens_total": self._total_tokens,
                 "model_requests": dict(self._model_requests),
                 "model_successes": dict(self._model_successes),
                 "model_failures": dict(self._model_failures),
@@ -613,7 +628,7 @@ class MetricsCollector(EventHandler):
             "tokens": {
                 "prompt": snap["tokens_prompt"],
                 "completion": snap["tokens_completion"],
-                "total": snap["tokens_prompt"] + snap["tokens_completion"],
+                "total": snap["tokens_total"],
             },
             "by_model": {
                 model: {
@@ -718,6 +733,7 @@ class MetricsCollector(EventHandler):
             self._latency_by_model.clear()
             self._total_prompt_tokens = 0
             self._total_completion_tokens = 0
+            self._total_tokens = 0
             self._stream_count = 0
             self._total_chunks = 0
             self._cancelled_count = 0
