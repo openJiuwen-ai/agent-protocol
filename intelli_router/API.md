@@ -125,6 +125,7 @@ ReliableRouter(
     enable_health_check: bool = False,          # 启用健康检查
     health_check_interval: float = 300,         # 健康检查间隔（秒）
     cache: Optional[LocalCache] = None,         # 缓存实例
+    enable_cache: bool = False,                  # 启用非流式 completion 响应缓存
     event_bus: Optional[EventBus] = None,       # 路由事件总线
     model_group_id: Optional[str] = None,       # 上游模型组ID，写入路由事件 extra
     **strategy_kwargs                           # 策略参数
@@ -148,6 +149,7 @@ HTTP 重试次数。一次请求中，失败的 deployment 会从本轮可用集
 | `get_model_list` | `get_model_list() -> List[str]` | 获取已注册模型名列表 |
 | `update_deployments` | `update_deployments(new_deployments: List[Deployment]) -> None` | 动态更新部署列表（热替换）。移除部署时清理 state 残留并广播 `DEPLOYMENTS_UPDATED` 事件（`extra.removed_ids`），订阅方（如 `MetricsCollector`）据此清理统计键；同步上下文无事件循环时跳过事件发射 |
 | `get_stats` | `get_stats() -> Dict[str, Any]` | 获取路由器统计信息 |
+| `cache_stats` | `cache_stats -> Dict[str, int]` | 响应缓存累计命中/未命中/条目数（`hits`/`misses`/`size`） |
 | `close` | `async close() -> None` | 关闭底层 HTTP 客户端，释放连接池 |
 
 **错误分类与故障归因**（completion / stream_completion / stream 共用）：
@@ -223,9 +225,12 @@ BaseRouter(
     deployments: List[Deployment],          # 部署列表
     num_retries: int = 0,                   # 重试次数
     timeout: float = 30.0,                  # 请求超时
-    cache: Optional[LocalCache] = None      # 缓存实例
+    cache: Optional[LocalCache] = None,     # 缓存实例
+    enable_cache: bool = False              # 启用非流式 completion 响应缓存
 )
 ```
+
+启用 `enable_cache=True`（或在单次请求传 `use_cache=True`）时，非流式 `completion` 会以“部署标识 + 变换后的完整请求体”生成 SHA-256 缓存键，通过 `LocalCache` 读写响应；支持 `cache_ttl` 覆盖单次 TTL、`use_cache=False` 跳过单次缓存，响应以深拷贝返回避免调用方修改污染缓存。流式接口不缓存。`cache_stats` 返回 `hits`/`misses`/`size`。
 
 请求体以 UTF-8 原文序列化（`json.dumps(..., ensure_ascii=False)`），
 中文等非 ASCII 消息不会被 `\uXXXX` 转义膨胀；对 Bedrock 等签名 provider，
@@ -235,7 +240,7 @@ SigV4 签名与发送使用同一份 body 字节，天然同源。
 
 | 方法 | 签名 | 说明 |
 |------|------|------|
-| `completion` | `async completion(model: str, messages: List[Dict], deployment: Optional[Deployment] = None, **kwargs) -> Dict` | 发送 completion 请求（可指定部署） |
+| `completion` | `async completion(model: str, messages: List[Dict], deployment: Optional[Deployment] = None, *, use_cache: Optional[bool] = None, cache_ttl: Optional[float] = None, **kwargs) -> Dict` | 发送 completion 请求（可指定部署）；`use_cache`/`cache_ttl` 控制响应缓存 |
 | `acompletion_stream` | `async acompletion_stream(model: str, messages: List[Dict], deployment: Optional[Deployment] = None, **kwargs) -> AsyncIterator[Dict]` | 流式 SSE completion，yield OpenAI 格式 chunk |
 | `completion_with_fallback` | `async completion_with_fallback(model: str, messages: List[Dict], fallback: Optional[Dict[str, str]] = None, **kwargs) -> Any` | 带降级模型的 completion。候选部署经 `_available_deployments_for_model` 钩子获取——ReliableRouter 上冷却中的部署会被跳过（与选路口径一致） |
 | `get_deployments_for_model` | `get_deployments_for_model(model: str) -> List[Deployment]` | 获取模型部署列表 |
