@@ -511,6 +511,195 @@ async def test_stream_strict_failfast_terminal_event_uses_resolved_model_name(
     assert exhausted[0].model is not None
 
 
+# -------- stream() RoutingContext 请求级契约（回归） --------
+
+@pytest.mark.asyncio
+async def test_stream_marks_attempted_deployments_in_context(
+    deployment_gpt4_1, deployment_gpt4_2,
+):
+    """stream() 维护请求级单例 RoutingContext：失败的尝试经 mark_attempt
+    累积，后续选择时策略可见 attempted_deployments（与 completion() /
+    stream_completion() 及 API.md 契约同口径；此前每次尝试新建 context
+    且从不标记，策略看到的 attempted_deployments 恒为空）。"""
+    attempts_seen = []
+    contexts = []
+
+    class SpyStrategy:
+        fallback_to_first_on_empty_selection = True
+
+        async def select_deployment(self, deployments, context):
+            attempts_seen.append(list(context.attempted_deployments))
+            contexts.append(context)
+            return deployments[0] if deployments else None
+
+        def on_success(self, *a, **k):
+            pass
+
+        def on_failure(self, *a, **k):
+            pass
+
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1, deployment_gpt4_2],
+        strategy=SpyStrategy(),
+        num_retries=1,
+    )
+
+    async def mock_stream(model, messages, deployment, **kwargs):
+        if deployment.id == deployment_gpt4_1.id:
+            raise DeploymentNetworkError(deployment.id, "first attempt fails")
+        yield {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
+
+    with patch.object(router, "acompletion_stream", new=mock_stream):
+        async for _ in router.stream([{"role": "user", "content": "hi"}], model="gpt-4"):
+            pass
+
+    # 首次选择时列表为空（mark 在选中之后），失败重选后可见首次尝试
+    assert len(attempts_seen) == 2
+    assert attempts_seen[0] == []
+    assert attempts_seen[1] == [deployment_gpt4_1.id]
+    # 请求级单例 + set_success 终态（覆盖 :1373 的 context.set_success）：
+    # 删掉 set_success 时 selected_deployment/end_time 断言失败
+    assert contexts[0] is contexts[1]
+    assert contexts[1].attempted_deployments == [
+        deployment_gpt4_1.id, deployment_gpt4_2.id,
+    ]
+    assert contexts[1].selected_deployment.id == deployment_gpt4_2.id
+    assert contexts[1].end_time is not None
+
+
+@pytest.mark.asyncio
+async def test_stream_marks_failure_in_context_when_all_deployments_fail(
+    deployment_gpt4_1, deployment_gpt4_2,
+):
+    """两个部署都失败（AllDeploymentsFailed）时，set_failure 已记录最后
+    一次异常并设置 end_time（覆盖 set_failure 的循环路径，删掉该行即失败）。"""
+    contexts = []
+
+    class SpyStrategy:
+        fallback_to_first_on_empty_selection = True
+
+        async def select_deployment(self, deployments, context):
+            contexts.append(context)
+            return deployments[0] if deployments else None
+
+        def on_success(self, *a, **k):
+            pass
+
+        def on_failure(self, *a, **k):
+            pass
+
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1, deployment_gpt4_2],
+        strategy=SpyStrategy(),
+        num_retries=1,
+    )
+
+    async def mock_stream(model, messages, deployment, **kwargs):
+        raise DeploymentNetworkError(deployment.id, "fail")
+        yield  # pragma: no cover
+
+    with patch.object(router, "acompletion_stream", new=mock_stream):
+        with pytest.raises(AllDeploymentsFailed):
+            async for _ in router.stream([{"role": "user", "content": "hi"}], model="gpt-4"):
+                pass
+
+    assert contexts[0] is contexts[1]
+    assert contexts[1].attempted_deployments == [
+        deployment_gpt4_1.id, deployment_gpt4_2.id,
+    ]
+    assert isinstance(contexts[1].error, DeploymentNetworkError)
+    assert contexts[1].end_time is not None
+
+
+@pytest.mark.asyncio
+async def test_stream_marks_failure_in_context_on_visible_output_error(
+    deployment_gpt4_1,
+):
+    """可见输出已交付后失败（重试不安全直接 raise）时 context 同样被
+    标记：set_failure 位于 on_failure 之后、raise 分支之前（与
+    completion() 同口径），to_log_dict 对异常结束的请求给出 success: False。"""
+    contexts = []
+
+    class SpyStrategy:
+        fallback_to_first_on_empty_selection = True
+
+        async def select_deployment(self, deployments, context):
+            contexts.append(context)
+            return deployments[0] if deployments else None
+
+        def on_success(self, *a, **k):
+            pass
+
+        def on_failure(self, *a, **k):
+            pass
+
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1],
+        strategy=SpyStrategy(),
+        num_retries=1,
+    )
+
+    async def mock_stream(model, messages, deployment, **kwargs):
+        yield {"choices": [{"delta": {"content": "partial"}, "finish_reason": None}]}
+        raise DeploymentNetworkError(deployment.id, "stream interrupted")
+
+    with patch.object(router, "acompletion_stream", new=mock_stream):
+        with pytest.raises(DeploymentNetworkError):
+            async for _ in router.stream([{"role": "user", "content": "hi"}], model="gpt-4"):
+                pass
+
+    assert isinstance(contexts[0].error, DeploymentNetworkError)
+    assert contexts[0].end_time is not None
+    assert contexts[0].to_log_dict()["success"] is False
+
+
+@pytest.mark.asyncio
+async def test_stream_completion_marks_failure_in_context(
+    deployment_gpt4_1, deployment_gpt4_2,
+):
+    """stream_completion() 与 stream() 共享同一处 set_failure 位置修复：
+    全部失败时 context.error 记录最后一次异常、end_time 已设置，
+    attempted_deployments 随重试累积。"""
+    contexts = []
+
+    class SpyStrategy:
+        fallback_to_first_on_empty_selection = True
+
+        async def select_deployment(self, deployments, context):
+            contexts.append(context)
+            return deployments[0] if deployments else None
+
+        def on_success(self, *a, **k):
+            pass
+
+        def on_failure(self, *a, **k):
+            pass
+
+    router = ReliableRouter(
+        deployments=[deployment_gpt4_1, deployment_gpt4_2],
+        strategy=SpyStrategy(),
+        num_retries=1,
+    )
+
+    async def mock_stream(model, messages, deployment, **kwargs):
+        raise DeploymentNetworkError(deployment.id, "fail")
+        yield  # pragma: no cover
+
+    with patch.object(router, "acompletion_stream", new=mock_stream):
+        with pytest.raises(AllDeploymentsFailed):
+            async for _ in router.stream_completion(
+                "gpt-4", [{"role": "user", "content": "hi"}]
+            ):
+                pass
+
+    assert contexts[0] is contexts[1]
+    assert contexts[1].attempted_deployments == [
+        deployment_gpt4_1.id, deployment_gpt4_2.id,
+    ]
+    assert isinstance(contexts[1].error, DeploymentNetworkError)
+    assert contexts[1].end_time is not None
+
+
 # -------- request-side vs deployment-side error classification (PR #358 review 7) --------
 
 @pytest.mark.asyncio
