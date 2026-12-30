@@ -18,6 +18,7 @@ from a4p.errors import (
     UserCredentialNotRegisteredError,
 )
 from a4p.intent.mandate import IntentDisplayTextRenderer
+from a4p.intent.token import derive_intent_token
 from a4p.intent.usage_store import A4PIntentTokenUsageStore, SQLiteIntentTokenUsageStore
 from a4p.mandate_security import (
     MandateSecurityError,
@@ -102,6 +103,7 @@ __all__ = [
     "UserCredentialRecord",
     "UserSignatureContext",
     "VerificationResult",
+    "derive_intent_token",
     "derive_user_authorization_challenge",
     "mandate_identifier",
     "user_authorization_challenge_base64url",

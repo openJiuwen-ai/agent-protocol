@@ -16,6 +16,7 @@ from a4p.errors import SignatureMethodNotEnabledError
 from a4p.intent.mandate import IntentDisplayTextRenderer
 from a4p.intent.service import IntentAuthorizationService
 from a4p.intent.signing import intent_server_trusted_key
+from a4p.intent.token import derive_intent_token
 from a4p.intent.usage_store import A4PIntentTokenUsageStore, SQLiteIntentTokenUsageStore
 from a4p.operation.mandate import OperationDisplayTextRenderer
 from a4p.operation.service import OperationAuthorizationService
@@ -164,6 +165,23 @@ class A4PServer:
         request: TokenVerificationRequest | dict,
     ) -> TokenVerificationResponse:
         return await self._intent.verify_token(request)
+
+    def derive_intent_token(self, request: dict) -> dict:
+        """Derive a restricted child token from a valid parent intent token."""
+        if not isinstance(request, dict):
+            raise ValueError("request must be an object")
+        parent_token = request.get("parentToken")
+        if not isinstance(parent_token, dict):
+            raise ValueError("parentToken must be an object")
+        return derive_intent_token(
+            parent_token,
+            actions=request.get("actions"),
+            execution_policy=(
+                request.get("executionPolicy") if "executionPolicy" in request else None
+            ),
+            expire_at=request.get("expireAt"),
+            validity_seconds=request.get("validitySeconds"),
+        )
 
     async def prepare_operation_authorization(
         self,

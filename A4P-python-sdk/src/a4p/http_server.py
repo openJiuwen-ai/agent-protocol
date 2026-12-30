@@ -380,6 +380,8 @@ class A4PHTTPServer:
             return 200, to_payload(await self.a4p_server.complete_intent_authorization(payload))
         if path == "/a4p/v1/intent-tokens/verify":
             return 200, to_payload(await self.a4p_server.verify_intent_token(payload))
+        if path == "/a4p/v1/intent-tokens/derive":
+            return 200, {"token": self.a4p_server.derive_intent_token(payload)}
         if path == "/a4p/v1/operation-authorizations/prepare":
             return 200, to_payload(await self.a4p_server.prepare_operation_authorization(payload))
         if path == "/a4p/v1/operation-authorizations/complete":

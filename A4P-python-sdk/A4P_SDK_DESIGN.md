@@ -129,7 +129,7 @@ Mandate 和 Token 使用 `TypedDict` 描述，运行时仍是普通 JSON `dict`�
 | --- | --- | --- |
 | `IntentMandate` | `mandateId`、`subject`、`intent`、`validTime`、`userAuthorization`、`displayText`、`signatures` | 表达可复用意图授权 |
 | `OperationMandate` | `operationId`、`subject`、`operation`、`validTime`、`userAuthorization`、`displayText`、`signatures` | 表达单次精确操作授权 |
-| `IntentToken` | `tokenId`、`mandateId`、`subject`、`user`、`intent`、`expireAt`、`signature` | 承载授权后的可复用权限 |
+| `IntentToken` | `tokenId`、`mandateId`、`subject`、`user`、`intent`、`expireAt`、`signature`、可选 `parentTokenId` | 承载授权后的可复用权限；子 Token 通过 `parentTokenId` 绑定委托来源 |
 | `VerificationResult` | `valid`、`reason`、`code`、`matchedScope` | 统一表达领域验证结果 |
 | `UserAuthorizationRequest` | `mandate`、`signingOptions` | Agent 转发给本地授权器 |
 | `UserAuthorizationResponse` | `approved`、`signedMandate`、拒绝信息 | 本地授权器返回给 Agent |
@@ -228,7 +228,8 @@ Intent action 约束规则：
 
 - 从已验证的 Intent Mandate 签发 `a4p/v1/intent-token`；
 - 复制 subject、agent key、user、intent、有效期和执行策略；
-- 验证 token 类型、算法、keyId、签名、有效期和身份绑定；
+- 从有效父 Token 派生受限子 Token（`derive_intent_token`）：actions/参数约束/最大执行次数/过期时间只能收紧，子 Token 签名绑定 `parentTokenId`；
+- 验证 token 类型、算法、keyId、签名、有效期、身份绑定与可选 `expected_parent_token_id`；
 - 用 `params_match_intent_token()` 匹配 action/params；
 - 同名 action 有多个约束时按 OR 语义逐个尝试。
 
@@ -381,6 +382,7 @@ class A4PUserSignatureMethod(Protocol):
 | `prepare_intent_authorization()` | `/a4p/v1/intent-authorizations/prepare` | Agent | `agentId`、`userId`、`intent` | `mandate + signingOptions` |
 | `complete_intent_authorization()` | `/a4p/v1/intent-authorizations/complete` | Agent | `signedMandate` | `approved + intentToken` |
 | `verify_intent_token()` | `/a4p/v1/intent-tokens/verify` | Tool Server | `token`、`expected` | `valid + matchedScope` |
+| `derive_intent_token()` | `/a4p/v1/intent-tokens/derive` | Agent | `parentToken`、可选 `actions`/`executionPolicy`/`expireAt`/`validitySeconds` | `token`（受限子 Token） |
 | `prepare_operation_authorization()` | `/a4p/v1/operation-authorizations/prepare` | Tool Server | `agentId`、`userId`、`operation` | `mandate + signingOptions` |
 | `complete_operation_authorization()` | `/a4p/v1/operation-authorizations/complete` | Tool Server | `signedMandate`、当前 `operation` | `approved + operationId` |
 | `register_ed25519_credential()` | `/a4p/v1/user-credentials/ed25519/register` | 凭据注册客户端（生产环境要求强登录态） | `userId`、OKP JWK、可选 metadata | `created + credential` |
