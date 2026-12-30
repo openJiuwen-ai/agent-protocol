@@ -36,8 +36,16 @@ std::future<AgentCard> MakeReadyFuture(AgentCard card)
 
 HttpCardResolver::HttpCardResolver(std::string baseUrl, const std::optional<std::string>& relativeCardPath,
     std::map<std::string, std::string> httpKwargs, const CardCacheConfig& cacheConfig)
+    : HttpCardResolver(std::move(baseUrl), relativeCardPath, std::move(httpKwargs), cacheConfig,
+          AgentCardSignatureConfig{})
+{
+}
+
+HttpCardResolver::HttpCardResolver(std::string baseUrl, const std::optional<std::string>& relativeCardPath,
+    std::map<std::string, std::string> httpKwargs, const CardCacheConfig& cacheConfig,
+    const AgentCardSignatureConfig& signatureConfig)
     : baseUrl_(std::move(baseUrl)), relativeCardPath_(relativeCardPath), httpKwargs_(std::move(httpKwargs)),
-      cacheConfig_(cacheConfig)
+      signatureConfig_(signatureConfig), cacheConfig_(cacheConfig)
 {
     if (cacheConfig_.refreshRetryInterval < 0) {
         cacheConfig_.refreshRetryInterval = 0;
@@ -46,6 +54,9 @@ HttpCardResolver::HttpCardResolver(std::string baseUrl, const std::optional<std:
     if (cacheConfig_.enabled && (cacheConfig_.ttl <= 0 || cacheConfig_.maxEntries == 0)) {
         A2A_LOG(A2A_LOG_LEVEL::WARN, "card cache misconfigured (ttl <= 0 or maxEntries == 0); disabled");
         cacheConfig_.enabled = false;
+    }
+    if (signatureConfig_.requireSignature && signatureConfig_.trustedKeys.empty()) {
+        throw std::invalid_argument("signature verification requires at least one trusted key");
     }
     // Discovery runs over a short-lived connection per request; no eager setup.
 }
@@ -440,7 +451,17 @@ HttpCardResolver::FetchResult HttpCardResolver::FetchCard(const std::string& req
             return TimedOutFetchResult();
         }
         transport.Close();
-        return done.get();
+        FetchResult result = done.get();
+        if (result.success) {
+            std::string signatureError;
+            if (!VerifyAgentCardSignatures(result.card, signatureConfig_, signatureError)) {
+                FetchResult failed;
+                failed.errorCode = static_cast<int>(A2AErrorCode::A2A_INVALID_FORMAT);
+                failed.errorInfo = "agent card signature verification failed: " + signatureError;
+                return failed;
+            }
+        }
+        return result;
     } catch (const std::bad_alloc& e) {
         A2A_LOG(A2A_LOG_LEVEL::ERROR, std::string("exception occured: ") + e.what());
         FetchResult result;

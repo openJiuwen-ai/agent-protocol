@@ -89,6 +89,7 @@ if(A2A_BUILD_CLIENT)
     set(A2A_CLIENT_HEADERS
         ${A2A_CLIENT_HEADERS}
         ${CMAKE_SOURCE_DIR}/include/client/http_card_resolver_builder.h
+        ${CMAKE_SOURCE_DIR}/include/client/agent_card_signature.h
     )
 
     add_custom_command(TARGET a2a POST_BUILD
