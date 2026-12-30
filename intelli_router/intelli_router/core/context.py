@@ -39,7 +39,9 @@ class RoutingContext:
     attempted_deployments: List[str] = field(default_factory=list)
 
     # 时间追踪
-    start_time: float = field(default_factory=time.time)
+    # 用单调时钟 perf_counter 计量耗时：time.time() 是墙上时钟，
+    # Windows 上粒度约 15.6ms 且会被校时回调，短请求会算出 0 甚至延迟为负。
+    start_time: float = field(default_factory=time.perf_counter)
     end_time: Optional[float] = None
     # 结果
     response: Optional[Any] = None
@@ -56,16 +58,16 @@ class RoutingContext:
         """标记成功"""
         self.selected_deployment = deployment
         self.response = response
-        self.end_time = time.time()
+        self.end_time = time.perf_counter()
 
     def set_failure(self, error: Exception) -> None:
         """标记失败"""
         self.error = error
-        self.end_time = time.time()
+        self.end_time = time.perf_counter()
 
     @property
     def latency(self) -> float:
-        """获取请求延迟"""
+        """获取请求延迟（秒，基于单调时钟，恒不为负）"""
         if self.end_time is None:
             return 0.0
         return self.end_time - self.start_time

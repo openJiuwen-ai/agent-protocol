@@ -95,7 +95,9 @@ class SDKHealthChecker:
         检查单个部署健康状态
         策略: 发送一个最小化completion请求
         """
-        start = time.time()
+        # 耗时用单调时钟计量：time.time() 在 Windows 上粒度约 15.6ms 且非单调，
+        # 快速响应的探测会得到 latency == 0。
+        start = time.perf_counter()
         try:
             adapter = self._get_cached_adapter(deployment.provider)
             request_body = adapter.transform_request(
@@ -119,7 +121,7 @@ class SDKHealthChecker:
                 url, headers=headers, content=body_bytes
             )
             if response.status_code == 200:
-                latency = time.time() - start
+                latency = time.perf_counter() - start
                 return HealthCheckResult(
                     deployment_id=deployment.id,
                     is_healthy=True,
