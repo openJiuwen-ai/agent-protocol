@@ -1126,15 +1126,34 @@ class RegistryService:
     def list_datasets(self) -> List[str]:
         """Return all dataset directory names. Order: alphabetical.
 
-        Delegates to :meth:`_discover_datasets` so that directories sharing
-        ``_database_dir`` without dataset markers are not reported as
-        datasets. The shared ChromaDB store (:meth:`chroma_dir`) lives at
-        ``<database_dir>/chroma`` — a plain sub-directory scan reports it as
-        a dataset, which leaks a phantom namespace into the CLI listing,
-        cluster namespace negotiation and ``dataset in list_datasets()``
-        style guards.
+        A directory counts as a dataset when it carries a dataset marker: a
+        registration config (``user_config.json`` / ``api_config.json`` /
+        ``register_config.json`` / ``skills/``) or a ``service.json`` written
+        by registration. Datasets that only have ``service.json`` (e.g.
+        legacy ones) are listed too, matching :meth:`list_datasets_with_counts`
+        and :meth:`dataset_exists`.
+
+        Directories sharing ``_database_dir`` without any marker are not
+        reported. In particular the shared ChromaDB store
+        (:meth:`chroma_dir`) lives at ``<database_dir>/chroma`` — a plain
+        sub-directory scan reports it as a dataset, which leaks a phantom
+        namespace into the CLI listing, cluster namespace negotiation and
+        ``dataset in list_datasets()`` style guards.
         """
-        return self._discover_datasets()
+        return [
+            d.name for d in self._safe_dataset_dirs()
+            if (d / "service.json").exists() or self._has_registration_config(d)
+        ]
+
+    @staticmethod
+    def _has_registration_config(dataset_dir: Path) -> bool:
+        """True when ``dataset_dir`` carries a registration config marker."""
+        return (
+            (dataset_dir / USER_CONFIG_FILE).exists()
+            or (dataset_dir / API_CONFIG_FILE).exists()
+            or (dataset_dir / "register_config.json").exists()
+            or (dataset_dir / "skills").is_dir()
+        )
 
     def list_datasets_with_counts(self) -> List[Dict[str, Any]]:
         """List all datasets on disk with their service + query counts.
@@ -1984,12 +2003,7 @@ class RegistryService:
         """
         return [
             d.name for d in self._safe_dataset_dirs()
-            if (
-                (d / USER_CONFIG_FILE).exists()
-                or (d / API_CONFIG_FILE).exists()
-                or (d / "register_config.json").exists()
-                or (d / "skills").is_dir()
-            )
+            if self._has_registration_config(d)
         ]
 
 
