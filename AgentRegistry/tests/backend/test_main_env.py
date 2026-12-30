@@ -9,15 +9,17 @@
 - ``A2X_REGISTRY_HA_MEMBERS`` must be empty in 730 (single-node SQLite);
   a non-empty value is a later release and is rejected now.
 
-These tests target the pure env-parsing layer (no uvicorn start) so they
-stay fast and side-effect-free.
+These tests cover env parsing and server configuration without starting
+a listener.
 """
 
 from __future__ import annotations
 
 import importlib
 import importlib.util
+import ssl
 import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -33,7 +35,9 @@ def _reload_main(monkeypatch, tmp_path):
     for var in (
         "A2X_REGISTRY_MODE", "A2X_REGISTRY_BIND",
         "A2X_REGISTRY_PORT", "A2X_REGISTRY_HA_MEMBERS",
-        "A2X_REGISTRY_DB_KIND",
+        "A2X_REGISTRY_DB_KIND", "A2X_REGISTRY_LOG_DIR",
+        "A2X_REGISTRY_LOG_RETENTION_DAYS", "A2X_REGISTRY_TLS_CERTFILE",
+        "A2X_REGISTRY_TLS_KEYFILE", "A2X_REGISTRY_TLS_CA_CERTS",
     ):
         monkeypatch.delenv(var, raising=False)
     for n in list(sys.modules):
@@ -41,6 +45,41 @@ def _reload_main(monkeypatch, tmp_path):
             monkeypatch.delitem(sys.modules, n, raising=False)
     import a2x_registry.backend.__main__ as main_mod
     return main_mod
+
+
+def _serve_kwargs(main_mod):
+    with (
+        patch.object(main_mod, "_configure_logging"),
+        patch("signal.signal"),
+        patch("uvicorn.run") as run,
+    ):
+        main_mod._serve([])
+    return run.call_args.kwargs
+
+
+def test_serve_mtls_allows_only_ecdhe_aead_for_tls12(monkeypatch, tmp_path):
+    main_mod = _reload_main(monkeypatch, tmp_path)
+    for name in ("CERTFILE", "KEYFILE", "CA_CERTS"):
+        path = tmp_path / name
+        path.touch()
+        monkeypatch.setenv(f"A2X_REGISTRY_TLS_{name}", str(path))
+
+    kwargs = _serve_kwargs(main_mod)
+    assert kwargs["ssl_cert_reqs"] == ssl.CERT_REQUIRED
+    assert kwargs["ssl_ca_certs"] == str(tmp_path / "CA_CERTS")
+
+    # Check what OpenSSL actually enables, including CBC suites without
+    # "CBC" in their names, such as ECDHE-ECDSA-AES128-SHA256.
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.set_ciphers(kwargs["ssl_ciphers"])
+    suites = [c for c in ctx.get_ciphers() if c["protocol"] != "TLSv1.3"]
+    assert any(c["name"] == "ECDHE-ECDSA-AES128-GCM-SHA256" for c in suites)
+    assert all(c["name"].startswith("ECDHE-") and c["aead"] for c in suites)
+
+
+def test_serve_http_omits_ssl_options(monkeypatch, tmp_path):
+    kwargs = _serve_kwargs(_reload_main(monkeypatch, tmp_path))
+    assert not any(key.startswith("ssl_") for key in kwargs)
 
 
 def test_parse_bind_defaults_to_localhost(monkeypatch, tmp_path):

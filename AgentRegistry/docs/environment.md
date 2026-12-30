@@ -56,4 +56,16 @@ A2X Registry 读取的全部环境变量。**所有变量都在进程启动时�
 
 ## 6. 一体机模式
 
-一体机（appliance）部署引入的 `A2X_REGISTRY_MODE` / `A2X_REGISTRY_BIND` / `A2X_REGISTRY_PORT` / `A2X_REGISTRY_DB_*` 系列变量尚未合入本分支，将在后续版本随一体机能力一起提供。
+设置 `A2X_REGISTRY_MODE=appliance` 启用一体机模式。通过 `A2X_REGISTRY_BIND` 和 `A2X_REGISTRY_PORT` 指定监听地址和端口。下节的双向 TLS 配置适用于注册中心的入站连接，连接 etcd 使用独立的 `A2X_REGISTRY_ETCD_TLS_*` 配置。
+
+## 7. 后端双向 TLS
+
+`a2x-registry` 和 `python -m a2x_registry.backend` 使用以下三个文件配置双向 TLS。全部留空时使用 HTTP，只设置部分变量会导致启动失败。
+
+| 变量 | 文件用途 |
+|------|----------|
+| `A2X_REGISTRY_TLS_CERTFILE` | 注册中心的服务端证书链 |
+| `A2X_REGISTRY_TLS_KEYFILE` | 服务端证书对应的私钥 |
+| `A2X_REGISTRY_TLS_CA_CERTS` | 验证客户端证书的受信任 CA 证书 |
+
+TLS 1.2 仅允许 ECDHE 搭配 AES-GCM 或 ChaCha20-Poly1305，禁用 CBC。TLS 1.3 沿用运行环境的默认套件。
