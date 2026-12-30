@@ -91,10 +91,12 @@ class A4PClient:
         base_url: str | None = None,
         timeout: float | None = None,
         registration_authorization: str | None = None,
+        revocation_authorization: str | None = None,
     ) -> None:
         self.base_url = (base_url or default_a4p_base_url()).rstrip("/")
         self.timeout = timeout if timeout is not None else default_a4p_timeout()
         self._registration_authorization = registration_authorization
+        self._revocation_authorization = revocation_authorization
 
     async def prepare_intent_authorization(
         self,
@@ -135,6 +137,15 @@ class A4PClient:
             code=payload.get("code"),
             matchedScope=payload.get("matchedScope") if isinstance(payload.get("matchedScope"), dict) else None,
         )
+
+    async def revoke_intent_token(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Revoke an intent token and/or all tokens issued under a mandate.
+
+        The request must contain ``tokenId`` and/or ``mandateId`` and may
+        include an optional human-readable ``reason``. The server requires
+        deployment-provided revocation authentication when serving this route.
+        """
+        return await self._post("/a4p/v1/intent-tokens/revoke", request)
 
     async def prepare_operation_authorization(
         self,
@@ -187,6 +198,8 @@ class A4PClient:
         )
         if path.startswith("/a4p/v1/user-credentials/") and self._registration_authorization:
             req.add_unredirected_header("Authorization", self._registration_authorization)
+        if path == "/a4p/v1/intent-tokens/revoke" and self._revocation_authorization:
+            req.add_unredirected_header("Authorization", self._revocation_authorization)
         try:
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:

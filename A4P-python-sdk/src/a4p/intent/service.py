@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import inspect
+import hashlib
+import json
 import threading
 import time
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any
 
+from a4p.audit import A4PAuditSink
 from a4p.authorization_common import error_code, mandate_matches_pending, payload
-from a4p.errors import IntentPendingCapacityError, UserCredentialNotRegisteredError
+from a4p.errors import (
+    IntentAuditError,
+    IntentPendingCapacityError,
+    IntentTokenRevocationError,
+    UserCredentialNotRegisteredError,
+)
 from a4p.intent.mandate import (
     IntentDisplayTextRenderer,
     create_intent_mandate,
@@ -20,7 +29,11 @@ from a4p.intent.mandate import (
     verify_intent_mandate,
 )
 from a4p.intent.token import issue_intent_token, verify_intent_token
-from a4p.intent.usage_store import A4PIntentTokenUsageStore, IntentTokenUsageStoreError
+from a4p.intent.usage_store import (
+    A4PIntentTokenUsageStore,
+    IntentTokenRevocationStoreError,
+    IntentTokenUsageStoreError,
+)
 from a4p.mandate_security import mandate_identifier
 from a4p.types import (
     IntentAuthorizationRequest,
@@ -60,17 +73,70 @@ class IntentAuthorizationService:
         require_user_signature: bool,
         user_signature_method: A4PUserSignatureMethod | None,
         token_usage_store: A4PIntentTokenUsageStore,
+        audit_sink: A4PAuditSink | None = None,
     ) -> None:
         self.server_id = server_id
         self.display_text_renderer = display_text_renderer
         self.require_user_signature = require_user_signature
         self.user_signature_method = user_signature_method
         self.token_usage_store = token_usage_store
+        self.audit_sink = audit_sink
         self._pending: dict[str, _PendingIntent] = {}
         # Lookup, admission, pruning and completion claims share one lock
         # because completion verifies and consumes pending entries in a worker.
         self._completions_in_flight: set[str] = set()
         self._pending_lock = threading.Lock()
+
+    def _audit(self, event: str, **fields: Any) -> None:
+        if self.audit_sink is None:
+            return
+        record = {
+            "event": event,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            **{key: value for key, value in fields.items() if value is not None},
+        }
+        try:
+            self.audit_sink.record(record)
+        except IntentAuditError:
+            raise
+        except Exception:
+            raise IntentAuditError() from None
+
+    @staticmethod
+    def _params_hash(params: Any) -> str:
+        serialized = json.dumps(params if isinstance(params, dict) else {}, sort_keys=True,
+                                ensure_ascii=False, default=str)
+        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+    def _audit_completion(self, mandate_id: str, result: IntentAuthorizationResponse) -> None:
+        verification = result.verificationResult
+        token_id = str(result.intentToken.get("tokenId") or "") if isinstance(result.intentToken, dict) else None
+        self._audit(
+            "intent.complete",
+            mandateId=mandate_id,
+            approved=bool(result.approved),
+            tokenId=token_id,
+            code=verification.code if verification is not None else None,
+            reason=result.rejectReason or (verification.reason if verification is not None else None),
+        )
+
+    def _audit_verify(
+        self,
+        token: dict[str, Any],
+        expected: dict[str, Any],
+        response: TokenVerificationResponse,
+    ) -> None:
+        result_code = response.code or ("TOKEN_VERIFIED" if response.valid else None)
+        self._audit(
+            "intent.verify",
+            tokenId=str(token.get("tokenId") or ""),
+            mandateId=str(token.get("mandateId") or ""),
+            action=expected.get("action"),
+            paramsHash=self._params_hash(expected.get("params")),
+            valid=bool(response.valid),
+            code=result_code,
+            reason=response.reason,
+        )
 
     async def prepare(
         self,
@@ -151,6 +217,12 @@ class IntentAuthorizationService:
             if len(self._pending) >= MAX_PENDING_INTENT_AUTHORIZATIONS:
                 raise IntentPendingCapacityError()
             self._pending[mandate_id] = pending
+        try:
+            self._audit("intent.prepare", mandateId=mandate_id, agentId=agent_id, userId=user_id)
+        except Exception:
+            with self._pending_lock:
+                self._pending.pop(mandate_id, None)
+            raise
         return IntentAuthorizationResponse(
             mandate=mandate,
             signingOptions=signing_options,
@@ -160,19 +232,23 @@ class IntentAuthorizationService:
     async def complete(self, request: dict[str, Any]) -> IntentAuthorizationResponse:
         signed_mandate = request.get("signedMandate") if isinstance(request.get("signedMandate"), dict) else None
         if signed_mandate is None:
-            return IntentAuthorizationResponse(
+            result = IntentAuthorizationResponse(
                 approved=False,
                 rejectReason="signedMandate missing",
                 verificationResult=VerificationResult.fail("signedMandate missing", "MANDATE_INVALID"),
             )
+            self._audit_completion("", result)
+            return result
         try:
             mandate_id = mandate_identifier(signed_mandate)
         except ValueError as exc:
-            return IntentAuthorizationResponse(
+            result = IntentAuthorizationResponse(
                 approved=False,
                 rejectReason=str(exc),
                 verificationResult=VerificationResult.fail(str(exc), "MANDATE_INVALID"),
             )
+            self._audit_completion("", result)
+            return result
         with self._pending_lock:
             self._prune_expired(time.time(), monotonic())
             pending = self._pending.get(mandate_id)
@@ -180,15 +256,17 @@ class IntentAuthorizationService:
             if pending is not None and not already_completing:
                 self._completions_in_flight.add(mandate_id)
         if pending is None:
-            return IntentAuthorizationResponse(
+            result = IntentAuthorizationResponse(
                 approved=False,
                 rejectReason=f"No pending intent authorization: {mandate_id}",
                 verificationResult=VerificationResult.fail("No pending intent authorization", "AUTHORIZATION_NOT_PENDING"),
             )
+            self._audit_completion(mandate_id, result)
+            return result
         if already_completing:
             # The previous request for this mandate is still verifying: issuing
             # a second token would break the one-authorization-one-token rule.
-            return IntentAuthorizationResponse(
+            result = IntentAuthorizationResponse(
                 approved=False,
                 rejectReason=f"Intent authorization is already being completed: {mandate_id}",
                 verificationResult=VerificationResult.fail(
@@ -196,6 +274,8 @@ class IntentAuthorizationService:
                     "AUTHORIZATION_NOT_PENDING",
                 ),
             )
+            self._audit_completion(mandate_id, result)
+            return result
         # 验签会写回 WebAuthn signCount，而线程一旦跑起来就停不下来。把"验签 +
         # 提交结果"整体放进同一个工作线程，并只在它真正结束后释放完成占位：
         # 否则调用方取消后占位立刻释放，重试会用同一断言再验一次，这时计数已经
@@ -208,7 +288,10 @@ class IntentAuthorizationService:
         completion.add_done_callback(
             lambda finished: self._completion_finished(mandate_id, finished)
         )
-        return await asyncio.shield(completion)
+        result = await asyncio.shield(completion)
+        if not result.approved:
+            self._audit_completion(mandate_id, result)
+        return result
 
     def _completion_finished(
         self,
@@ -287,18 +370,23 @@ class IntentAuthorizationService:
         with self._pending_lock:
             if pending.is_expired(now=time.time(), elapsed=monotonic()):
                 return self._expired_response()
+            token = issue_intent_token(
+                signed_mandate,
+                user_id=pending.user_id,
+                verified_mandate=True,
+            )
+            self._register_token_mandate(token)
+            result = IntentAuthorizationResponse(
+                mandate=signed_mandate,
+                intentToken=token,
+                approved=True,
+                verificationResult=VerificationResult.ok(),
+            )
+            # Audit before removing pending so an audit failure cannot lose the
+            # approved authorization state (fail-closed with retryable pending).
+            self._audit_completion(mandate_id, result)
             self._pending.pop(mandate_id)
-        token = issue_intent_token(
-            signed_mandate,
-            user_id=pending.user_id,
-            verified_mandate=True,
-        )
-        return IntentAuthorizationResponse(
-            mandate=signed_mandate,
-            intentToken=token,
-            approved=True,
-            verificationResult=VerificationResult.ok(),
-        )
+            return result
 
     async def verify_token(
         self,
@@ -316,23 +404,56 @@ class IntentAuthorizationService:
             expected_agent_key_id=(str(expected.get("agentKeyId")) if expected.get("agentKeyId") is not None else None),
         )
         if not valid:
-            return TokenVerificationResponse(valid=False, reason=reason, code=error_code(reason, "TOKEN"))
+            response = TokenVerificationResponse(valid=False, reason=reason, code=error_code(reason, "TOKEN"))
+            self._audit_verify(token, expected, response)
+            return response
+        try:
+            revoked = self._is_token_revoked(token)
+        except IntentTokenRevocationStoreError:
+            response = TokenVerificationResponse(
+                valid=False,
+                reason="Intent token revocation store unavailable",
+                code="TOKEN_REVOCATION_STORE_ERROR",
+            )
+            self._audit_verify(token, expected, response)
+            return response
+        if revoked:
+            response = TokenVerificationResponse(
+                valid=False,
+                reason="Intent token revoked",
+                code="TOKEN_REVOKED",
+            )
+            self._audit_verify(token, expected, response)
+            return response
         try:
             consumed, usage_or_reason = self._consume_token_usage(token)
+        except IntentTokenRevocationStoreError:
+            response = TokenVerificationResponse(
+                valid=False,
+                reason="Intent token revocation store unavailable",
+                code="TOKEN_REVOCATION_STORE_ERROR",
+            )
+            self._audit_verify(token, expected, response)
+            return response
         except IntentTokenUsageStoreError:
-            return TokenVerificationResponse(
+            response = TokenVerificationResponse(
                 valid=False,
                 reason="Intent token usage store unavailable",
                 code="TOKEN_USAGE_STORE_ERROR",
             )
+            self._audit_verify(token, expected, response)
+            return response
         if not consumed:
-            return TokenVerificationResponse(
+            reason_text = str(usage_or_reason)
+            response = TokenVerificationResponse(
                 valid=False,
-                reason=usage_or_reason,
-                code="TOKEN_USAGE_EXCEEDED",
+                reason=reason_text,
+                code="TOKEN_REVOKED" if reason_text == "Token revoked" else "TOKEN_USAGE_EXCEEDED",
             )
+            self._audit_verify(token, expected, response)
+            return response
         usage = usage_or_reason if isinstance(usage_or_reason, dict) else {}
-        return TokenVerificationResponse(
+        response = TokenVerificationResponse(
             valid=True,
             matchedScope={
                 "action": expected.get("action"),
@@ -340,6 +461,130 @@ class IntentAuthorizationService:
                 **usage,
             },
         )
+        try:
+            self._audit_verify(token, expected, response)
+        except IntentAuditError:
+            self._refund_token_usage(token)
+            raise
+        return response
+
+    def _supports_revocation_mutation(self) -> bool:
+        return (
+            callable(getattr(self.token_usage_store, "revoke_token", None))
+            and callable(getattr(self.token_usage_store, "revoke_mandate", None))
+        )
+
+    def _supports_revocation_query(self) -> bool:
+        return (
+            callable(getattr(self.token_usage_store, "is_revoked", None))
+            or callable(getattr(self.token_usage_store, "get_revocation", None))
+        )
+
+    def _register_token_mandate(self, token: dict[str, Any]) -> None:
+        register = getattr(self.token_usage_store, "register_token_mandate", None)
+        if not callable(register):
+            return
+        token_id = str(token.get("tokenId") or "").strip()
+        mandate_id = str(token.get("mandateId") or "").strip()
+        if not token_id or not mandate_id:
+            return
+        try:
+            register(token_id, mandate_id)
+        except IntentTokenRevocationStoreError:
+            raise
+        except Exception as exc:
+            raise IntentTokenRevocationStoreError(
+                "Intent token revocation store unavailable"
+            ) from exc
+
+    def _is_token_revoked(self, token: dict[str, Any]) -> bool:
+        checker = getattr(self.token_usage_store, "is_revoked", None)
+        query = getattr(self.token_usage_store, "get_revocation", None)
+        if not callable(checker) and not callable(query):
+            if self._supports_revocation_mutation():
+                raise IntentTokenRevocationStoreError(
+                    "Intent token revocation store lacks query capability"
+                )
+            return False
+        token_id = str(token.get("tokenId") or "").strip()
+        mandate_id = str(token.get("mandateId") or "").strip()
+        try:
+            if callable(checker):
+                return bool(checker(token_id=token_id or None, mandate_id=mandate_id or None))
+            return query(token_id=token_id or None, mandate_id=mandate_id or None) is not None
+        except IntentTokenRevocationStoreError:
+            raise
+        except Exception as exc:
+            raise IntentTokenRevocationStoreError("Intent token revocation store unavailable") from exc
+
+    def _get_revocation_store(self) -> Any:
+        if not self._supports_revocation_mutation() or not self._supports_revocation_query():
+            raise IntentTokenRevocationError(
+                "Intent token revocation store lacks revoke/query capability"
+            )
+        return self.token_usage_store
+
+    def revoke_token(self, token_id: str, *, reason: str = "", by: str | None = None) -> dict[str, Any]:
+        store = self._get_revocation_store()
+        try:
+            result = store.revoke_token(token_id, reason=reason)
+        except (IntentTokenRevocationStoreError, ValueError):
+            raise
+        except Exception as exc:
+            raise IntentTokenRevocationStoreError("Intent token revocation store unavailable") from exc
+        self._audit(
+            "intent.revoke",
+            scope="token",
+            tokenId=result.get("tokenId"),
+            mandateId=result.get("mandateId"),
+            reason=result.get("reason"),
+            revokedAt=result.get("revokedAt"),
+            alreadyRevoked=result.get("alreadyRevoked"),
+            revokedBy=by,
+        )
+        return result
+
+    def revoke_mandate(self, mandate_id: str, *, reason: str = "", by: str | None = None) -> dict[str, Any]:
+        store = self._get_revocation_store()
+        try:
+            result = store.revoke_mandate(mandate_id, reason=reason)
+        except (IntentTokenRevocationStoreError, ValueError):
+            raise
+        except Exception as exc:
+            raise IntentTokenRevocationStoreError("Intent token revocation store unavailable") from exc
+        self._audit(
+            "intent.revoke",
+            scope="mandate",
+            mandateId=result.get("mandateId"),
+            reason=result.get("reason"),
+            revokedAt=result.get("revokedAt"),
+            alreadyRevoked=result.get("alreadyRevoked"),
+            revokedBy=by,
+        )
+        return result
+
+    def _refund_token_usage(self, token: dict[str, Any]) -> None:
+        refund = getattr(self.token_usage_store, "refund_consumption", None)
+        if not callable(refund):
+            return
+        token_id = str(token.get("tokenId") or "").strip()
+        try:
+            intent = normalize_intent_scope(token.get("intent"))
+        except ValueError:
+            return
+        policy = intent.get("executionPolicy") if isinstance(intent.get("executionPolicy"), dict) else None
+        if policy is None or not token_id:
+            return
+        expire_at = str(token.get("expireAt") or "").strip()
+        try:
+            expire_at_epoch = calendar.timegm(time.strptime(expire_at, "%Y-%m-%dT%H:%M:%SZ"))
+            refund(
+                token_id=token_id,
+                max_executions=int(policy["maxExecutions"]),
+                expire_at_epoch=expire_at_epoch,
+            )
+        except Exception:
+            return
 
     def _consume_token_usage(self, token: dict[str, Any]) -> tuple[bool, dict[str, Any] | str]:
         token_id = str(token.get("tokenId") or "").strip()
@@ -359,12 +604,21 @@ class IntentAuthorizationService:
             expire_at_epoch = calendar.timegm(time.strptime(expire_at, "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError as exc:
             raise IntentTokenUsageStoreError("Intent token expiration is invalid") from exc
-        consumed, executions_used = self.token_usage_store.consume(
-            token_id=token_id,
-            max_executions=max_executions,
-            expire_at_epoch=expire_at_epoch,
-        )
+        self._register_token_mandate(token)
+        consume_kwargs: dict[str, Any] = {
+            "token_id": token_id,
+            "max_executions": max_executions,
+            "expire_at_epoch": expire_at_epoch,
+        }
+        try:
+            if "mandate_id" in inspect.signature(self.token_usage_store.consume).parameters:
+                consume_kwargs["mandate_id"] = str(token.get("mandateId") or "").strip() or None
+        except (TypeError, ValueError):
+            pass
+        consumed, executions_used = self.token_usage_store.consume(**consume_kwargs)
         if not consumed:
+            if executions_used < 0:
+                return False, "Token revoked"
             if executions_used <= 0:
                 # The store only reports zero usage for an expired token; keep the
                 # reason accurate instead of blaming the execution quota.

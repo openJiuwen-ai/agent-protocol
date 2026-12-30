@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
+from a4p.audit import A4PAuditSink
 from a4p.user_signature.webauthn import (
     WEBAUTHN_SIGNATURE_METHOD,
     WebAuthnSignatureMethod,
@@ -45,6 +46,7 @@ class A4PServer:
         operation_display_text_renderer: OperationDisplayTextRenderer | None = None,
         require_user_signature: bool = True,
         intent_token_usage_store: A4PIntentTokenUsageStore | None = None,
+        intent_audit_sink: A4PAuditSink | None = None,
     ) -> None:
         if require_user_signature and user_signature_method is None:
             raise ValueError(
@@ -67,12 +69,14 @@ class A4PServer:
             if intent_token_usage_store is not None
             else SQLiteIntentTokenUsageStore()
         )
+        self.intent_audit_sink = intent_audit_sink
         self._intent = IntentAuthorizationService(
             server_id=self.server_id,
             display_text_renderer=self.intent_display_text_renderer,
             require_user_signature=self.require_user_signature,
             user_signature_method=self.user_signature_method,
             token_usage_store=self.intent_token_usage_store,
+            audit_sink=self.intent_audit_sink,
         )
         self._operation = OperationAuthorizationService(
             server_id=self.server_id,
@@ -164,6 +168,16 @@ class A4PServer:
         request: TokenVerificationRequest | dict,
     ) -> TokenVerificationResponse:
         return await self._intent.verify_token(request)
+
+    def revoke_intent_token(
+        self, token_id: str, *, reason: str = "", by: str | None = None
+    ) -> dict:
+        return self._intent.revoke_token(token_id, reason=reason, by=by)
+
+    def revoke_intent_mandate(
+        self, mandate_id: str, *, reason: str = "", by: str | None = None
+    ) -> dict:
+        return self._intent.revoke_mandate(mandate_id, reason=reason, by=by)
 
     async def prepare_operation_authorization(
         self,
