@@ -18,6 +18,7 @@ generated: true
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
+| [intelli_router/intelli_router](#module-intelli_router-intelli_router) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -57,6 +58,14 @@ generated: true
 |---|---|---|---|---|
 | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) | D | MCP 版本发现、旧版兼容与双向互通 | YiyangShao | — |
 | [F_20261215_1558_mcp_interop](features/F_20261215_1558_mcp_interop.md) | F | MCP 工具发现与双向互通 | YiyangShao | [D-20261215-1421-mcp-interop](designs/active/D-20261215-1421-mcp-interop/design.md) |
+
+<a id="module-intelli_router-intelli_router"></a>
+
+## intelli_router/intelli_router
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261226_1534_router_session_affinity](features/F_20261226_1534_router_session_affinity.md) | F | IntelliRouter 通用会话亲和策略 | xieyuantao7 | 无独立 D：把 AdaptiveStrategy 既有会话亲和提取为共享 tracker 与可组合包装策略，行为与工厂接口均为增量兼容扩展。 |
 
 <a id="module-unclassified"></a>
 
