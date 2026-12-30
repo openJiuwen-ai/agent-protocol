@@ -66,6 +66,18 @@ from e2a.audit import (
 )
 from e2a.auth import SshAuthResult, SshKeyEntry
 from e2a.channel_event import ChannelType
+from e2a.contracts import (
+    E2A_PROTOCOL_COMPATIBILITY,
+    E2A_RESPONSE_STATUS_VALUES,
+    E2A_SOURCE_PROTOCOL_VALUES,
+    E2A_SUPPORTED_PROTOCOL_VERSIONS,
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MAX_DEPTH,
+    compatible_e2a_protocol_versions,
+    is_supported_e2a_protocol_version,
+    validate_e2a_envelope_contract,
+    validate_e2a_response_contract,
+)
 from e2a.cron_models import (
     CRON_JOB_DEFAULT_MODE,
     CRON_JOB_DESCRIPTION_MAX_LENGTH,
@@ -299,6 +311,16 @@ __all__ = [
     "AgentServerHookEvents",
     "ApplicationPluginServices",
     "AuditEvent",
+    "DEFAULT_MAX_BYTES",
+    "DEFAULT_MAX_DEPTH",
+    "E2A_PROTOCOL_COMPATIBILITY",
+    "E2A_RESPONSE_STATUS_VALUES",
+    "E2A_SOURCE_PROTOCOL_VALUES",
+    "E2A_SUPPORTED_PROTOCOL_VERSIONS",
+    "compatible_e2a_protocol_versions",
+    "is_supported_e2a_protocol_version",
+    "validate_e2a_envelope_contract",
+    "validate_e2a_response_contract",
     "CRON_JOB_DEFAULT_MODE",
     "CRON_JOB_DESCRIPTION_MAX_LENGTH",
     "CRON_JOB_NAME_MAX_LENGTH",
