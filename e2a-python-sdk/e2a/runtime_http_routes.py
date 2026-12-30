@@ -230,7 +230,6 @@ RUNTIME_HTTP_ROUTES: tuple[RuntimeHttpRoute, ...] = (
         "permissions.file_guard.workspace.access.set", "PUT", "/permissions/file-guard/workspace/access",
     ),
     RuntimeHttpRoute("config.cache_clear", "POST", "/config/actions/cache-clear"),
-    RuntimeHttpRoute("hub.expert_packages.catalog", "GET", "/hub/expert-packages/catalog"),
     RuntimeHttpRoute("agent.reload_config", "POST", "/config/actions/agent-reload"),
     RuntimeHttpRoute("sync_agents_configs", "POST", "/config/actions/sync-agents"),
     RuntimeHttpRoute("agent.prewarm_sync", "POST", "/config/actions/prewarm-sync"),

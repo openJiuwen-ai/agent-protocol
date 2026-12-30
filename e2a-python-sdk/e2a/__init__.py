@@ -24,7 +24,6 @@ import <NAME>`` 可用）；例外只有一处——``match_expressions`` 的函
   ``e2a.match_expressions`` 访问，不在顶层汇总导出）
 - ``message``          WS/E2A 线上报文与枚举（Message / ReqMethod / EventType / Mode）
 - ``mcp_oauth``        MCP OAuth 回调共享契约（McpOAuthError / provider 域名）
-- ``package_allowlist`` 专家包允许名单线上契约（元数据键 / 内部头 / 规范化与编解码）
 - ``provider_domains`` external provider 能力域名常量
 - ``redis_keys``       Gateway Redis key / Pub-Sub 频道模板字面量
 - ``session_assets``   会话素材（session.assets.*）数据结构与常量
@@ -107,20 +106,6 @@ from e2a.logging_config import (
 )
 from e2a.mcp_oauth import MCP_REGISTRY_PROVIDER_DOMAIN, McpOAuthError
 from e2a.message import EventType, Message, Mode, ReqMethod
-from e2a.package_allowlist import (
-    HIDDEN_HUB_ASSET_IDS,
-    MAX_PACKAGE_ALLOWLIST_JSON_BYTES,
-    PACKAGE_ALLOWLIST_HEADER_NAME,
-    PACKAGE_ALLOWLIST_METADATA_KEY,
-    PACKAGE_KIND_ALIASES,
-    PACKAGE_KIND_DIRS,
-    apply_allowlist_to_envelope,
-    canonical_kind,
-    decode_package_allowlist_header,
-    encode_package_allowlist_header,
-    ensure_packages_fit,
-    normalize_packages,
-)
 from e2a.provider_domains import (
     PROVIDER_DOMAIN_A2UI,
     PROVIDER_DOMAIN_CRON_STORE_FACTORY,
@@ -354,24 +339,18 @@ __all__ = [
     "GATEWAY_SESSION_MAP_HASH_TEMPLATE",
     "GatewayChatHookContext",
     "GatewayHookEvents",
-    "HIDDEN_HUB_ASSET_IDS",
     "IdentityOrigin",
     "LOGGING_CONFIG_SECTION",
     "LOGGING_LEVEL_FIELDS",
     "LOG_CONFIG_OP_DELETE",
     "LOG_CONFIG_OP_FIELD",
     "MAX_LEGACY_AGENT_REQUEST_JSON_BYTES",
-    "MAX_PACKAGE_ALLOWLIST_JSON_BYTES",
     "MCP_REGISTRY_PROVIDER_DOMAIN",
     "MODEL_SLOT_KEYS",
     "McpOAuthError",
     "MemoryHookContext",
     "Message",
     "Mode",
-    "PACKAGE_ALLOWLIST_HEADER_NAME",
-    "PACKAGE_ALLOWLIST_METADATA_KEY",
-    "PACKAGE_KIND_ALIASES",
-    "PACKAGE_KIND_DIRS",
     "PROVIDER_DOMAINS",
     "PROVIDER_DOMAIN_A2UI",
     "PROVIDER_DOMAIN_CRON_STORE_FACTORY",
@@ -398,7 +377,6 @@ __all__ = [
     "WebSocketEndpoint",
     "WebSocketRouteContribution",
     "__version__",
-    "apply_allowlist_to_envelope",
     "apply_routing_metadata",
     "build_acp_final_text_update",
     "build_acp_initialize_result",
@@ -406,9 +384,7 @@ __all__ = [
     "build_acp_session_update",
     "build_acp_usage_update",
     "build_fallback_e2a",
-    "canonical_kind",
     "channel_context_for_channel_reply",
-    "decode_package_allowlist_header",
     "e2a_from_agent_fields",
     "e2a_response_from_agent_chunk",
     "e2a_response_from_agent_response",
@@ -420,8 +396,6 @@ __all__ = [
     "encode_agent_chunk_for_wire",
     "encode_agent_response_for_wire",
     "encode_json_parse_error_wire",
-    "encode_package_allowlist_header",
-    "ensure_packages_fit",
     "envelope_from_a2a_send_message",
     "envelope_from_acp_jsonrpc",
     "envelope_to_acp_jsonrpc_call",
@@ -431,7 +405,6 @@ __all__ = [
     "message_to_e2a",
     "message_to_e2a_or_fallback",
     "message_to_legacy_agent_dict",
-    "normalize_packages",
     "normalize_routing_identity",
     "normalize_template_ref",
     "parse_agent_server_wire_chunk",
