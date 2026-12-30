@@ -166,6 +166,16 @@ LEASE_CONFIG_DEFAULT: Dict[str, Any] = {
 }
 
 
+def validate_lease_bounds(min_ttl: int, max_ttl: int, grace_period: int) -> None:
+    """Check heartbeat lease bounds without creating a dataset or opening its store."""
+    if min_ttl < 1:
+        raise ValueError(f"min_ttl must be >= 1, got {min_ttl}")
+    if max_ttl < min_ttl:
+        raise ValueError(f"max_ttl ({max_ttl}) must be >= min_ttl ({min_ttl})")
+    if grace_period < 0:
+        raise ValueError(f"grace_period must be >= 0, got {grace_period}")
+
+
 class RegistryStore:
     """Thread-safe file I/O for a single dataset directory."""
 
@@ -690,14 +700,8 @@ class RegistryStore:
     def write_lease_config(
         self, enabled: bool, min_ttl: int, max_ttl: int, grace_period: int,
     ) -> None:
-        """Persist ``lease_config.json``. Caller is responsible for bound sanity;
-        load_lease_config will silently coerce, but writes assume validated input."""
-        if min_ttl < 1:
-            raise ValueError(f"min_ttl must be >= 1, got {min_ttl}")
-        if max_ttl < min_ttl:
-            raise ValueError(f"max_ttl ({max_ttl}) must be >= min_ttl ({min_ttl})")
-        if grace_period < 0:
-            raise ValueError(f"grace_period must be >= 0, got {grace_period}")
+        """Validate the lease bounds and persist ``lease_config.json``."""
+        validate_lease_bounds(min_ttl, max_ttl, grace_period)
         atomic_write_json(
             self._dir / LEASE_CONFIG_FILE,
             {

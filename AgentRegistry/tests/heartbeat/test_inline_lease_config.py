@@ -11,6 +11,8 @@ from pathlib import Path
 
 import uuid
 
+import pytest
+
 
 def _new_ds_name(prefix="oneshot"):
     return f"{prefix}_" + uuid.uuid4().hex[:8]
@@ -89,20 +91,27 @@ def test_create_with_lease_config_enables_heartbeat_register(lite_app, a2a_card_
     assert body["lease_expires_at"] is not None
 
 
-def test_create_with_invalid_lease_bounds_rejected(lite_app):
-    """Bound validation in the inline path is identical to the standalone
-    /lease-config endpoint — both go through RegistryStore.write_lease_config."""
+@pytest.mark.parametrize("bounds", [
+    {"min_ttl": 0},
+    {"min_ttl": 200, "max_ttl": 50},
+    {"grace_period": -1},
+])
+def test_create_with_invalid_lease_bounds_rejected(lite_app, bounds):
+    """Invalid inline lease bounds must not reserve the dataset name."""
+    from a2x_registry.common.paths import database_dir
+
     name = _new_ds_name("badbounds")
-    # min_ttl > max_ttl → 400
     r = lite_app.post("/api/datasets", json={
-        "name": name,
-        "lease_config": {"enabled": True, "min_ttl": 200, "max_ttl": 50, "grace_period": 30},
+        "name": name, "lease_config": {"enabled": True, **bounds},
     })
     assert r.status_code == 400, r.text
-    # The dataset directory should still have been created (auth was
-    # already written; only lease_config write failed). Either behavior
-    # is defensible — current implementation creates first, so cleanup
-    # is the operator's job. Test just confirms the request fails loudly.
+    assert not (Path(database_dir()) / name).exists()
+
+    retry = lite_app.post("/api/datasets", json={
+        "name": name, "lease_config": {"enabled": True},
+    })
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["lease_config"]["enabled"] is True
 
 
 def test_create_with_lease_config_enabled_false(lite_app):
