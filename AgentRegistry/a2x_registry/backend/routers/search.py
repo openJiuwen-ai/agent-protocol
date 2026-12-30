@@ -6,10 +6,11 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 from a2x_registry.backend.schemas.models import (
     SearchRequest, SearchResponse, JudgeRequest, JudgeResponse, JudgeResult,
+    SearchFeedbackRequest,
 )
 from a2x_registry.backend.services.search_service import search_service
 from a2x_registry.common import feature_flags
@@ -47,9 +48,25 @@ async def search(req: SearchRequest):
             method=req.method,
             dataset=req.dataset,
             top_k=req.top_k or 10,
+            use_cache=not req.bypass_cache,
         ),
     )
     return SearchResponse(**result)
+
+
+@router.post("/feedback")
+async def record_search_feedback(req: SearchFeedbackRequest):
+    """Persist one search feedback record for evaluation/tuning."""
+    if not req.query.strip():
+        raise HTTPException(status_code=422, detail="query must be non-empty")
+    if not req.dataset.strip():
+        raise HTTPException(status_code=422, detail="dataset must be non-empty")
+    if req.top_k is not None and req.top_k <= 0:
+        raise HTTPException(status_code=422, detail="top_k must be positive")
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(
+        _executor, lambda: search_service.record_feedback(req.model_dump())
+    )
 
 
 @router.post("/judge", response_model=JudgeResponse)

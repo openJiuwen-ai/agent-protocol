@@ -732,6 +732,7 @@ data: {"type": "status", "status": "cancelled", "message": "构建已取消"}
 | `POST` | `/api/search` | 同步搜索 |
 | WebSocket | `/api/search/ws` | A2X 流式搜索 |
 | `POST` | `/api/search/judge` | LLM 相关性判断 |
+| `POST` | `/api/search/feedback` | 记录搜索质量反馈/失败 query |
 
 ---
 
@@ -745,7 +746,8 @@ data: {"type": "status", "status": "cancelled", "message": "构建已取消"}
   "query": "预订北京到东京的航班",
   "method": "vector_5",
   "dataset": "ToolRet_clean",
-  "top_k": 5
+  "top_k": 5,
+  "bypass_cache": false
 }
 ```
 
@@ -755,6 +757,9 @@ data: {"type": "status", "status": "cancelled", "message": "构建已取消"}
 | `method` | string | — | 搜索方法（必填） |
 | `dataset` | string | `"ToolRet_clean"` | 数据集名称 |
 | `top_k` | int | `10` | 返回数量（主要用于 vector 方法） |
+| `bypass_cache` | bool | `false` | 跳过响应缓存，强制重新执行搜索 |
+
+响应缓存默认开启（按 dataset/method/query/top_k/当前 provider 生成 key），可通过环境变量 `A2X_REGISTRY_SEARCH_CACHE_TTL_SECONDS`（默认 60，0 关闭）与 `A2X_REGISTRY_SEARCH_CACHE_MAX_ENTRIES`（默认 256）调整；响应 `stats.cache_hit` 标识是否命中。数据集重建/删除、provider 切换、向量索引更新会失效对应缓存。
 
 `method` 取值：`vector_5` | `vector_10` | `traditional` | `a2x_get_all` | `a2x_get_important` | `a2x_get_one`
 
@@ -808,6 +813,27 @@ A2X 流式搜索，实时返回每一步分类导航过程，驱动前端树动�
 ```
 
 搜索结束后服务端主动关闭连接。
+
+---
+
+### POST `/api/search/feedback`
+
+记录一次搜索质量反馈，追加写入数据目录 `feedback/search_feedback.jsonl`，用于评测与调优数据集。
+
+```json
+{
+  "query": "预订北京到东京的航班",
+  "dataset": "ToolRet_clean",
+  "method": "a2x_get_all",
+  "top_k": 5,
+  "selected_service_ids": ["flight_booking"],
+  "relevant_service_ids": ["flight_booking"],
+  "failed": false,
+  "comment": "排序符合预期"
+}
+```
+
+`query`、`dataset` 必填且不能为空白；`top_k` 如提供必须为正整数；`comment` 最长保存 4000 字符，service id 列表最多保存 200 项。成功返回 `{"status": "recorded", "path": "..."}`，非法输入返回 422。
 
 ---
 
