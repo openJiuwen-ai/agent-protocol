@@ -1,7 +1,7 @@
 """Gemini provider adapter — 消息/工具/Streaming 格式转换。"""
 import json
 import uuid
-from typing import Dict, List, Optional, Any
+from typing import AsyncIterator, Dict, List, Optional, Any
 
 from ..core.deployment import Deployment
 from ..utils.media import is_data_uri, parse_data_uri
@@ -22,6 +22,16 @@ class GeminiProviderAdapter(BaseProviderAdapter):
 
     # OpenAI "required"（必须调用至少一个工具）与 "any" 同义，对应 Gemini ANY。
     TOOL_CHOICE_MODE_MAP = {"auto": "AUTO", "any": "ANY", "none": "NONE", "required": "ANY"}
+
+    # 参与 OpenAI usage 的组成计数。cachedContentTokenCount 已含在
+    # promptTokenCount 中，不在此列，避免把缓存命中再加一遍。
+    _COMPONENT_COUNT_KEYS = (
+        "promptTokenCount",
+        "candidatesTokenCount",
+        "thoughtsTokenCount",
+        "toolUsePromptTokenCount",
+    )
+    _TOTAL_COUNT_KEY = "totalTokenCount"
 
     def get_api_url(self, deployment: Deployment, stream: bool = False) -> str:
         base = deployment.api_base.rstrip("/")
@@ -117,18 +127,23 @@ class GeminiProviderAdapter(BaseProviderAdapter):
         if tool_calls:
             message["tool_calls"] = tool_calls
 
-        usage = raw_response.get("usageMetadata", {})
-        pi = usage.get("promptTokenCount", 0)
-        co = usage.get("candidatesTokenCount", 0)
-
-        return self._build_completion_response(
+        usage = self._openai_usage_from_metadata(raw_response.get("usageMetadata"))
+        # _build_completion_response 会用 prompt+completion 重写 total，并丢掉
+        # completion_tokens_details。有可识别计数时，最终 usage 换成和流式相同
+        # 的转换结果。没有可识别计数时保留信封里的零值 usage：
+        # transform_response 必须带 usage.completion_tokens。流式仍由
+        # _openai_usage_from_metadata 返回 None，避免全 0 覆盖真实用量。
+        result = self._build_completion_response(
             id=f"gemini-{model}",
             model=model,
             message=message,
             finish_reason=finish_reason,
-            prompt_tokens=pi,
-            completion_tokens=co,
+            prompt_tokens=usage["prompt_tokens"] if usage else 0,
+            completion_tokens=usage["completion_tokens"] if usage else 0,
         )
+        if usage is not None:
+            result["usage"] = usage
+        return result
 
     def transform_stream_chunk(
         self,
@@ -136,9 +151,14 @@ class GeminiProviderAdapter(BaseProviderAdapter):
         model: str,
         deployment: Deployment,
     ) -> Optional[Dict[str, Any]]:
-        candidates = chunk.get("candidates", [])
+        usage = self._openai_usage_from_metadata(chunk.get("usageMetadata"))
+        candidates = chunk.get("candidates") or []
         if not candidates:
-            return None
+            # 用量经常单独出现在没有 candidates 的最后一个 chunk 上。
+            if usage is None:
+                return None
+            return self._build_chunk_response(model=model, delta={}, usage=usage)
+
         candidate = candidates[0]
         parts = (candidate.get("content") or {}).get("parts", [])
         finish = candidate.get("finishReason")
@@ -160,7 +180,7 @@ class GeminiProviderAdapter(BaseProviderAdapter):
                     },
                 })
 
-        if not text and not tool_calls_delta and not finish:
+        if not text and not tool_calls_delta and not finish and usage is None:
             return None
 
         delta: Dict[str, Any] = {}
@@ -173,7 +193,127 @@ class GeminiProviderAdapter(BaseProviderAdapter):
             model=model,
             delta=delta,
             finish_reason=self.FINISH_REASON_MAP.get(finish, None),
+            usage=usage,
         )
+
+    async def iter_stream_events(
+        self,
+        response: "httpx.Response",
+    ) -> AsyncIterator[Dict[str, Any]]:
+        """合并同一条流里分散出现的 usageMetadata，再交给转换。
+
+        ReliableRouter 只保留最后一份非空 usage，并用 prompt_tokens 与
+        completion_tokens 重算总量；缺了的计数字段若先补成 0，后一个 chunk
+        会把前面 chunk 的有效值整份盖掉。适配器实例按 provider 缓存、跨请求
+        复用，累计状态只能放在这一次流的局部变量里。
+        """
+        accumulated: Dict[str, int] = {}
+        count_keys = self._COMPONENT_COUNT_KEYS + (self._TOTAL_COUNT_KEY,)
+        async for chunk in super().iter_stream_events(response):
+            if isinstance(chunk, dict):
+                meta = chunk.get("usageMetadata")
+                if isinstance(meta, dict) and meta:
+                    accumulated = self._merge_usage_counts(accumulated, meta)
+                    if accumulated:
+                        rewritten_meta = {
+                            key: value
+                            for key, value in meta.items()
+                            if key not in count_keys
+                        }
+                        rewritten_meta.update(accumulated)
+                        chunk = {**chunk, "usageMetadata": rewritten_meta}
+            yield chunk
+
+    @staticmethod
+    def _usage_count(usage_metadata: Dict[str, Any], key: str) -> Optional[int]:
+        """读取一个计数字段。键不存在或无法解析时返回 None，显式 0 返回 0。"""
+        if key not in usage_metadata:
+            return None
+        value = usage_metadata[key]
+        # bool 是 int 的子类，不能把 true 当成 1。
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            return max(int(value), 0)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _merge_usage_counts(
+        accumulated: Dict[str, int],
+        incoming: Dict[str, Any],
+    ) -> Dict[str, int]:
+        """把本 chunk 实际提供的计数合并进已见过的计数。
+
+        Gemini 流式 usageMetadata 是累计快照：同一字段后来的值覆盖先前的值，
+        不把两次计数相加。没有出现的键保持原样。组成字段有变化、但本 chunk
+        没有 totalTokenCount 时丢掉旧总量，回退总和才能计入新字段。
+        """
+        merged = dict(accumulated)
+        component_changed = False
+        for key in GeminiProviderAdapter._COMPONENT_COUNT_KEYS:
+            value = GeminiProviderAdapter._usage_count(incoming, key)
+            if value is None:
+                continue
+            if accumulated.get(key) != value:
+                component_changed = True
+            merged[key] = value
+        total_key = GeminiProviderAdapter._TOTAL_COUNT_KEY
+        total = GeminiProviderAdapter._usage_count(incoming, total_key)
+        if total is not None:
+            merged[total_key] = total
+        elif component_changed:
+            merged.pop(total_key, None)
+        return merged
+
+    @staticmethod
+    def _openai_usage_from_metadata(usage_metadata: Any) -> Optional[Dict[str, Any]]:
+        """把 Gemini usageMetadata 转成 OpenAI usage。没有已识别计数时返回 None。
+
+        已识别的计数键是 promptTokenCount、candidatesTokenCount、
+        thoughtsTokenCount、toolUsePromptTokenCount、totalTokenCount。
+        键缺失是 None，显式 0 仍是 0。这些键全部缺失时（例如只有
+        trafficType、promptTokensDetails、cacheTokensDetails）返回 None，
+        不制造全 0 的 usage。
+
+        candidatesTokenCount 只计候选正文，不含 thoughtsTokenCount。
+        toolUsePromptTokenCount 是工具结果回传的输入 token，计入 prompt_tokens。
+        cachedContentTokenCount 已包含在 promptTokenCount 里，不再相加。
+        官方 totalTokenCount = prompt + candidates + toolUsePrompt + thoughts。
+        OpenAI 的 completion_tokens 含推理 token，所以把 thoughts 加进
+        completion，并写入 completion_tokens_details.reasoning_tokens。
+        totalTokenCount 存在时优先使用；缺失时回退为
+        prompt_tokens + completion_tokens（含 tool use 与 thoughts）。
+        路由按 prompt_tokens 与 completion_tokens 重算总量，因此 tool use
+        必须进 prompt_tokens，否则输入和总量都会少计。
+        """
+        if not isinstance(usage_metadata, dict) or not usage_metadata:
+            return None
+
+        counts = {
+            key: GeminiProviderAdapter._usage_count(usage_metadata, key)
+            for key in GeminiProviderAdapter._COMPONENT_COUNT_KEYS
+        }
+        total_raw = GeminiProviderAdapter._usage_count(
+            usage_metadata, GeminiProviderAdapter._TOTAL_COUNT_KEY,
+        )
+        if all(value is None for value in counts.values()) and total_raw is None:
+            return None
+
+        prompt_tokens = (counts["promptTokenCount"] or 0) + (counts["toolUsePromptTokenCount"] or 0)
+        candidates_tokens = counts["candidatesTokenCount"] or 0
+        thoughts_tokens = counts["thoughtsTokenCount"] or 0
+        completion_tokens = candidates_tokens + thoughts_tokens
+        total_tokens = prompt_tokens + completion_tokens if total_raw is None else total_raw
+
+        usage: Dict[str, Any] = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+        }
+        if thoughts_tokens:
+            usage["completion_tokens_details"] = {"reasoning_tokens": thoughts_tokens}
+        return usage
 
     def _extract_system(
         self,

@@ -16,6 +16,7 @@ generated: true
 |---|
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
+| [intelli_router/intelli_router/provider](#module-intelli_router-intelli_router-provider) |
 
 <a id="module-A4P-python-sdk-src-a4p"></a>
 
@@ -33,3 +34,11 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [B_20261209_1606_client_shutdown_timeout](AgentRegistry/B_20261209_1606_client_shutdown_timeout.md) | B | Registry 客户端关闭请求使用调用级超时 | YiyangShao | 无独立 D：修复现有 shutdown 超时参数，接口依据为客户端 README 和同步方法文档。 |
+
+<a id="module-intelli_router-intelli_router-provider"></a>
+
+## intelli_router/intelli_router/provider
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261224_1142_gemini_usage_counts](intelli_router/B_20261224_1142_gemini_usage_counts.md) | B | Gemini 用量缺字段或分散上报时少计 token | dubin | 无独立 D：Gemini usageMetadata 到 OpenAI usage 的局部正确性修复，依据合并请求检视意见，不改变公开接口签名。 |
