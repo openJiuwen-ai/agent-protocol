@@ -49,9 +49,9 @@ public:
      * @brief Build an HTTP card resolver.
      * @param[in] baseUrl        Server base URL (e.g. "http://host:port").
      * @param[in] agentCardPath  Path to the agent card (default: /.well-known/agent-card.json).
-     * @param[in] httpKwargs     Extra HTTP headers or options.
-     *            @note Reserved: not applied to discovery requests yet;
-     *            values are currently ignored.
+     * @param[in] httpKwargs     Extra HTTP headers (name/value) applied to
+     *            every discovery request. Invalid header names or values
+     *            containing CR/LF/NUL cause Build() to return nullptr.
      * @param[in] cacheConfig    TTL cache configuration (default: disabled).
      * @return Shared pointer to the created resolver.
      * @note The discovery timeout is passed per call via A2ACardResolver::GetAgentCard().

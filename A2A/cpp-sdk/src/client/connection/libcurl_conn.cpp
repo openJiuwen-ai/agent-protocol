@@ -3,6 +3,7 @@
  */
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <queue>
 #include <sstream>
@@ -21,6 +22,30 @@ constexpr int GRACEFUL_STOP_TIMEOUT = 3000;
 constexpr int GRACEFUL_STOP_SLEEP_TIME = 10;
 constexpr int DEFAULT_QUEUE_CAPACITY = 1024;
 constexpr int DEFAULT_QUEUE_MAX_BATCH_SIZE = 16;
+
+// Override matching existing headers case-insensitively.
+void ApplyHeaderOverrides(HttpRequest& httpRequest, const std::map<std::string, std::string>& headers)
+{
+    for (const auto& [name, value] : headers) {
+        for (auto it = httpRequest.headers.begin(); it != httpRequest.headers.end();) {
+            const std::string& existing = it->first;
+            bool same = existing.size() == name.size();
+            for (size_t i = 0; same && i < name.size(); ++i) {
+                const unsigned char a = static_cast<unsigned char>(existing[i]);
+                const unsigned char b = static_cast<unsigned char>(name[i]);
+                if (std::tolower(a) != std::tolower(b)) {
+                    same = false;
+                }
+            }
+            if (same) {
+                it = httpRequest.headers.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        httpRequest.headers[name] = value;
+    }
+}
 
 // 30 minutes in milliseconds; same limit as the public MAX_TIMEOUT_SECONDS cap
 constexpr int MAX_TIMEOUT_MS = MAX_TIMEOUT_SECONDS * SECONDS_TO_MS;
@@ -221,7 +246,7 @@ int LibcurlConn::SendMessage(const std::string& message, const std::map<std::str
     }
     httpRequest.url = url_;
     httpRequest.body = message;
-    httpRequest.headers.insert(headers.begin(), headers.end());
+    ApplyHeaderOverrides(httpRequest, headers);
 
     if (!this->IsRunning()) {
         A2A_LOG(A2A_LOG_LEVEL::ERROR, "LibcurlConn is not running");

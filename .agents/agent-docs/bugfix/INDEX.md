@@ -14,8 +14,17 @@ generated: true
 
 | 模块 |
 |---|
+| [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
 | [A4P-python-sdk/src/a4p](#module-A4P-python-sdk-src-a4p) |
 | [AgentRegistry/client](#module-AgentRegistry-client) |
+
+<a id="module-A2A-cpp-sdk"></a>
+
+## A2A/cpp-sdk
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [B_20261226_1547_a2a_card_resolver_headers](A2A/B_20261226_1547_a2a_card_resolver_headers.md) | B | A2A HttpCardResolver 应用自定义请求头 | xieyuantao7 | 无独立 D：修复既有 Builder 参数 httpKwargs 被标记为预留且忽略的问题，使其按文档承诺用于 Agent Card 发现请求。 |
 
 <a id="module-A4P-python-sdk-src-a4p"></a>
 

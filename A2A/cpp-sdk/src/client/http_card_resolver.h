@@ -44,8 +44,9 @@ public:
      * @brief Construct an HTTP card resolver.
      * @param[in] baseUrl          Server base URL.
      * @param[in] relativeCardPath Default card path relative to the base URL.
-     * @param[in] httpKwargs       Extra HTTP headers or options. Reserved:
-     *            not applied to discovery requests yet; values are ignored.
+     * @param[in] httpKwargs       Extra HTTP headers (name/value) applied to
+     *            every discovery request, including background refresh. Invalid
+     *            header names or values containing CR/LF/NUL are rejected.
      * @param[in] cacheConfig      TTL cache configuration (default: disabled);
      *            enabled caching requires ttl > 0 and maxEntries > 0,
      *            otherwise caching is treated as disabled.
