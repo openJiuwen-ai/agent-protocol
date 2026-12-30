@@ -26,6 +26,8 @@ pip install -e .
 
 如果同一环境之后想启用向量功能，运行 `pip install -e '.[vector]'`（或 `[full]`）安装额外依赖然后**重启 `a2x-registry`** 即可，无需改任何代码。
 
+> **接口废弃提示**：默认（generic）模式下上述 SDK 接口仍会正常挂载使用，但 `/api/datasets` 前缀下的全部 HTTP 接口（含数据集、构建与服务心跳）已在 OpenAPI 中标记为 `deprecated`，不建议新增调用方依赖。`A2X_REGISTRY_MODE=appliance`（一体机模式）下这组路由不会挂载（返回 404）。后续关于 Team 场景的 `datasets` API 功能开发，建议继续在 `feature/Agentregistry` 分支进行。
+
 > 数据目录默认在 `~/.a2x_registry/`，可用 `A2X_REGISTRY_HOME` 重定位。全部环境变量见 [docs/environment.md](docs/environment.md)。
 
 ## 启动后端

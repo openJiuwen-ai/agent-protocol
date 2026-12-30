@@ -22,7 +22,7 @@ from a2x_registry.backend.services.search_service import search_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/datasets", tags=["build"])
+router = APIRouter(prefix="/api/datasets", tags=["build"], deprecated=True)
 
 _service: Optional[RegistryService] = None
 

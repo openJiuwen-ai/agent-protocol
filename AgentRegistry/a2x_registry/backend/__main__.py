@@ -43,10 +43,10 @@ from typing import Tuple
 
 from a2x_registry.backend.startup import VALID_DB_KINDS
 from a2x_registry.common.log import DailyCompressedFileHandler
+from a2x_registry.common.runtime_mode import resolve_registry_mode
 
 
 # ── env var names ────────────────────────────────────────────────────────
-_ENV_MODE = "A2X_REGISTRY_MODE"
 _ENV_BIND = "A2X_REGISTRY_BIND"
 _ENV_PORT = "A2X_REGISTRY_PORT"
 _ENV_HA_MEMBERS = "A2X_REGISTRY_HA_MEMBERS"
@@ -57,7 +57,6 @@ _ENV_TLS_CA_CERTS = "A2X_REGISTRY_TLS_CA_CERTS"
 _ENV_LOG_DIR = "A2X_REGISTRY_LOG_DIR"
 _ENV_LOG_RETENTION_DAYS = "A2X_REGISTRY_LOG_RETENTION_DAYS"
 
-_VALID_MODES = ("", "appliance")
 _DEFAULT_BIND = "127.0.0.1"
 _DEFAULT_PORT = 8000
 _FORBIDDEN_BIND = "0.0.0.0"
@@ -113,12 +112,7 @@ def parse_runtime_config() -> RuntimeConfig:
       - non-empty ``A2X_REGISTRY_HA_MEMBERS`` (single-node only)
       - unknown ``A2X_REGISTRY_DB_KIND`` (only sqlite / memory)
     """
-    mode = os.environ.get(_ENV_MODE, "").strip()
-    if mode not in _VALID_MODES:
-        raise ValueError(
-            f"unknown A2X_REGISTRY_MODE={mode!r}; "
-            f"accepts only '' (generic) or 'appliance'"
-        )
+    mode = resolve_registry_mode()
 
     bind = os.environ.get(_ENV_BIND, "").strip() or _DEFAULT_BIND
     if bind == _FORBIDDEN_BIND:

@@ -10,7 +10,12 @@ python -m a2x_registry.backend
 
 ## 安装模式与可用性（0.1.6+）
 
-后端按已装依赖动态决定哪些路由真正可用。**所有路由始终挂载**（OpenAPI 不变），但调用未装依赖的路由会返回 **503**：
+路由是否挂载由 `A2X_REGISTRY_MODE`（运行模式）决定；已挂载的路由是否可用则由已装依赖动态决定（缺少依赖时返回 **503**）：
+
+- **Generic 模式（默认，`A2X_REGISTRY_MODE` 为空或未设置）**：挂载全部路由。其中 `/api/datasets` 前缀下的全部 HTTP 接口（数据集 CRUD、构建、服务心跳，共 34 个 HTTP 操作）已在 OpenAPI 中标记 **`deprecated: true`**，调用方应视为待下线接口，不再新增依赖。**后续关于 Team 场景的 `datasets` API 功能开发，建议继续在 `agent-protocol` 的 `feature/Agentregistry` 分支进行**；本分支的 generic 模式仅保留存量兼容，不扩展数据集接口新能力。
+- **Appliance 模式（一体机，`A2X_REGISTRY_MODE=appliance`）**：面向镜像与实例管理，**不挂载** `/api/datasets` 前缀下的数据集、构建与服务心跳路由，请求返回 `404 {"detail":"Not Found"}`，OpenAPI 中也不包含这些路径；`/api/images`、`/api/instances`、`/api/warmup-status` 以及其余原有路由照常挂载。
+
+精简安装缺少依赖时，已挂载的相关接口会返回 **503**：
 
 ```http
 HTTP/1.1 503 Service Unavailable
@@ -38,12 +43,15 @@ Content-Type: application/json
 
 ## 路由总览
 
-API 由 4 个路由模块 + 1 个应用级端点组成：
+主要路由模块与应用级端点（标注“已废弃”的接口在 generic 模式仍挂载兼容，appliance 模式不挂载）：
 
 | 模块 | 前缀 | 源文件 | 说明 |
 |------|------|--------|------|
-| 数据集 | `/api/datasets` | `a2x_registry/backend/routers/dataset.py` | 数据集 CRUD、服务注册/注销、分类树、嵌入配置 |
-| 构建 | `/api/datasets/{dataset}/build` | `a2x_registry/backend/routers/build.py` | 分类树构建触发、状态、取消、SSE 日志流 |
+| 数据集（已废弃，generic 挂载 / appliance 不挂载） | `/api/datasets` | `a2x_registry/backend/routers/dataset.py` | 数据集 CRUD、服务注册/注销、分类树、嵌入配置 |
+| 构建（已废弃，generic 挂载 / appliance 不挂载） | `/api/datasets/{dataset}/build` | `a2x_registry/backend/routers/build.py` | 分类树构建触发、状态、取消、SSE 日志流 |
+| 服务心跳（已废弃，generic 挂载 / appliance 不挂载） | `/api/datasets/{dataset}/services/{service_id}/heartbeat` | `a2x_registry/heartbeat/router.py` | 服务级 TTL 心跳续期与撤销（非节点心跳） |
+| 镜像管理（appliance 模式装配） | `/api/images` | `a2x_registry/image/router.py` | 镜像注册、查询、默认版本、启动规格、更新、注销 |
+| 实例管理（appliance 模式装配） | `/api/instances` | `a2x_registry/instance/router.py` | 实例创建/登记、查询、状态更新、删除 |
 | 搜索 | `/api/search` | `a2x_registry/backend/routers/search.py` | 同步搜索、WebSocket 流式搜索、LLM 相关性判断 |
 | 提供商 | `/api/providers` | `a2x_registry/backend/routers/provider.py` | LLM 提供商列表与切换 |
 | 应用级 | `/api/warmup-status` | `a2x_registry/backend/app.py` | 启动预热进度 |
@@ -51,6 +59,8 @@ API 由 4 个路由模块 + 1 个应用级端点组成：
 ---
 
 ## 1. 数据集路由 `/api/datasets`
+
+> **已废弃（Deprecated）**：本组接口（含数据集 CRUD、服务、预留锁、Skill、配置，以及 `/api/datasets/{dataset}/services/{service_id}/heartbeat` 的服务心跳续期与撤销接口）已在 OpenAPI 标记为 `deprecated`。在 generic 模式下仍挂载以兼容存量调用；在 appliance 模式下不挂载，统一返回 404。后续关于 Team 场景的功能开发建议继续在 `feature/Agentregistry` 分支进行。
 
 ### 端点一览
 
@@ -615,6 +625,8 @@ API 由 4 个路由模块 + 1 个应用级端点组成：
 ---
 
 ## 2. 构建路由 `/api/datasets/{dataset}/build`
+
+> **已废弃（Deprecated）**：本组接口已在 OpenAPI 标记为 `deprecated`。在 generic 模式下仍挂载以兼容存量调用；在 appliance 模式下不挂载，统一返回 404。
 
 ### 端点一览
 

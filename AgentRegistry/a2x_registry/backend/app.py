@@ -18,6 +18,7 @@ from a2x_registry.common.errors import (
     LLMNotConfiguredError,
     TaxonomyUnavailableError,
 )
+from a2x_registry.common.runtime_mode import APPLIANCE_MODE, resolve_registry_mode
 from a2x_registry.auth.router import router as auth_router
 from a2x_registry.heartbeat.router import router as heartbeat_router
 from a2x_registry.cluster.router import router as cluster_router
@@ -39,19 +40,19 @@ app.add_middleware(
 )
 
 app.include_router(search.router)
-app.include_router(dataset.router)
-app.include_router(build.router)
 app.include_router(provider.router)
+# Dataset CRUD, taxonomy build, and service TTL heartbeat are deprecated
+# generic-mode surfaces. Appliance deployments only manage images/instances
+# (instance liveness via PATCH /api/instances/{service_id}), so omit them.
+# resolve_registry_mode validates on every entry path (uvicorn / launcher
+# bypass __main__), so an invalid mode fails fast instead of falling back.
+if resolve_registry_mode() != APPLIANCE_MODE:
+    app.include_router(dataset.router)
+    app.include_router(build.router)
+    app.include_router(heartbeat_router)
 # /api/auth/* — the router itself returns 404 when auth is not initialized,
 # so mounting it unconditionally is safe and keeps the app graph simple.
 app.include_router(auth_router)
-# Heartbeat endpoints (per-service lease, A2X backward-compat). The
-# router itself returns 404 when the heartbeat module isn't initialized,
-# so mounting it unconditionally is safe.
-# NOTE: per-node heartbeat (/api/nodes/{node}/heartbeat, /api/lease-config)
-# was removed — instance liveness is now reported by the
-# gateway via PATCH status (据元戎 List).
-app.include_router(heartbeat_router)
 # Cluster (distributed sync) endpoints. Opt-in: every route 404s until the
 # cluster module is initialized (cluster_state.json present at startup).
 app.include_router(cluster_router)

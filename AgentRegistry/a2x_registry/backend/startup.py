@@ -9,6 +9,7 @@ import time
 from typing import Optional
 
 from a2x_registry.common.paths import database_dir
+from a2x_registry.common.runtime_mode import APPLIANCE_MODE, resolve_registry_mode
 from a2x_registry.common import feature_flags
 
 DATABASE_DIR = database_dir()
@@ -296,9 +297,9 @@ def run_warmup() -> None:
             # Generic mode: only the A2X backward-compat ``default``
             # service registry. Appliance mode: also create the image /
             # instance registries so image/instance routes have a target.
-            mode = os.environ.get("A2X_REGISTRY_MODE", "").strip()
+            mode = resolve_registry_mode()
             table_svc.create_registry("default", "service")
-            if mode == "appliance":
+            if mode == APPLIANCE_MODE:
                 table_svc.create_registry("images", "image")
                 table_svc.create_registry("instances", "instance")
 

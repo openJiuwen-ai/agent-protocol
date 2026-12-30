@@ -15,6 +15,7 @@ generated: true
 | 模块 |
 |---|
 | [A2A/cpp-sdk](#module-A2A-cpp-sdk) |
+| [AgentRegistry/a2x_registry](#module-AgentRegistry-a2x_registry) |
 
 <a id="module-A2A-cpp-sdk"></a>
 
@@ -23,3 +24,11 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [S_01_list_tasks](A2A/S_01_list_tasks.md) | S | A2A ListTasks 契约 | YiyangShao | — |
+
+<a id="module-AgentRegistry-a2x_registry"></a>
+
+## AgentRegistry/a2x_registry
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [S_01_appliance_api_surface](AgentRegistry/S_01_appliance_api_surface.md) | S | 运行模式 API 路由挂载与数据集接口废弃规约 | 待确认 | — |
