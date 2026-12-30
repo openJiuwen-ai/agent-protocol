@@ -42,6 +42,8 @@ def _node_env(home: Path, port: int) -> dict:
         "A2X_REGISTRY_CLUSTER_STATE": str(home / "cluster_state.json"),
         "A2X_REGISTRY_CLUSTER_ADVERTISE": f"http://127.0.0.1:{port}",
         "A2X_REGISTRY_AUTH_DATA": str(home / "auth_data"),
+        # These two test nodes deliberately form a cluster over loopback.
+        "A2X_CLUSTER_ALLOW_PRIVATE_PEERS": "1",
         "NO_PROXY": "127.0.0.1,localhost",
         "PYTHONUTF8": "1",
     })
