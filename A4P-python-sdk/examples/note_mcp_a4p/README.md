@@ -87,9 +87,13 @@ uv run python examples/note_mcp_a4p/run_authorization_server.py
 
 Server 启动时还会把公开验签配置写入 `.a4p/trusted_server_keys.json`，供本地 User Authorizer 固定信任当前 `serverId + keyId`。该文件不包含私钥。
 
-未配置 `INTENT_SERVER_ED25519_PRIVATE_KEY` 和
-`OPERATION_SERVER_ED25519_PRIVATE_KEY` 时，示例使用 SDK 内置的开发签名密钥并输出
-高风险告警。内置密钥只能用于本地演示，不能用于生产部署。
+SDK 的服务器签名密钥默认 fail-closed：未配置
+`INTENT_SERVER_ED25519_PRIVATE_KEY` 和 `OPERATION_SERVER_ED25519_PRIVATE_KEY`
+时不会隐式回落到内置开发密钥。为确保开箱即用，`run_authorization_server.py`
+和 `smoke_test.py` 会为缺失的那一项生成一把仅本次进程有效的临时 Ed25519
+签名密钥（写入的信任配置即对应这把临时密钥），已显式配置的值不会被覆盖。
+如需改用 SDK 内置的开发签名密钥（会输出高风险告警），可显式设置
+`A4P_ALLOW_DEV_KEYS=1`。内置密钥和临时密钥都只能用于本地演示，不能用于生产部署。
 
 终端 2，启动 A4P User Authorizer：
 
