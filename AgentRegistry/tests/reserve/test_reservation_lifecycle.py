@@ -14,6 +14,8 @@ coordination depends on them.
 
 from __future__ import annotations
 
+import pytest
+
 
 def test_reservation_lifecycle(lite_app, dataset, agent_card):
     sids = []
@@ -69,3 +71,36 @@ def test_reserve_zero_claims_nothing(lite_app, dataset):
     )
     assert r.status_code == 200, r.text
     assert len(r.json()["reservations"]) == 1
+
+
+@pytest.mark.parametrize("bad_ttl", ["abc", None, 1.5])
+def test_extend_rejects_non_integer_ttl(lite_app, dataset, bad_ttl):
+    """A truly non-integer ttl_seconds is a wire-layer 422, never a 500.
+
+    Pydantic validates the body type at the wire layer, matching the sibling
+    ``create_reservation`` endpoint which uses
+    ``ReservationRequest.ttl_seconds: int``. Non-numeric strings, ``null``
+    and floats with a fractional part are rejected before ``_run`` so they
+    can never surface as an unmapped 500.
+    """
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations/nobody/extend",
+        json={"ttl_seconds": bad_ttl},
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("ok_ttl", [60, "60", True])
+def test_extend_accepts_coercible_ttl(lite_app, dataset, ok_ttl):
+    """Numeric strings and bools are coerced to int by Pydantic — the same
+    wire contract as ``create_reservation`` (both use ``ttl_seconds: int``).
+
+    No lease is held for this holder, so the parsed request reaches the
+    service layer and returns 404 — proving the body was accepted, i.e. it is
+    neither a 500 (old bug) nor a 422 (type rejection).
+    """
+    r = lite_app.post(
+        f"/api/datasets/{dataset}/reservations/nobody/extend",
+        json={"ttl_seconds": ok_ttl},
+    )
+    assert r.status_code == 404, r.text
