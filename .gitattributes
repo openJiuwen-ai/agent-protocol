@@ -1,0 +1,4 @@
+# fuzz seeds are byte-exact protocol message samples consumed by libFuzzer;
+# HTTP framing relies on CRLF, so git newline normalization must stay disabled
+# to keep working tree / repo blob / Linux CI checkout byte-identical
+fuzz/seeds/** -text

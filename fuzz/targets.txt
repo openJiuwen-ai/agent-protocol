@@ -1,0 +1,6 @@
+# fuzz target registry - single source of truth for build & smoke scripts
+# format: <name>|<sources csv>|<include dirs csv>  (repo-root relative paths)
+# to register a new harness: add one line here + put seed files under seeds/<name>/
+fuzz_http_parse|fuzz/harness/fuzz_http_parse.cpp,MCP/cpp-sdk/src/shared/http_common.cpp|MCP/cpp-sdk/src
+fuzz_sse_parse|fuzz/harness/fuzz_sse_parse.cpp,A2A/cpp-sdk/src/shared/http_common.cpp|A2A/cpp-sdk/include,A2A/cpp-sdk/src/shared
+fuzz_jsonrpc_parse|fuzz/harness/fuzz_jsonrpc_parse.cpp|A2A/cpp-sdk/include,A2A/cpp-sdk/src/shared,fuzz/third_party
