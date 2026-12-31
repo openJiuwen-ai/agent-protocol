@@ -1,0 +1,6 @@
+{
+  "API_BASE": "https://model.example/v1",
+  "MODEL_NAME": "replace-with-model-name",
+  "MODEL_PROVIDER": "OpenAI",
+  "API_KEY": "replace-with-model-api-key"
+}

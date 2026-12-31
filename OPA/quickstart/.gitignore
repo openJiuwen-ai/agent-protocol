@@ -1,0 +1,4 @@
+.test-runtime/
+__pycache__/
+config/*
+!config/*.example.json

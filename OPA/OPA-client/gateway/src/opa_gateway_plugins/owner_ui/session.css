@@ -61,6 +61,10 @@ footer { margin-top:18px }
 #workspaceSetup pre,#workspaceSummary { white-space:pre-wrap; overflow-wrap:anywhere }
 #workspaceSetup pre { max-height:260px; overflow:auto }
 #bindWorkspace { background:#2259cb; color:white }
+#workspaceReset { margin-block:16px }
+#workspaceResetReview { padding:16px; border:1px solid var(--line); border-radius:10px }
+#workspaceResetReview p { margin:10px 0 16px; line-height:1.6 }
+#confirmResetWorkspace { color:var(--bad); border-color:currentColor; margin-left:6px }
 #workspaceResult { white-space:pre-wrap }
 #workspaceResult[data-status=error] { color:var(--bad) }
 #workspaceResult[data-status=success] { color:var(--good) }

@@ -1,5 +1,8 @@
 import asyncio
+from datetime import datetime, timezone
+from hashlib import sha256
 import json
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -7,7 +10,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from opa_service.confirmation import Confirmations
-from opa_gateway_plugins.native_gateway.web_workbench import Workbench
+from opa_gateway_plugins.native_gateway.web_workbench import Workbench, calendar_month
 
 
 @pytest.mark.asyncio
@@ -20,6 +23,24 @@ async def test_calendar_requires_bound_owner_workspace(tmp_path, monkeypatch):
         await workbench.call("other", "calendar", {"month": "2026-12"})
     with pytest.raises(ValueError, match="Missing calendar"):
         await workbench.call("uid", "calendar", {"month": "2026-12"})
+
+
+def test_calendar_owner_and_month_boundaries(tmp_path):
+    (tmp_path / ".opa-calendar.json").write_text('{"owner":"a","home":".agenda"}')
+    home = tmp_path / ".agenda"
+    home.mkdir()
+    path = home / (sha256(b"a").hexdigest() + ".sqlite3")
+    with sqlite3.connect(path) as db:
+        db.execute("create table events(id, version, title, start, end, organizer, participants)")
+        db.execute("create table superseded(id, version)")
+        boundary = int(datetime(2026, 11, 30, 16, tzinfo=timezone.utc).timestamp()) * 1000000
+        for key, delta in (("old", 0), ("cross", 1), ("moved", 2)):
+            db.execute("insert into events values(?,1,'Review',?,?,'a','[]')",
+                       (key, boundary - 60000000, boundary + delta * 60000000))
+        db.execute("insert into superseded values('moved',1)")
+    assert [row["id"] for row in calendar_month(tmp_path, "a", "2026-12")] == ["cross"]
+    with pytest.raises(ValueError):
+        calendar_month(tmp_path, "b", "2026-12")
 
 
 @pytest.mark.asyncio

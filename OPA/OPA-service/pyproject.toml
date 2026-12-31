@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openjiuwen-opa-service"
+version = "0.1.0"
+description = "OPA task, registry and peer transport service"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=41", "httpx>=0.27,<1",
+                "rfc8785>=0.1.4,<1", "jsonschema>=4.18,<5", "aiohttp==3.14.5"]
+
+[project.optional-dependencies]
+test = ["PyYAML>=6", "pytest>=8", "pytest-asyncio>=0.24"]
+
+[tool.setuptools.package-data]
+"opa_service.core" = ["contracts.json"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src"]

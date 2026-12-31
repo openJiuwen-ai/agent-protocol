@@ -1,0 +1,43 @@
+{
+  "current": {
+    "jiuwenswarm": {
+      "version": "0.2.11",
+      "ref": "v0.2.11",
+      "commit": "c9c4335ee3bc6dc77a9c47b54a859587958bdf23",
+      "package_version": "0.2.10"
+    },
+    "gateway": {
+      "use_oap_branch": false,
+      "oap_branch": "feature/OAP",
+      "version": "0.0.1",
+      "ref": "b2cdbd121",
+      "commit": "b2cdbd12173a3ca86b216eb4ca23419257a10e05",
+      "revision": "b2cdbd121",
+      "entry": "application/services.py",
+      "locked": true,
+      "worker_dependency": "6fe2da3698c08dc5301d15bdf2a1b6e98fd754a0",
+      "package": "agent-gateway",
+      "branch": "feature/OAP"
+    },
+    "venv": ".venv-0.2.11"
+  },
+  "history": [
+    {
+      "jiuwenswarm": {
+        "version": "0.2.9",
+        "ref": "v0.2.9",
+        "commit": "453dce3054babf7f3a7000c8e57e068de01d8d2e"
+      },
+      "gateway": {
+        "version": "0.1.0",
+        "ref": "V0.1.0",
+        "commit": "9ba942ac22b98b860deea031858b86c0eabf6d81",
+        "revision": "9ba942ac",
+        "entry": "app_gateway.py",
+        "locked": true
+      },
+      "venv": ".venv"
+    }
+  ],
+  "additional": []
+}

@@ -124,11 +124,11 @@ my-work/
 - **启用秘书接待**　确认显示「接待策略已启用」。新任务立即生效，无需重新登录。秘书外发先检查禁止规则，再由主人确认。批准工作区操作和批准外发分别生效。
 - **工作区审批**　操作的审批方式由工具声明和当前授权共同决定。超时处理和错误码见 [Gateway 工作区审批](gateway/README.md#工作区操作审批)。权限细节见 [Worker 说明](worker/README.md)。
 
-绑定后使用个人副本，退出再登录会沿用已有绑定。修改示例源文件不会更新个人副本。切换用例或修改流程、工具、权限时，先结束在途任务，再按[工作文件夹管理说明](../examples/README.md#外部管理策略或手工发布)处理原绑定。
+绑定后使用个人副本，退出再登录会沿用已有绑定。修改示例源文件不会更新个人副本。切换用例或修改流程、工具、权限时，先结束在途任务，个人向导创建的绑定可在账号页重置，原副本和历史记录保留。外部管理的绑定请按[工作文件夹管理说明](../examples/README.md#外部管理策略或手工发布)处理原绑定。
 
 ## 依赖与回归测试
 
-三个 Python 包要求 Python 3.11 及以上版本。运行 Worker 时准备 [common](common/pyproject.toml)、[worker](worker/pyproject.toml) 和 JiuwenSwarm。运行 Gateway 时准备 [common](common/pyproject.toml)、[gateway](gateway/pyproject.toml)、Agent Gateway，以及独立提供的 `openjiuwen-opa-service` 和 `new-opa-communication`。目录名为 `OPA-client`，导入名仍为 `opa_tool_common`、`opa_tool` 和 `opa_gateway_plugins`。
+三个 Python 包要求 Python 3.11 及以上版本。运行 Worker 时准备 [common](common/pyproject.toml)、[worker](worker/pyproject.toml) 和 JiuwenSwarm。运行 Gateway 时准备 [common](common/pyproject.toml)、[gateway](gateway/pyproject.toml)、Agent Gateway，以及内置通信模块的 [OPA Service](../OPA-service/README.md)。目录名为 `OPA-client`，导入名仍为 `opa_tool_common`、`opa_tool` 和 `opa_gateway_plugins`。
 
 从本目录执行以下命令。仅检查 Skill 和包边界需要 pytest，无需登录组织中心。
 
@@ -136,13 +136,13 @@ my-work/
 python -m pytest -q worker/tests/test_skill_sources.py tests/test_dependencies.py
 ```
 
-完整回归需要两套已安装各自宿主依赖的 Python 环境，均需 pytest 和 pytest-asyncio。两端使用的 openJiuwen 版本可能不同。Gateway 的集成测试使用同一份 Service 源码的 `tests/fixtures/network.py` 构造本地网络。跨端测试还需 Worker 环境能导入 Gateway 插件依赖（含 QuickJS）和 Service、通信包。浏览器用例需要 Playwright 和 Chromium，可用 `OPA_TEST_CHROME` 指定浏览器路径。
+完整回归需要两套已安装各自宿主依赖的 Python 环境，均需 pytest 和 pytest-asyncio。两端使用的 openJiuwen 版本可能不同。Gateway 的集成测试使用同一份 Service 源码的 `tests/fixtures/network.py` 构造本地网络。跨端测试还需 Worker 环境能导入 Gateway 插件依赖（含 QuickJS）和 Service。浏览器用例需要 Playwright 和 Chromium，可用 `OPA_TEST_CHROME` 指定浏览器路径。
 
-在 macOS 或 Linux 下，将 `OPA_SERVICE_ROOT`、`OPA_COMMUNICATION_ROOT` 设为各包所在目录，`OPA_GATEWAY_ROOT`、`OPA_HOST_ROOT` 指向 Gateway 和 JiuwenSwarm 源码根目录。`GATEWAY_PYTHON` 和 `WORKER_PYTHON` 分别指向对应环境的解释器。以下设置只影响本次命令。
+在 macOS 或 Linux 下，将 `OPA_GATEWAY_ROOT`、`OPA_HOST_ROOT` 指向 Gateway 和 JiuwenSwarm 源码根目录。`GATEWAY_PYTHON` 和 `WORKER_PYTHON` 分别指向对应环境的解释器。以下设置只影响本次命令。
 
 ```sh
 client="$PWD/common/src:$PWD/worker/src:$PWD/gateway/src"
-deps="${OPA_SERVICE_ROOT:?}/src:${OPA_COMMUNICATION_ROOT:?}/src:${OPA_GATEWAY_ROOT:?}"
+deps="$PWD/../OPA-service/src:${OPA_GATEWAY_ROOT:?}"
 PYTHONPATH="$client:$deps" OPA_NATIVE_SDK_TEST=1 "${GATEWAY_PYTHON:?}" -m pytest --rootdir=. -q gateway/tests
 PYTHONPATH="$client:$deps:${OPA_HOST_ROOT:?}" "${WORKER_PYTHON:?}" -m pytest --rootdir=. -q common/tests worker/tests tests
 ```

@@ -2,7 +2,7 @@
 
 `openjiuwen-opa-gateway-plugins` 运行在 Gateway 进程中。它把已验证的 Web 身份、Agent Server 连接和 OPA 账号关联起来，管理秘书会话、复核工具调用，并通过 OPA Service 投递任务。宿主负责 Web、E2A 和通用 Peer 能力。
 
-准备部署时请按 [Gateway 接入指南](GATEWAY_INTEGRATION.md)选择个人 Web 或固定部署。两者共用 `opa_gateway_plugins.native_gateway.runtime.OPARuntime` 和[统一 Work 插件](../worker/README.md)。
+[安装器](../../OPA-installer/README.md)默认使用 `feature/OAP` 的 `b2cdbd121`，Worker 独立使用 SDK `6fe2da369`。准备部署时请按 [Gateway 接入指南](GATEWAY_INTEGRATION.md)选择个人 Web 或固定部署。两者共用 `opa_gateway_plugins.native_gateway.runtime.OPARuntime` 和[统一 Work 插件](../worker/README.md)。
 
 ## 入口和加载时机
 
@@ -41,22 +41,25 @@
 
 在「OPA → 账号 → 个人工作文件夹」选择工作文件夹和接待权限。选择「仅本人使用」时无需上传策略。启用秘书接待时，选择本人的公开名片，导入一份填写了真实访客地址的策略。字段说明和两套模板见[个人工作文件夹示例](../../examples/README.md)。
 
-[首次绑定向导](src/opa_gateway_plugins/workspace/setup.py)通过 `opa.session.workspace` 处理三种操作。
+[个人工作文件夹向导](src/opa_gateway_plugins/workspace/setup.py)通过 `opa.session.workspace` 处理四种操作。
 
 | 操作 | 行为 |
 | --- | --- |
 | `list` | 列出部署方提供的示例和当前账号的私有候选目录。浏览器只提交候选标识，不能指定任意本机路径。 |
 | `preview` | 核对当前身份、`choice`、名片 `card`、策略文本 `policy` 和资源快照，生成 `approval` 摘要。仅本人使用时名片与策略均为空字符串。预览不会授予权限。 |
 | `bind` | 重新核对原参数、登录代次和摘要，将工作文件夹复制到本人目录。秘书策略副本与 `workspace/` 并列，启用后无需重新登录。 |
+| `reset` | 本机账号在线且绑定来自个人向导时，状态返回 `workspaceResetVersion`。确认重置时提交 `action=reset`、当前 `epoch` 和 `version=workspaceResetVersion`。 |
 
-向导只处理首次绑定。[策略校验](src/opa_gateway_plugins/workspace/policy_file.py)只接受一个启用的接待策略，拒绝示例访客地址、额外文件授权和转问授权。多名片策略或共享目录需要外部管理。新绑定不能扩大旧任务和旧审批的权限。秘书正在创建会话或处理旧任务时，等当前轮结束后重新预览。
+重置仅解除当前身份和版本的绑定，撤销该绑定启用的接待策略，保留原副本和历史记录。成功后返回新会话版本及账号状态，旧预览失效。外部管理、账号切换、绑定已变更或任务执行中均不可重置。
+
+[策略校验](src/opa_gateway_plugins/workspace/policy_file.py)只接受一个启用的接待策略，拒绝示例访客地址、额外文件授权和转问授权。多名片策略或共享目录需要外部管理。新绑定不能扩大旧任务和旧审批的权限。秘书正在创建会话或处理旧任务时，等当前轮结束后重新预览。
 
 ## 日历月视图
 
-[日历页面](src/opa_gateway_plugins/owner_ui/session.js)调用 `opa.session.view`，传入 `view="calendar"` 和 `month="YYYY-MM"`。[month_view](src/opa_gateway_plugins/native_gateway/owner_views.py)用已验证的账号构造日历身份，通过 [calendar_for](src/opa_gateway_plugins/calendars/__init__.py) 读取本人绑定的工作文件夹。
+[日历页面](src/opa_gateway_plugins/owner_ui/session.js)调用 `opa.session.view`，传入 `view="calendar"` 和 `month="YYYY-MM"`。[month_view](src/opa_gateway_plugins/native_gateway/owner_views.py)用已验证的账号构造日历身份，交给 [calendar_for](src/opa_gateway_plugins/calendars/__init__.py) 选择来源。
 
 - 配置 `OPA_WORKSPACE_HOME` 时，读取本人已发布的工具目录。月视图需要唯一可见的 `view: month` 操作。Gateway 通过 [public_view](src/opa_gateway_plugins/workspace/actions.py) 读取事件，月视图不会创建会议。
-- 仅支持工作文件夹发布的月视图。未绑定时不回退到本地日历文件或外部提供方。`OPA_CALENDAR_PROVIDER=off` 会关闭日历能力。
+- 未使用工作文件夹时，可通过 `OPA_CALENDAR_BINDINGS` 指定受信任的外部提供方绑定。第三方入口组为 `opa_tool.calendars.v1`。`OPA_CALENDAR_PROVIDER=off` 会关闭日历能力。
 - 未提供月视图时返回 `configured=false`。预算示例出现此结果符合预期。会议示例需检查[工具声明](../../examples/meeting/alice/workspace/tools/calendar/tool.yaml)、当前绑定和运行依赖。未配置或读取失败都不能推断为整月有空。
 
 ## 工作区操作审批

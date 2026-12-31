@@ -9,9 +9,11 @@ import pytest
 from cryptography.fernet import Fernet
 
 from fixtures import network
+from .host import REQUIRES_6FE
 
 
 class ExtensionTest(network.NetworkFixture):
+    @REQUIRES_6FE
     async def test_static_stream_returns_payload_without_route_identity(self):
         from contextlib import asynccontextmanager
         from copy import deepcopy
@@ -40,6 +42,7 @@ class ExtensionTest(network.NetworkFixture):
         self.assertEqual([item async for item in client.send_request_stream(env)], [payload])
         self.assertEqual(env, expected)
 
+    @REQUIRES_6FE
     async def test_native_extension(self):
         from agent_gateway.extensions.loader import ExtensionLoader
         from agent_gateway.extensions.registry import ExtensionRegistry

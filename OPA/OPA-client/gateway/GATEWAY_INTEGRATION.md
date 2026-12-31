@@ -16,9 +16,9 @@
 
 ### 运行依赖
 
-当前配套环境为个人版 JiuwenSwarm 0.2.11（`c9c4335ee`）、业务 Gateway（`8b4d35336`）和 Worker 依赖的 Gateway SDK（`6fe2da369`）。使用固定目标的 WebSocket Agent Server。两侧 Python 环境分开管理，避免用一个全局 `PYTHONPATH` 覆盖两份宿主依赖。
+当前配套环境为个人版 JiuwenSwarm 0.2.11（`c9c4335ee`）、业务 Gateway（[版本清单](../../OPA-installer/scripts/host_versions.json)固定的 `feature/OAP` 提交 `b2cdbd121`）和 Worker 依赖的 Gateway SDK（`6fe2da369`）。使用固定目标的 WebSocket Agent Server。两侧 Python 环境分开管理，避免用一个全局 `PYTHONPATH` 覆盖两份宿主依赖。
 
-1. **Gateway 环境**　按 [pyproject.toml](pyproject.toml) 安装 `openjiuwen-opa-gateway-plugins`、同版公共包、OPA Service 和通信库。使用宿主提供的 `agent_gateway` 和匹配的 E2A 依赖。个人工作文件夹中的 JavaScript 工具依赖 `quickjs-ng`。
+1. **Gateway 环境**　按 [pyproject.toml](pyproject.toml) 安装 `openjiuwen-opa-gateway-plugins`、同版公共包、OPA Service（内置通信模块）。使用宿主提供的 `agent_gateway` 和匹配的 E2A 依赖。个人工作文件夹中的 JavaScript 工具依赖 `quickjs-ng`。
 2. **Agent Server 环境**　按 [Worker 说明](../worker/README.md)安装统一插件和请求授权扩展，启用 Work。每对实例注入相同的高熵 `OPA_BINDING_KEY`。个人 Web 使用 `OPA_BINDING_MODE=e2a`，两端同时更新密钥。
 3. **实例隔离**　每个实例使用独立的配置、数据、扩展、端口和浏览器身份。只在 Gateway 设置 `OPA_WORKSPACE_HOME`，使用独占的私有绝对路径。组织密码、浏览器令牌及密钥留在受信环境中。
 
@@ -97,7 +97,7 @@ gateway:
 1. 启动端为本次实例生成随机浏览器令牌，将其 SHA-256 十六进制摘要作为 `OPA_LOCAL_DIGEST`，并设置 `OPA_LOCAL_ORIGIN` 为实际页面来源（例如 `http://127.0.0.1:5173`）。只向获准的本机浏览器上下文写入对应的 `opa_local` Cookie。页面和 `/ws` 使用相同来源。
 2. 启动端另生成 43 个字符的随机页面配对密钥（如 `secrets.token_urlsafe(32)`），用它替换实例 `frontend/dist/index.html` 中的 `__OPA_FRAME_KEY__`。在宿主 Web 静态资源的**实例副本**加载 [owner-bridge.js](src/opa_gateway_plugins/owner_ui/owner-bridge.js)，脚本的 `data-frame-hash` 填写配对密钥的 SHA-256 十六进制摘要。页面配对密钥和浏览器令牌各自独立。
 3. 在同一主页面加载 [owner_panel.js](src/opa_gateway_plugins/owner_panel.js)，脚本带 `data-personal` 属性。左侧 OPA 页面和秘书待办各有入口，只有页面资源时看不到待办。
-4. 打开受信浏览器，在 OPA 面板登录。`opa.session.recover` 处理状态、登录和退出。`opa.session.workspace` 处理首次绑定，`opa.session.view` 查询秘书会话与日历。个人 Web 按登录代次校验请求，切换账号后重新获取状态。
+4. 打开受信浏览器，在 OPA 面板登录。`opa.session.recover` 处理状态、登录和退出。`opa.session.workspace` 处理首次绑定和重置，`opa.session.view` 查询秘书会话与日历。个人 Web 按登录代次校验请求，切换账号后重新获取状态。
 
 ### 固定 Work 部署
 

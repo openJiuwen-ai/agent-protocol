@@ -10,3 +10,9 @@ bootstrap-password
 *.sqlite3-*
 *.db
 *.db-*
+
+/.test-runtime/
+/OPA-installer/dist/
+__pycache__/
+.pytest_cache/
+*.egg-info/

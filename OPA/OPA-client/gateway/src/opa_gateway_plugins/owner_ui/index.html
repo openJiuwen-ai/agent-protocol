@@ -52,6 +52,15 @@
           <button id="bindWorkspace">确认初始化并绑定</button>
         </div>
       </section>
+      <section id="workspaceReset" hidden>
+        <button id="askResetWorkspace" aria-controls="workspaceResetReview">重置工作目录绑定</button>
+        <div id="workspaceResetReview" hidden>
+          <h2>解除当前账号的工作目录绑定？</h2>
+          <p>原目录和文件会保留。解除后，Agent 将失去该目录的访问权限，随绑定启用的秘书接待策略也会停用。你可以重新选择目录。</p>
+          <button id="cancelResetWorkspace">取消</button>
+          <button id="confirmResetWorkspace">确认解除绑定</button>
+        </div>
+      </section>
       <p id="workspaceResult" role="status"></p>
       <form id="loginForm" hidden>
         <label id="usernameField" hidden>组织账号<input id="username" autocomplete="username" maxlength="63" spellcheck="false" autocapitalize="none" disabled></label>
