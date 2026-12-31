@@ -36,6 +36,11 @@ def choices(settings, principal):
     return options
 
 
+def local_copy(settings, principal, plan):
+    role = Path(plan["root"]).parent
+    return role.parent == _private(settings, principal) and role.name.startswith("bound-")
+
+
 def bound_policy(settings, principal):
     plan = binding(principal)
     if not plan or not plan.get("policy_ref"):

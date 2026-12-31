@@ -10,6 +10,7 @@ from opa_tool_common.collaboration.bindings import digest
 from ..collaboration import uses_work_plugin
 from ..collaboration.contracts import WEB_REQUESTS
 from ..workspace import binding, home
+from ..workspace.setup import local_copy
 from .web_login import WebLogin, discover
 
 
@@ -108,7 +109,8 @@ class PersonalLogin(WebLogin):
                 p = service.expected
                 ready = self.ready(current)
                 try:
-                    published = bool(binding(p))
+                    plan = binding(p)
+                    published = bool(plan)
                 except (OSError, ValueError, PermissionError, sqlite3.Error):
                     published = None
                 result.update(account=p.username, agent=self.agent, profiles=self.cards, userRevision=p.user_revision,
@@ -117,6 +119,8 @@ class PersonalLogin(WebLogin):
                               policyConfigured=bool(current.service_config["policy_refs"].get(p.agent)))
                 if self.workspace_setup and published is False and home() and not result["policyConfigured"]:
                     result["workspaceSetup"] = True
+                elif self.workspace_setup and published and local_copy(self.workspace_setup, p, plan):
+                    result["workspaceResetVersion"] = plan["version"]
         return result
 
     @staticmethod
@@ -279,9 +283,16 @@ class PersonalLogin(WebLogin):
         if not isinstance(params, dict) or params.get("epoch") != epoch or not active():
             return await self.channel.send_response(ws, rid, ok=False, error="stale_session")
         try:
-            payload = await handle(self.workspace_setup, current.service.expected, self.cards,
-                                   current.service_config, epoch, {k: v for k, v in params.items() if k != "epoch"},
-                                   active, current.service.activate_reception)
+            if params.get("action") == "reset":
+                if set(params) != {"action", "epoch", "version"} or self.inflight:
+                    raise PolicyFileError("reset_busy" if self.inflight else "invalid_reset")
+                current.service.reset_workspace(params["version"])
+                self.epoch = uuid4().hex  # Invalidate pending previews and stale tabs.
+                payload = self.status()
+            else:
+                payload = await handle(self.workspace_setup, current.service.expected, self.cards,
+                                       current.service_config, epoch, {k: v for k, v in params.items() if k != "epoch"},
+                                       active, current.service.activate_reception)
         except PolicyFileError as exc:
             return await self.channel.send_response(ws, rid, ok=False, error="invalid_policy_file",
                                                     payload={"reason": str(exc)})

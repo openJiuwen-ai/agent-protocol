@@ -1,0 +1,1068 @@
+openapi: 3.1.0
+info:
+  title: OPA 组织中心接口
+  version: 1.0.0
+  description: 按组织中心的 HTTPS 入口确定组织。内置网页与直接 API 客户端共用 JSON 接口，关闭 UI 后仍可调用全部接口。管理操作使用中心会话 Cookie，绑定管理使用 Bearer 凭证，ARD 查询支持匿名访问。
+servers:
+  - url: /
+    description: 部署时使用本组织中心的 HTTPS 基址，例如 https://registry.acme.com。
+tags:
+  - name: OPA
+    description: 登录、管理员开户、员工编辑本人名片与地址绑定管理。
+  - name: ARD
+    description: 按账号精确查询和按能力发现。
+paths:
+  /opa/v1/sessions:
+    post:
+      tags: [OPA]
+      operationId: createSession
+      summary: 使用本人账号密码创建指定用途的会话
+      description: 中心按受信入口确定组织。管理网页和直接 API 客户端显式选择 management，取得中心会话 Cookie。Gateway 默认使用 binding，取得业务凭证后把它写入浏览器的 Gateway 主机 HttpOnly 会话 Cookie。浏览器的管理登录须同源。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username:
+                  $ref: '#/components/schemas/LoginName'
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 1
+                purpose:
+                  type: string
+                  enum: [binding, management]
+                  default: binding
+                  description: binding 授权发布本人地址，management 用于开户及本人名片管理。
+            examples:
+              management:
+                value: {username: carol, password: example-password, purpose: management}
+              binding:
+                value: {username: carol, password: example-password}
+      responses:
+        '200':
+          description: purpose 为 binding 或省略时返回业务凭证。
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accessToken]
+                properties:
+                  accessToken:
+                    type: string
+                    minLength: 1
+                    description: 中心签发的业务凭证。Gateway 使用受信中心的预配置公钥验签，核对签发者、受众、用途、组织、账号和有效期，确认匹配本地实例后才能发布。
+              example: {accessToken: example-access-token}
+        '204':
+          description: purpose 为 management 时设置中心会话 Cookie。浏览器自动保存并随同源请求携带。直接调用 API 可用 Cookie jar 保存和发送。
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              required: true
+              description: 仅发送到组织中心主机的会话 Cookie，不设 Domain。
+              schema:
+                type: string
+              example: opa_session=<session>; Path=/; Secure; HttpOnly; SameSite=Lax
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /opa/v1/members:
+    post:
+      tags: [OPA]
+      operationId: createMember
+      summary: 管理员为员工创建账号和初始名片
+      description: 中心校验当前组织的管理员角色，并在一个事务内创建账号和唯一名片。状态初始为 pending，语义发现默认关闭。浏览器写请求须同源。
+      security:
+        - managementCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agentCard, initialPassword]
+              additionalProperties: false
+              properties:
+                agentCard:
+                  $ref: '#/components/schemas/InitialAgentCard'
+                initialPassword:
+                  type: string
+                  format: password
+                  writeOnly: true
+                  minLength: 1
+            example:
+              agentCard: {name: carol}
+              initialPassword: example-initial-password
+      responses:
+        '201':
+          description: 账号和名片均已创建。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username]
+                properties:
+                  username:
+                    $ref: '#/components/schemas/AccountName'
+              example: {username: carol}
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          description: 当前组织已存在同名账号。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+                properties:
+                  errorCode: {const: MEMBER_ALREADY_EXISTS}
+              example: {errorCode: MEMBER_ALREADY_EXISTS, message: 本组织已存在此账号。}
+        '500':
+          $ref: '#/components/responses/Error500'
+  /opa/v1/me/card:
+    get:
+      tags: [OPA]
+      operationId: getMyCard
+      summary: 读取本人名片的可编辑资料和修订标记
+      description: 中心按当前管理会话定位组织和账号。使用返回的 revision 提交修改。
+      security:
+        - managementCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/MyCard'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '500':
+          $ref: '#/components/responses/Error500'
+    patch:
+      tags: [OPA]
+      operationId: updateMyCard
+      summary: 修改本人名片并返回当前修订
+      description: 带上读取时的 revision 和至少一个可编辑字段，省略的字段沿用原值。中心在一个事务内校验所属账号与修订，应用变更。值相同且修订匹配时保留原修订。浏览器写请求须同源。
+      security:
+        - managementCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyCardPatch'
+            example:
+              revision: urn:air:acme.com:agent/carol/jiuwen#1
+              semanticOptIn: false
+      responses:
+        '200':
+          $ref: '#/components/responses/MyCard'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          description: 账号已切换或修订已变化，重新读取本人名片再编辑。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+                properties:
+                  errorCode: {const: REVISION_CONFLICT}
+              example: {errorCode: REVISION_CONFLICT, message: 请重新读取本人名片。}
+        '500':
+          $ref: '#/components/responses/Error500'
+  /opa/v1/me/bindings:
+    post:
+      tags: [OPA]
+      operationId: publishBinding
+      summary: 发布本人 Agent 的地址和公钥
+      description: 从业务凭证确定组织、账号与会话，原子替换当前绑定。每次新发布分配递增版本和专属租约凭证。同一用户会话重试时须沿用原操作标识及原请求内容（接口顺序有意义）。
+      security:
+        - businessBearer: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Gateway 为这次发布生成的不透明操作标识。
+          schema:
+            type: string
+            minLength: 1
+          example: 54fcb7c9-521e-4e00-800f-55509db98dd0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                supportedInterfaces:
+                  type: array
+                  minItems: 1
+                  description: 已就绪的有序 A2A 接口列表。
+                  items:
+                    $ref: '#/components/schemas/AgentInterface'
+                messagePublicKey:
+                  $ref: '#/components/schemas/MessagePublicKey'
+              required: [supportedInterfaces, messagePublicKey]
+              additionalProperties: false
+            example:
+              supportedInterfaces:
+                - url: https://gateway.acme.example/a2a
+                  protocolBinding: JSONRPC
+                  protocolVersion: '1.0'
+                  tenant: carol/jiuwen@acme.com
+              messagePublicKey: MCowBQYDK2VwAyEAm09ffd1RWvw7SYSNyWIyEXNMxlcsyVHM44EDRwygKms
+      responses:
+        '200':
+          description: 重试命中同一仍在线版本。返回原版本与原令牌、当前心跳策略，保留原期限。
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpaBindingResult'
+              example:
+                bindingVersion: 1
+                heartbeatEnabled: false
+                leaseToken: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA
+        '201':
+          description: 新绑定已生效。
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpaBindingResult'
+              example:
+                bindingVersion: 1
+                heartbeatEnabled: false
+                leaseToken: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          description: 公钥已属于其他账号、同一操作标识内容不同，或重试所指绑定已被替换或失效。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - type: object
+                    properties:
+                      errorCode:
+                        type: string
+                        enum: [KEY_ALREADY_BOUND, IDEMPOTENCY_CONFLICT, BINDING_REPLACED, BINDING_INACTIVE]
+              example:
+                errorCode: KEY_ALREADY_BOUND
+                message: 该公钥已登记给本组织的其他账号。
+        '500':
+          $ref: '#/components/responses/Error500'
+  /opa/v1/leases/{username}/{bindingVersion}:
+    parameters:
+      - name: username
+        in: path
+        required: true
+        description: 绑定所属的规范账号。组织由中心入口确定。
+        schema:
+          $ref: '#/components/schemas/AccountName'
+        example: carol
+      - name: bindingVersion
+        in: path
+        required: true
+        description: 发布地址时取得的绑定版本号。
+        schema:
+          $ref: '#/components/schemas/BindingVersion'
+        example: 1
+    put:
+      tags: [OPA]
+      operationId: renewLease
+      summary: 续报当前绑定的心跳
+      description: 仅在本次绑定启用心跳时调用。中心按接收时间续期 90 秒；重复最后已接受的序号返回 204 并保留原截止时间。
+      security:
+        - leaseBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seq:
+                  type: integer
+                  format: int64
+                  minimum: 2
+                  description: 从 2 开始的心跳序号。同一次心跳重试沿用原值。
+              required: [seq]
+              additionalProperties: false
+            example:
+              seq: 2
+      responses:
+        '204':
+          description: 本次心跳已接受，或为最后一次已接受心跳的重试。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          description: 版本已被替换、当前绑定已下线或到期、开放绑定未启用心跳，或序号迟到。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - type: object
+                    properties:
+                      errorCode:
+                        type: string
+                        enum: [BINDING_REPLACED, BINDING_INACTIVE, HEARTBEAT_DISABLED, STALE_SEQUENCE]
+              example:
+                errorCode: BINDING_REPLACED
+                message: 当前绑定已被新版本替换。
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags: [OPA]
+      operationId: closeLease
+      summary: 主动下线当前绑定
+      description: 两种心跳配置都支持主动下线。验证租约后，关闭指定版本并收回公开端点。已关闭或已到期的版本仍为当前版本时，重复下线也返回成功。请求无正文。
+      security:
+        - leaseBearer: []
+      responses:
+        '204':
+          description: 当前绑定已下线。
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          description: 该账号已发布更新的绑定，停止维护旧版本。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - type: object
+                    properties:
+                      errorCode:
+                        type: string
+                        enum: [BINDING_REPLACED]
+              example:
+                errorCode: BINDING_REPLACED
+                message: 当前绑定已被新版本替换。
+        '500':
+          $ref: '#/components/responses/Error500'
+  /ard/v1/agents:
+    get:
+      tags: [ARD]
+      operationId: listAgents
+      summary: 按完整账号查询当前名片
+      description: 以请求到达的目录入口确定组织。复用 ARD List，仅支持单个账号等值匹配，账号忽略大小写；命中最多一项，无需排序或分页。
+      security: []
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          description: ARD 过滤表达式。displayName 映射到规范账号，发送时进行 URL 编码。
+          schema:
+            type: string
+            pattern: ^[ \t]*displayName[ \t]*=[ \t]*'(?!\.{1,2}')[A-Za-z0-9.-]+'[ \t]*$
+          example: displayName = 'bob'
+      responses:
+        '200':
+          description: 命中时返回一张内嵌名片，未知账号返回空 items 数组。已开户的离线账号仍可查。
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArdListResponse'
+              examples:
+                unknownAccount:
+                  summary: 未开户的账号
+                  value:
+                    items: []
+                online:
+                  summary: 已上线，返回接口和验签公钥
+                  value:
+                    items:
+                      - identifier: urn:air:acme.com:agent/carol/jiuwen
+                        type: application/a2a-agent-card+json
+                        data:
+                          name: carol
+                          description: 整理会议纪要与待办。
+                          version: 1.0.0
+                          supportedInterfaces:
+                            - url: https://gateway.acme.example/a2a
+                              protocolBinding: JSONRPC
+                              protocolVersion: '1.0'
+                              tenant: carol/jiuwen@acme.com
+                          securitySchemes:
+                            gatewayMtls:
+                              mtlsSecurityScheme: {}
+                          securityRequirements:
+                            - schemes:
+                                gatewayMtls: {}
+                          capabilities:
+                            extensions:
+                              - uri: https://opa.example/extensions/agent-directory/v1
+                                required: true
+                                params:
+                                  agentState: online
+                                  messagePublicKey: MCowBQYDK2VwAyEAm09ffd1RWvw7SYSNyWIyEXNMxlcsyVHM44EDRwygKms
+                          defaultInputModes: [application/json]
+                          defaultOutputModes: [application/json]
+                          skills:
+                            - id: meeting-notes
+                              name: 会议纪要
+                              description: 提炼结论、责任人和待办
+                              tags: [会议]
+                              examples: [请把会议记录整理成纪要, 帮我列出这次会议的待办和责任人]
+                offline:
+                  summary: 已下线，保留名片并收回地址
+                  value:
+                    items:
+                      - identifier: urn:air:acme.com:agent/carol/jiuwen
+                        type: application/agent-card+json
+                        data:
+                          name: carol
+                          description: 整理会议纪要与待办。
+                          version: 1.0.0
+                          supportedInterfaces: []
+                          capabilities:
+                            extensions:
+                              - uri: https://opa.example/extensions/agent-directory/v1
+                                required: true
+                                params:
+                                  agentState: offline
+                          defaultInputModes: [application/json]
+                          defaultOutputModes: [application/json]
+                          skills:
+                            - id: meeting-notes
+                              name: 会议纪要
+                              description: 提炼结论、责任人和待办
+                              tags: [会议]
+                              examples: [请把会议记录整理成纪要, 帮我列出这次会议的待办和责任人]
+        '400':
+          $ref: '#/components/responses/Error400'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /ard/v1/search:
+    post:
+      tags: [ARD]
+      operationId: searchAgents
+      summary: 按自然语言发现具备所需能力的账号
+      description: 仅返回本组织当前允许能力发现且已有有效索引的候选。可按 displayName 精确查询地址；Search 同样可以命中离线账号。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArdSearchRequest'
+            example:
+              query:
+                text: 谁能整理会议纪要？
+              pageSize: 5
+      responses:
+        '200':
+          description: 按 score 降序、identifier 升序返回一页候选。无匹配时 results 为空。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArdSearchResponse'
+              example:
+                results:
+                  - identifier: urn:air:acme.com:agent/carol/jiuwen
+                    displayName: carol
+                    score: 90
+                    source: https://registry.acme.com/ard/v1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '501':
+          description: NOT_IMPLEMENTED，当前部署未配置能力发现。客户端可按已知账号精确查询。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                errorCode: NOT_IMPLEMENTED
+                message: 此目录未启用能力发现。
+        '503':
+          description: UNAVAILABLE，已配置的语义查询服务暂不可用。客户端可稍后重试。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                errorCode: UNAVAILABLE
+                message: 向量模型暂不可用。
+components:
+  securitySchemes:
+    managementCookie:
+      type: apiKey
+      in: cookie
+      name: opa_session
+      description: 通过 POST /opa/v1/sessions 选择 management 后取得的组织中心主机会话 Cookie。开户须有管理员角色。
+    businessBearer:
+      type: http
+      scheme: bearer
+      description: 用 POST /opa/v1/sessions 返回的 accessToken 发布本人绑定。
+    leaseBearer:
+      type: http
+      scheme: bearer
+      description: 用发布响应返回的 leaseToken 维护指定组织、账号与版本的绑定。
+  headers:
+    NoStore:
+      description: 禁止缓存此响应。
+      required: true
+      schema:
+        type: string
+        const: no-store
+  schemas:
+    ApiError:
+      type: object
+      required: [errorCode, message]
+      properties:
+        errorCode:
+          type: string
+          description: 供调用方匹配的稳定错误码。
+          pattern: ^[A-Z][A-Z0-9_]*$
+        message:
+          type: string
+          description: 供人阅读的错误原因。
+    LoginName:
+      type: string
+      description: 组织内账号，输入允许大小写，组织中心按小写规范化。
+      pattern: ^(?!\.{1,2}$)[A-Za-z0-9.-]+$
+      examples: [Carol]
+    AccountName:
+      type: string
+      description: 规范账号。只含 ASCII 小写字母、数字、连字符和点，单独的点或双点无效。
+      pattern: ^(?!\.{1,2}$)[a-z0-9.-]+$
+      examples: [carol]
+    BindingVersion:
+      type: integer
+      format: int64
+      minimum: 1
+      description: 每个账号独立递增，由组织中心在新发布时分配。
+    AgentInterface:
+      type: object
+      required: [url, protocolBinding, protocolVersion]
+      properties:
+        url:
+          type: string
+          description: 其他调用方可访问的绝对 HTTPS 地址。中心拒绝回环和通配地址。
+          format: uri
+          pattern: ^[hH][tT][tT][pP][sS]://[^/?#\s]+
+          examples: ['https://gateway.acme.example/a2a']
+        protocolBinding:
+          type: string
+          description: 实际支持的 A2A 协议绑定。
+          minLength: 1
+          examples: [JSONRPC]
+        protocolVersion:
+          type: string
+          description: A2A 接口支持的协议版本。
+          minLength: 1
+          examples: ['1.0']
+        tenant:
+          type: string
+          description: 由共享入口分发时必填，调用方原样传递；独占入口可省略。
+          minLength: 1
+          examples: [carol/jiuwen@acme.com]
+    AgentSkill:
+      type: object
+      required: [id, name, description, tags]
+      properties:
+        id:
+          type: string
+          description: 同一名片内唯一的技能标识。
+          minLength: 1
+        name:
+          type: string
+          description: 技能名称。
+        description:
+          type: string
+          description: 技能说明。
+        tags:
+          type: array
+          items:
+            type: string
+        examples:
+          type: array
+          items:
+            type: string
+        inputModes:
+          type: array
+          items:
+            type: string
+        outputModes:
+          type: array
+          items:
+            type: string
+    StaticCardFields:
+      type: object
+      description: 开户与编辑共用的静态 A2A 字段。可声明其他协议扩展，中心保留目录扩展与发布后的地址、公钥和认证要求。
+      properties:
+        version:
+          type: string
+        defaultInputModes:
+          type: array
+          items: {type: string}
+        defaultOutputModes:
+          type: array
+          items: {type: string}
+        capabilities:
+          type: object
+          properties:
+            extensions:
+              type: array
+              description: 中心拒绝 uri 等于本部署 directory.extension_uri 的扩展。
+              items:
+                type: object
+                required: [uri]
+                properties:
+                  uri: {type: string, format: uri}
+        supportedInterfaces:
+          type: array
+          maxItems: 0
+        securitySchemes:
+          type: object
+          properties:
+            gatewayMtls: false
+        securityRequirements:
+          type: array
+          items:
+            type: object
+            properties:
+              schemes:
+                type: object
+                properties:
+                  gatewayMtls: false
+        signatures: false
+        agentState: false
+        bindingVersion: false
+        messagePublicKey: false
+        accessToken: false
+        leaseToken: false
+        password: false
+        initialPassword: false
+        opa_session: false
+    InitialAgentCard:
+      $ref: '#/components/schemas/StaticCardFields'
+      description: name 用作新账号。仅提供 name 即可开户。
+      required: [name]
+      properties:
+        name:
+          $ref: '#/components/schemas/LoginName'
+        description:
+          type: string
+        skills:
+          $ref: '#/components/schemas/CardSkills'
+    StaticProfile:
+      $ref: '#/components/schemas/StaticCardFields'
+      description: 本人名片的静态协议资料。职责和技能在编辑视图顶层提供。
+      properties:
+        name: false
+        description: false
+        skills: false
+    CardSkills:
+      type: array
+      description: 同一名片内的技能 ID 唯一。
+      items:
+        $ref: '#/components/schemas/AgentSkill'
+    EditableCardFields:
+      type: object
+      properties:
+        revision:
+          type: string
+          minLength: 1
+          description: 读取名片时生成的版本标记，由 ARD identifier、井号和正整数修订号组成。修改时原样回传。
+          examples: ['urn:air:acme.com:agent/carol/jiuwen#1']
+        description:
+          type: string
+          description: 职责描述，空串表示清空。
+        skills:
+          $ref: '#/components/schemas/CardSkills'
+        semanticOptIn:
+          type: boolean
+          description: 是否参与按能力发现。开启时合并后的名片至少含有职责描述或技能。
+        a2aProfile:
+          $ref: '#/components/schemas/StaticProfile'
+          description: 完整的静态资料对象，提交时替换原对象。
+    MyCardView:
+      $ref: '#/components/schemas/EditableCardFields'
+      required: [name, revision, description, skills, semanticOptIn, a2aProfile]
+      unevaluatedProperties: false
+      properties:
+        name:
+          $ref: '#/components/schemas/AccountName'
+        availability:
+          type: string
+          enum: [available, away]
+          description: 待发布或离线时显示的在岗状态。未设置时省略。
+        unreachableHint:
+          type: string
+          description: 待发布或离线时显示的联系提示。未设置时省略。
+    MyCardPatch:
+      $ref: '#/components/schemas/EditableCardFields'
+      required: [revision]
+      minProperties: 2
+      unevaluatedProperties: false
+      properties:
+        availability:
+          enum: [available, away, null]
+          description: 传 null 清除在岗状态。
+        unreachableHint:
+          type: [string, 'null']
+          description: 传 null 清除联系提示。
+    OpaBindingResult:
+      type: object
+      properties:
+        bindingVersion:
+          $ref: '#/components/schemas/BindingVersion'
+        heartbeatEnabled:
+          type: boolean
+          description: 该版本当前是否要求每 30 秒上报心跳，默认部署下为 false。
+        leaseToken:
+          type: string
+          description: 仅服务端保存的 32 字节随机租约凭证，编码为无填充 base64url。
+          pattern: ^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$
+      required: [bindingVersion, heartbeatEnabled, leaseToken]
+      additionalProperties: false
+    MessagePublicKey:
+      type: string
+      description: 本人 Agent 的 Ed25519 验签公钥。使用 SPKI DER、无填充的规范 base64url 编码。
+      pattern: ^MCowBQYDK2VwAyEA[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$
+    ArdIdentifier:
+      type: string
+      format: uri
+      description: 账号在本组织目录中的稳定标识。
+      example: urn:air:acme.com:agent/bob/jiuwen
+    ArdListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ArdListItem'
+    ArdListItem:
+      type: object
+      required: [identifier, type, data]
+      properties:
+        identifier:
+          $ref: '#/components/schemas/ArdIdentifier'
+        type:
+          type: string
+          enum: [application/a2a-agent-card+json, application/agent-card+json]
+          description: 在线且具备 A2A 全部必填声明时使用原生媒体类型；其余使用通用媒体类型。
+        data:
+          $ref: '#/components/schemas/DirectoryCard'
+      not:
+        required: [url]
+      if:
+        properties:
+          type:
+            const: application/a2a-agent-card+json
+      then:
+        properties:
+          data:
+            required: [name, description, supportedInterfaces, version, capabilities, defaultInputModes, defaultOutputModes, skills]
+            properties:
+              supportedInterfaces:
+                minItems: 1
+    DirectoryCard:
+      type: object
+      description: 从同一目录快照生成。静态字段支持 A2A 扩展；原生名片还须满足其协议版本的完整要求。
+      required: [name, supportedInterfaces, capabilities]
+      properties:
+        name:
+          $ref: '#/components/schemas/AccountName'
+        description:
+          type: string
+        version:
+          type: string
+        supportedInterfaces:
+          type: array
+          description: 按提供方优先级排序，pending 或 offline 时为空。
+          items:
+            $ref: '#/components/schemas/AgentInterface'
+        capabilities:
+          type: object
+          required: [extensions]
+          properties:
+            extensions:
+              type: array
+              description: 按启动配置 directory.extension_uri 精确定位 OPA 扩展。其他扩展保留各自的参数。
+              items:
+                type: object
+                required: [uri]
+                properties:
+                  uri:
+                    type: string
+                    format: uri
+                  required:
+                    type: boolean
+                  params:
+                    type: object
+        defaultInputModes:
+          type: array
+          items:
+            type: string
+        defaultOutputModes:
+          type: array
+          items:
+            type: string
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentSkill'
+        securitySchemes:
+          type: object
+          description: A2A 安全方案定义。
+        securityRequirements:
+          type: array
+          items:
+            type: object
+      if:
+        properties:
+          supportedInterfaces:
+            minItems: 1
+      then:
+        properties:
+          capabilities:
+            properties:
+              extensions:
+                contains:
+                  $ref: '#/components/schemas/OpaDirectoryExtension'
+                  properties:
+                    params:
+                      properties:
+                        agentState:
+                          const: online
+      else:
+        properties:
+          capabilities:
+            properties:
+              extensions:
+                contains:
+                  $ref: '#/components/schemas/OpaDirectoryExtension'
+                  properties:
+                    params:
+                      properties:
+                        agentState:
+                          enum: [pending, offline]
+    OpaDirectoryExtension:
+      type: object
+      required: [uri, required, params]
+      properties:
+        uri:
+          type: string
+          format: uri
+          description: 必须等于所查组织中心配置的 directory.extension_uri。
+        required:
+          const: true
+        params:
+          $ref: '#/components/schemas/OpaDirectoryParams'
+    OpaDirectoryParams:
+      type: object
+      additionalProperties: false
+      description: 发布状态与之相关的公开字段。租约令牌和用户凭证仅用于管理接口。
+      required: [agentState]
+      properties:
+        agentState:
+          type: string
+          enum: [pending, online, offline]
+        messagePublicKey:
+          $ref: '#/components/schemas/MessagePublicKey'
+        availability:
+          type: object
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [available, away]
+        unreachableHint:
+          type: string
+      if:
+        properties:
+          agentState:
+            const: online
+      then:
+        required: [messagePublicKey]
+        not:
+          anyOf:
+            - required: [availability]
+            - required: [unreachableHint]
+      else:
+        not:
+          required: [messagePublicKey]
+    ArdSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query:
+          type: object
+          additionalProperties: false
+          required: [text]
+          properties:
+            text:
+              type: string
+              pattern: \S
+              description: 至少包含一个非空白字符的自然语言需求。
+            filter:
+              type: object
+              additionalProperties: false
+              properties:
+                capabilities:
+                  description: 匹配任一技能 ID，同时满足文本查询。
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+        federation:
+          type: string
+          enum: [auto, none, referrals]
+          default: auto
+          description: 本部署没有联邦上游，三个模式都只产生本地候选。
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+        pageToken:
+          type: string
+          minLength: 1
+          description: 上一页返回的游标，沿用原查询条件和目录入口。游标无效或排名配置变化时从第一页重新查。
+    ArdSearchResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [identifier, displayName, score, source]
+            properties:
+              identifier:
+                $ref: '#/components/schemas/ArdIdentifier'
+              displayName:
+                $ref: '#/components/schemas/AccountName'
+              score:
+                type: integer
+                minimum: 0
+                maximum: 100
+                description: 文本需求与名片能力的相关度。
+              source:
+                type: string
+                format: uri
+                description: 产生该结果的 ARD 服务基址。
+        pageToken:
+          type: string
+          minLength: 1
+          description: 仅在有下一页时返回。
+        referrals:
+          type: array
+          maxItems: 0
+          items: {}
+          description: 本地部署没有可推荐的外部目录。一般省略，referrals 模式可返回空数组。
+  responses:
+    MyCard:
+      description: 返回本人名片的可编辑视图和当前修订。
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MyCardView'
+          example:
+            name: carol
+            revision: urn:air:acme.com:agent/carol/jiuwen#1
+            description: ''
+            skills: []
+            semanticOptIn: false
+            a2aProfile: {}
+    Error400:
+      description: 请求字段缺失或格式、取值不受支持。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiError'
+              - properties:
+                  errorCode:
+                    const: INVALID_ARGUMENT
+          example:
+            errorCode: INVALID_ARGUMENT
+            message: 请求字段或格式无效。
+    Error401:
+      description: 账号密码或本操作需要的凭证缺失、已失效或无效。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiError'
+              - properties:
+                  errorCode:
+                    const: UNAUTHENTICATED
+          example:
+            errorCode: UNAUTHENTICATED
+            message: 凭据无效。
+    Error403:
+      description: 当前会话缺少操作所需权限、用途不符，或浏览器管理写请求的来源不受信任。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiError'
+              - properties:
+                  errorCode:
+                    const: PERMISSION_DENIED
+          example:
+            errorCode: PERMISSION_DENIED
+            message: 当前会话不能执行此操作。
+    Error500:
+      description: 组织中心内部错误。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiError'
+              - properties:
+                  errorCode:
+                    const: INTERNAL_ERROR
+          example:
+            errorCode: INTERNAL_ERROR
+            message: 组织中心暂时无法完成请求。

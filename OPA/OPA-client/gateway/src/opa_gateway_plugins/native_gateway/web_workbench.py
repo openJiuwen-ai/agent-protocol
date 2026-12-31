@@ -1,11 +1,15 @@
 """Account-scoped Workbench RPC over the existing authenticated Web channel."""
 
 import asyncio
+import os
+from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 
+from opa_service.secretary_permissions import read_object
 from opa_service.state_store import SKILL_TOOLS
 
+from ..calendars.agenda_reader import calendar_month
 from .web_secretary import WebSecretaryView, _message, _session
 
 
@@ -81,14 +85,25 @@ class Workbench:
         if operation == "secretary":
             return await asyncio.to_thread(self._secretary, uid, data)
         if operation == "calendar":
-            from .owner_views import month_view
-            principal = getattr(self.service, "principal", None)
-            if not principal or principal.username != owner or set(data) != {"month"}:
-                raise PermissionError("calendar requires a verified owner")
-            result = await month_view(principal, data["month"])
-            if not result["configured"]:
+            if getattr(self.service, "principal", None) is not None or os.getenv("OPA_WORKSPACE_HOME"):
+                # Legacy sessions without an authenticated revision cannot open a workspace.
+                from .owner_views import month_view
+                principal = getattr(self.service, "principal", None)
+                if not principal or principal.username != owner or set(data) != {"month"}:
+                    raise PermissionError("calendar requires a verified owner")
+                result = await month_view(principal, data["month"])
+                if not result["configured"]:
+                    raise ValueError("Missing calendar")
+                return result
+            directory = host.calendar if host else None
+            if directory is None and os.getenv("OPA_SECRETARY_OWNER") == owner and os.getenv("OPA_SECRETARY_PERMISSIONS"):
+                path = Path(os.environ["OPA_SECRETARY_PERMISSIONS"])
+                configured = read_object(path)["workspaces"].get(owner)
+                if configured:
+                    directory = (path.parent / configured).resolve()
+            if not directory:
                 raise ValueError("Missing calendar")
-            return result
+            return {"events": await asyncio.to_thread(calendar_month, directory, owner, data.get("month"))}
         if operation == "book" and host:
             return await host.start_booking(data)
         raise PermissionError

@@ -280,10 +280,10 @@ resources:
 python -m pytest -q tests/test_skill_sources.py ../tests/test_dependencies.py
 ```
 
-跨端检查使用已配置两端依赖的测试环境，生产运行包仍然分开。使用源码时，把 `OPA_HOST_ROOT` 设为 JiuwenSwarm 检出根目录，`OPA_GATEWAY_ROOT` 设为业务 Gateway 检出根目录。另将 `OPA_SERVICE_ROOT`、`OPA_COMMUNICATION_ROOT` 分别设为包含 `src/` 的服务和通信包根目录。以下为 macOS 和 Linux 示例。
+跨端检查使用已配置两端依赖的测试环境，生产运行包仍然分开。使用源码时，把 `OPA_HOST_ROOT` 设为 JiuwenSwarm 检出根目录，`OPA_GATEWAY_ROOT` 设为业务 Gateway 检出根目录。下面是 macOS 和 Linux 下的示例。
 
 ```sh
-export PYTHONPATH="$PWD/src:$PWD/../common/src:$PWD/../gateway/src:${OPA_SERVICE_ROOT:?}/src:${OPA_COMMUNICATION_ROOT:?}/src:${OPA_HOST_ROOT:?}:${OPA_GATEWAY_ROOT:?}${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD/src:$PWD/../common/src:$PWD/../gateway/src:$PWD/../../OPA-service/src:${OPA_HOST_ROOT:?}:${OPA_GATEWAY_ROOT:?}${PYTHONPATH:+:$PYTHONPATH}"
 python -m pytest -q ../tests/collaboration/test_manual_disclosure.py ../tests/collaboration/test_followup_evidence.py
 python -m pytest -q ../tests/collaboration/test_continuation.py ../tests/collaboration/test_workspace_permissions.py
 ```

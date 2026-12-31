@@ -160,20 +160,56 @@ class PersonalService(CoreAdapter):
         key = self.directory.ids[principal.agent, card]
         candidate.publication = version
         profile = _reception(candidate, principal, card)
+        with self._replace_reception(candidate.path, candidate.config["policy_refs"], version, {key: profile}):
+            yield
+
+    def reset_workspace(self, version):
+        """Unpublish only this principal's Web copy. Keep files and historical records."""
+        from contextlib import ExitStack
+        from .. import workspace
+        from ..workspace.policy_file import PolicyFileError
+        from ..workspace.setup import local_copy
+
+        rt, p = self.runtime, self.expected
+        setup = rt.config.get("workspace_setup")
+        if (not setup or rt.config.get("account_file") or not rt.config.get("web_account_login")
+                or rt.service is not self or rt.policies.config is not rt.service_config
+                or rt.hook.policies is not rt.policies or self.core.profiles.get(self.address) is not self._profiles):
+            raise PermissionError("not a local Web account")
+        if self.host.turns or rt.sessions.running or rt.sessions.creating.locked():
+            raise PolicyFileError("reset_busy")
+        # Roll back the shared policy objects too if the SQLite commit fails.
+        with ExitStack() as stack, workspace.database(True) as db:
+            plan = workspace.binding(p, db)
+            workspace.require(plan and version == plan["version"] and local_copy(setup, p, plan))
+            workspace.require(bool(plan.get("policy_ref")) == bool(rt.service_config["policy_refs"].get(p.agent)))
+            if plan.get("scope_policy"):
+                workspace.require(rt.policies.publication == version)
+            path, refs, _ = account_policy(rt.config, self.address, p.user_revision, Path(rt.state.path).parent.resolve())
+            db.execute("DELETE FROM publication WHERE id=?", (workspace.identity(p),))
+            stack.enter_context(self._replace_reception(path, {p.agent: refs}, None, {}))
+
+    @contextmanager
+    def _replace_reception(self, path, refs, version, profiles):
+        rt = self.runtime
+        config, policies = rt.service_config, rt.policies
+        old_profiles, old_version = self._profiles.copy(), policies.publication
         old_refs, old_path = config["policy_refs"], policies.path
         old_file, old_disclosure = rt.config["policy_file"], config["disclosure_policy_ref"]
         try:
             # All readers share the same Policies and config objects. The Core
             # profile map belongs to this adapter and is shared with GatewayBridge.
-            config["policy_refs"] = candidate.config["policy_refs"]
-            config["disclosure_policy_ref"] = rt.config["policy_file"] = str(candidate.path)
-            policies.path = candidate.path
+            config["policy_refs"] = refs
+            config["disclosure_policy_ref"] = rt.config["policy_file"] = str(path)
+            policies.path = path
             policies.publication = version
-            self._profiles[key] = profile
+            self._profiles.clear()
+            self._profiles.update(profiles)
             yield
         except BaseException:
-            self._profiles.pop(key, None)
-            policies.publication = None
+            self._profiles.clear()
+            self._profiles.update(old_profiles)
+            policies.publication = old_version
             policies.path = old_path
             config["policy_refs"] = old_refs
             config["disclosure_policy_ref"], rt.config["policy_file"] = old_disclosure, old_file

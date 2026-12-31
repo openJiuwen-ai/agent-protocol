@@ -1,0 +1,465 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opa.example/schemas/opa-tools.schema.json",
+  "title": "OPA collaboration service inputs",
+  "$defs": {
+    "FindToolParams": {
+      "type": "object",
+      "properties": {
+        "exact_match": {
+          "$ref": "#/$defs/CenterFindRequest/properties/exact_match"
+        },
+        "intent": {
+          "$ref": "#/$defs/CenterFindRequest/properties/intent"
+        },
+        "limit": {
+          "$ref": "#/$defs/CenterFindRequest/properties/limit"
+        },
+        "cursor": {
+          "$ref": "#/$defs/CenterFindRequest/properties/cursor"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "exact_match"
+          ]
+        },
+        {
+          "required": [
+            "intent"
+          ]
+        }
+      ]
+    },
+    "SendToolParams": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "$ref": "opa-message-v2.schema.json#/$defs/AgentAddress"
+        },
+        "parts": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "opa-message-v2.schema.json#/$defs/Part"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "task": {
+          "$ref": "opa-message-v2.schema.json#/$defs/TaskId"
+        },
+        "ext": {
+          "type": "object"
+        },
+        "note": {
+          "type": "string"
+        },
+        "allow_forward": {
+          "type": "boolean",
+          "default": true
+        },
+        "valid_until": {
+          "$ref": "opa-message-v2.schema.json#/$defs/Rfc3339DateTime"
+        },
+        "profile_id": {
+          "$ref": "opa-message-v2.schema.json#/$defs/ProfileId"
+        }
+      },
+      "required": [
+        "to",
+        "parts"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "task"
+          ]
+        },
+        {
+          "required": [
+            "profile_id"
+          ]
+        }
+      ]
+    },
+    "ReplyToolParams": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "opa-message-v2.schema.json#/$defs/Part"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "type": {
+          "enum": [
+            "ask",
+            "final"
+          ],
+          "default": "final"
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "$ref": "opa-message-v2.schema.json#/$defs/Message/properties/missing/items"
+          }
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "ask"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "missing": false
+        }
+      }
+    },
+    "NotifyToolParams": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "notice",
+            "ask",
+            "confirm"
+          ]
+        },
+        "content": {
+          "type": "string"
+        },
+        "outbound": {
+          "type": "object",
+          "properties": {
+            "to": {
+              "$ref": "opa-message-v2.schema.json#/$defs/AgentAddress"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "opa-message-v2.schema.json#/$defs/Part"
+              },
+              "minItems": 1
+            },
+            "profile_id": {
+              "$ref": "opa-message-v2.schema.json#/$defs/ProfileId"
+            }
+          },
+          "required": [
+            "to",
+            "parts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "type": {
+            "const": "confirm"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "outbound"
+        ]
+      },
+      "else": {
+        "properties": {
+          "outbound": false
+        }
+      }
+    },
+    "TaskToolParams": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "opa-message-v2.schema.json#/$defs/TaskId"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "cursor": [
+          "task"
+        ]
+      }
+    },
+    "CloseToolParams": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "$ref": "opa-message-v2.schema.json#/$defs/AgentAddress"
+        },
+        "profile_id": {
+          "$ref": "opa-message-v2.schema.json#/$defs/ProfileId"
+        }
+      },
+      "required": [
+        "to",
+        "profile_id"
+      ],
+      "additionalProperties": false
+    },
+    "OwnerActionParams": {
+      "type": "object",
+      "properties": {
+        "interaction_id": {
+          "$ref": "opa-message-v2.schema.json#/$defs/ConfirmId"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "approve",
+            "decline"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "once",
+            "session"
+          ]
+        }
+      },
+      "required": [
+        "interaction_id"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "answer"
+          ]
+        },
+        {
+          "required": [
+            "decision"
+          ]
+        }
+      ],
+      "dependentSchemas": {
+        "scope": {
+          "required": [
+            "decision"
+          ],
+          "properties": {
+            "decision": {
+              "const": "approve"
+            }
+          }
+        }
+      }
+    },
+    "ClientToolEvent": {
+      "type": "object",
+      "properties": {
+        "event_type": {
+          "const": "chat.client_tool_request"
+        },
+        "source": {
+          "const": "client_tool_interrupt"
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interrupt_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "client_tool": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "event_type",
+        "source",
+        "request_id",
+        "interrupt_id",
+        "tool_name",
+        "arguments",
+        "client_tool"
+      ],
+      "additionalProperties": false
+    },
+    "ClientToolResumeParams": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "const": "client_tool_interrupt"
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "interrupt_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "text"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "is_error": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "content",
+                  "is_error"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "request_id",
+              "interrupt_id",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "source",
+        "answers"
+      ],
+      "additionalProperties": false
+    },
+    "CenterFindRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "按发现条件或规范 Agent ID 查询，可附分页参数。",
+      "oneOf": [
+        {
+          "required": [
+            "agent_id"
+          ],
+          "properties": {
+            "exact_match": false,
+            "intent": false
+          }
+        },
+        {
+          "properties": {
+            "agent_id": false
+          },
+          "anyOf": [
+            {
+              "required": [
+                "exact_match"
+              ]
+            },
+            {
+              "required": [
+                "intent"
+              ]
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/CenterAgentAddress",
+          "description": "仅按该规范地址精确查询。沿用目录可见性和有效在线租约规则，跳过意图排序。返回该 Agent 可见的在线名片。"
+        },
+        "exact_match": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "规范账号、名片显示名称、简介或技能字段中至少一处精确命中。"
+        },
+        "intent": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "按名片名称、简介和技能与自然语言意图的语义相似度排序。"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 5
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "上页的 next_cursor，绑定调用者、查询条件和目录版本，失效时重新查询。"
+        }
+      }
+    },
+    "CenterAgentAddress": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+/[a-z0-9-]+@[a-z0-9.-]+$"
+    }
+  }
+}

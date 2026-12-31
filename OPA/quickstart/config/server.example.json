@@ -1,0 +1,6 @@
+{
+  "organization": "opa-ioa.com",
+  "organization_center_url": "https://opa-ioa.com:9000/opa/v1/center",
+  "relay_url": "wss://opa-ioa.com:9001/opa/v1/relay",
+  "ca_file": null
+}

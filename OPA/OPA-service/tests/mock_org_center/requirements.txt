@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+PyYAML
+jsonschema
+httpx

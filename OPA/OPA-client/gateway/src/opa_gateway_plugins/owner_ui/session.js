@@ -303,6 +303,40 @@
       refresh();
     });
   };
+  let resetVersion = null;
+  const askReset = $("#askResetWorkspace"), confirmReset = $("#confirmResetWorkspace");
+  function showResetReview(show) {
+    askReset.hidden = show;
+    $("#workspaceResetReview").hidden = !show;
+  }
+  askReset.onclick = () => {
+    showResetReview(true);
+    $("#cancelResetWorkspace").focus();
+  };
+  $("#cancelResetWorkspace").onclick = () => {
+    showResetReview(false);
+    askReset.focus();
+  };
+  confirmReset.onclick = async () => {
+    if (!resetVersion || busy || confirmReset.disabled) return;
+    const version = resetVersion, owner = epoch;
+    busy = confirmReset.disabled = $("#cancelResetWorkspace").disabled = true;
+    setupNotice("正在解除工作目录绑定…");
+    try {
+      const data = await request("opa.session.workspace", {action:"reset", epoch, version});
+      if (owner !== epoch) return;
+      render(data);
+      setupNotice("已解除绑定，原文件已保留。请选择新的工作目录，绑定后请新建 Work 会话。", "success");
+      $("#chooseWorkspace").focus();
+    } catch (error) {
+      showResetReview(false);
+      setupNotice(error.message === "reset_busy"
+        ? "当前有任务正在处理，请等任务结束后再重置。"
+        : "未能确认重置结果，请核对当前账号和绑定状态。", "error");
+    } finally {
+      busy = confirmReset.disabled = $("#cancelResetWorkspace").disabled = false;
+    }
+  };
   function render(data) {
     const next = Object.hasOwn(labels, data?.state) ? data.state : "disconnected";
     const ownerChanged = !!data && epoch !== data.epoch;
@@ -339,6 +373,10 @@
         (data.policyConfigured ? " · 接待策略已启用" : " · 尚未配置接待策略");
     }
     const setup = data?.workspaceSetup === true && state === "online";
+    const version = state === "online" && data?.workspaceBound ? data.workspaceResetVersion : null;
+    if (ownerChanged || resetVersion !== version) showResetReview(false);
+    resetVersion = version;
+    $("#workspaceReset").hidden = !version;
     if (ownerChanged || !signedIn) resetWorkspace();
     if (setup) cards = data.profiles || [];
     $("#workspaceSetup").hidden = !setup;

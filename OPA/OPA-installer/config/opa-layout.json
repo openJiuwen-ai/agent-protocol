@@ -1,0 +1,9 @@
+{
+  "service": "OPA-service",
+  "common": "OPA-client/common",
+  "gateway": "OPA-client/gateway",
+  "worker": "OPA-client/worker",
+  "host": "quickstart",
+  "ca": "OPA-center/deploy/opa-ioa-ca.crt",
+  "examples": "examples"
+}

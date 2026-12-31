@@ -9,7 +9,6 @@ requires-python = ">=3.11"
 dependencies = [
     "openjiuwen-opa-tool-common==0.1.0",
     "openjiuwen-opa-service==0.1.0",
-    "new-opa-communication==0.1.0",
     "cryptography>=41",
     "quickjs-ng==0.18.0.2",
     "jsonschema>=4.18",

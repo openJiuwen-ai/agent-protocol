@@ -6,7 +6,7 @@ from base64 import urlsafe_b64decode
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
-from opa_peer.errors import OPAError, RPCError, Undelivered
+from opa_service.communication.errors import OPAError, RPCError, Undelivered
 
 from opa_service.relay import RelayRoute, binding_address
 from opa_service.core.ports import ConversationClosed, NotDelivered, permitted

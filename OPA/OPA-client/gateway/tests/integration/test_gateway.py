@@ -15,6 +15,7 @@ from e2a.agent_models import AgentResponse, AgentResponseChunk
 
 from opa_service.relay import BINDING
 from opa_service.state_store import OPAStateStore
+from .host import REQUIRES_6FE
 from fixtures.network import certificate
 
 
@@ -102,6 +103,7 @@ class Agent:
 
 
 @pytest.mark.asyncio
+@REQUIRES_6FE
 @pytest.mark.parametrize("approval", [None, "confirm", "allow_once", "reject", "restart_permission", "restart_confirm",
                                     "restart_notify", "restart_missing", "restart_decided", "restart_inflight", "session", "restart_repeat"])
 async def test_gateway_compat_pair(tmp_path, monkeypatch, approval):
@@ -398,6 +400,7 @@ async def test_gateway_compat_pair(tmp_path, monkeypatch, approval):
 
 
 @pytest.mark.asyncio
+@REQUIRES_6FE
 async def test_shared_gateway_isolates_connections_workspaces_and_permission_keys(tmp_path, monkeypatch):
     from opa_gateway_plugins.native_gateway import host_client
     from opa_gateway_plugins.gateway import GatewayBridge
@@ -447,6 +450,7 @@ async def test_shared_gateway_isolates_connections_workspaces_and_permission_key
 
 
 @pytest.mark.asyncio
+@REQUIRES_6FE
 async def test_owner_session_close_requires_verified_successful_deletion():
     from opa_gateway_plugins.native_gateway.client import OwnerClient
 

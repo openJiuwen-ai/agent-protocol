@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from .host import REQUIRES_LEGACY_CHANNELS
+
 from opa_gateway_plugins.native_gateway.secretary_view import PREFIX
 from opa_service.state_store import OPAStateStore
 from opa_gateway_plugins.native_gateway.web_secretary import PROJECT, WebSecretaryView
@@ -96,6 +98,25 @@ async def test_no_tui_fallback_or_cross_account_reads(web, principal):
 
 
 @pytest.mark.asyncio
+@REQUIRES_LEGACY_CHANNELS
+async def test_web_dispatch_rejects_writes_before_agent_callback(web):
+    from agent_gateway.channel_manager.web.invoke import dispatch_web_request
+
+    view, peer, channel = web
+    channel.opa_web_secretary = view
+    channel._on_message_cb = AsyncMock(return_value=True)
+    for method, params in [
+        ("chat.send", {"session_id": PREFIX + "t1"}), ("session.delete", {"session_id": PREFIX + "t1"}),
+        ("session.rename", {"session_id": PREFIX + "t1"}), ("project.remove", {"project_id": PROJECT}),
+        ("session.archive", {"session_ids": [PREFIX + "t1"]}),
+    ]:
+        await dispatch_web_request(channel, method=method, params=params, request_id="r", outbound=peer,
+                                   session_id=params.get("session_id", "generated"), user_message=SimpleNamespace(metadata={}))
+        assert channel.send_response.await_args.kwargs["code"] == "FORBIDDEN"
+    channel._on_message_cb.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_new_messages_do_not_shift_the_next_page(web):
     view, peer, channel = web
     sid = PREFIX + "t1"
@@ -142,3 +163,16 @@ async def test_store_failure_preserves_native_sidebar_and_denies_history(web, mo
     assert channel.send_response.await_args.kwargs["code"] == "INTERNAL_ERROR"
     assert "private" not in str(channel.send_response.await_args)
     channel.send_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@REQUIRES_LEGACY_CHANNELS
+async def test_opa_ack_cannot_be_forwarded_from_web(web):
+    from agent_gateway.channel_manager.web.invoke import dispatch_web_request
+
+    _, peer, channel = web
+    channel._on_message_cb = AsyncMock()
+    await dispatch_web_request(channel, method="opa.call.ack", params={}, request_id="r", outbound=peer,
+                               session_id="session", user_message=SimpleNamespace(metadata={}))
+    assert channel.send_response.await_args.kwargs["code"] == "FORBIDDEN"
+    channel._on_message_cb.assert_not_awaited()

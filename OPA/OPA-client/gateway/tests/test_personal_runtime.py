@@ -164,6 +164,56 @@ async def test_owner_only_binding_without_policy(browser, choice, resource):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("browser", ["setup"], indirect=True)
+@pytest.mark.parametrize("policy", [False, True])
+async def test_reset_web_copy(browser, policy, monkeypatch):
+    web, rpc = browser.web, browser.rpc
+    await web.login("alice", "dummy", browser.peer)
+    name = "opa.session.workspace"
+    fields = dict(epoch=web.epoch, choice="budget-qa/bob", card="alice-card" if policy else "",
+                  policy=personal_policy() if policy else "")
+
+    async def bind():
+        preview = (await rpc(name, action="preview", **fields))["payload"]
+        return (await rpc(name, action="bind", approval=preview["approval"], **fields))["payload"]
+
+    folder = Path((await bind())["folder"])
+    await web.logout()
+    await web.login("alice", "dummy", browser.peer)
+    current = web.current
+    version = web.status()["workspaceResetVersion"]
+    reset = dict(action="reset", version=version, epoch=web.epoch)
+    for extra in (dict(epoch="old"), dict(version="old"), dict(username="bob")):
+        assert not (await rpc(name, **(reset | extra)))["ok"]
+    async with current.sessions.creating:
+        assert (await rpc(name, **reset))["payload"]["reason"] == "reset_busy"
+    original = workspace.database
+
+    @contextmanager
+    def fail_commit(write=False):
+        with original(write) as db:
+            yield db
+            if write:
+                raise OSError("commit failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workspace, "database", fail_commit)
+        assert not (await rpc(name, **reset))["ok"]
+    assert web.status()["workspaceResetVersion"] == version
+    assert bool(current.service._profiles) == policy
+    assert (await rpc(name, **reset))["payload"]["workspaceSetup"]
+    assert web.current is current and web.epoch != reset["epoch"]
+    assert not current.service._profiles and not web.status()["policyConfigured"]
+    assert current.policies._read() == {"profiles": {}}
+    assert (folder / "workspace.yaml").is_file()
+    fields["epoch"] = web.epoch
+    assert Path((await bind())["folder"]) != folder
+    reset["epoch"] = web.epoch
+    assert not (await rpc(name, **reset))["ok"]
+    assert web.status()["workspaceBound"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("browser", ["setup"], indirect=True)
 async def test_first_publication_through_authorized_window(browser, tmp_path):
     web, rpc = browser.web, browser.rpc
     name = "opa.session.workspace"
@@ -527,6 +577,16 @@ async def test_workspace_file_picker_in_sandboxed_chrome(browser, tmp_path):
             assert browser.logins == before
             await ui.locator('[data-tab="calendar"]').click()
             await pw.expect(ui.locator("#summary")).to_contain_text("本月 0 项")
+            await ui.locator('[data-tab="account"]').click()
+            await ui.locator("#askResetWorkspace").click()
+            await ui.locator("#cancelResetWorkspace").click()
+            assert browser.web.status()["workspaceBound"]
+            await ui.locator("#askResetWorkspace").click()
+            await ui.locator("#confirmResetWorkspace").click()
+            await pw.expect(ui.locator("#workspaceResult")).to_contain_text("原文件已保留")
+            await pw.expect(ui.locator("#askResetWorkspace")).to_be_hidden()
+            await configure("alice")
+            assert not browser.web.status()["workspaceBound"]
             assert not errors
         finally:
             await chrome.close()
@@ -741,12 +801,25 @@ async def test_center_routes_and_card_identity(browser):
 
 
 @pytest.mark.asyncio
-async def test_personal_web_never_falls_back_to_external_calendar(browser, tmp_path, monkeypatch):
+async def test_personal_web_preserves_external_calendar_provider(browser, tmp_path, monkeypatch):
+    from opa_gateway_plugins import calendars
     monkeypatch.delenv("OPA_WORKSPACE_HOME")
     table = tmp_path / "calendar.json"
     table.write_text(json.dumps({"alice/alice-agent@example.org": dict(
         revision="v1", provider="vendor", connection="calendar-ref")}))
     monkeypatch.setenv("OPA_CALENDAR_BINDINGS", str(table))
-    await browser.web.login("alice", "dummy", browser.peer)
-    data = await browser.rpc("opa.session.view", epoch=browser.web.epoch, view="calendar", month="2026-12")
+    seen = []
+
+    def provider(who, connection):
+        seen.append((who.address, who.revision, connection))
+        return NS(capabilities=frozenset({"month"}), month=AsyncMock(return_value=[]))
+    monkeypatch.setattr(calendars, "entry_points", lambda **kw: [NS(load=lambda: provider)])
+    web = browser.web
+    await web.login("alice", "dummy", browser.peer)
+    data = await browser.rpc("opa.session.view", epoch=web.epoch, view="calendar", month="2026-12")
+    assert data["payload"] == dict(configured=True, provider="vendor", events=[])
+    await web.logout()
+    await web.login("bob", "dummy", browser.peer)
+    data = await browser.rpc("opa.session.view", epoch=web.epoch, view="calendar", month="2026-12")
     assert data["payload"] == {"configured": False}
+    assert seen == [("alice/alice-agent@example.org", "v1", "calendar-ref")]
