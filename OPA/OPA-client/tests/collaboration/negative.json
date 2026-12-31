@@ -1,0 +1,157 @@
+[
+  {
+    "method": "opa_find",
+    "kind": "result",
+    "value": {
+      "cards": [
+        {
+          "name": "孙岚的信贷秘书",
+          "agent": "sunlan-work",
+          "username": "hdsunlan",
+          "display_name": "信贷咨询",
+          "description": "负责北京海淀区信贷业务",
+          "skills": [],
+          "keys": [
+            {
+              "kid": "kb1",
+              "publicKey": "MCowBQYDK2VwAyEAogxOCS9Dh_PMWnTzJ0ytn7l947A8HTLCfnAaK5LUYy8"
+            }
+          ],
+          "route": "r-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "bindingVersion": 1,
+          "expiresAt": "2026-12-21T02:01:30Z"
+        }
+      ]
+    }
+  },
+  {
+    "method": "opa_find",
+    "kind": "params",
+    "value": {
+      "exact_match": " "
+    }
+  },
+  {
+    "method": "opa_send",
+    "kind": "params",
+    "value": {
+      "to": "sunlan-work/jiuwen@bank.example",
+      "cardName": "孙岚的信贷秘书",
+      "parts": [
+        {
+          "type": "text",
+          "text": "测试联调安排在哪天？"
+        }
+      ],
+      "allow_forward": false
+    }
+  },
+  {
+    "method": "opa_send",
+    "kind": "params",
+    "value": {
+      "to": "sunlan-work",
+      "cardName": "孙岚的信贷秘书",
+      "parts": [
+        {
+          "type": "text",
+          "text": "测试联调安排在哪天？"
+        }
+      ],
+      "allow_forward": true
+    }
+  },
+  {
+    "method": "opa_send",
+    "kind": "params",
+    "value": {
+      "to": "sunlan-work",
+      "cardName": "孙岚的信贷秘书",
+      "parts": [
+        {
+          "type": "text",
+          "text": "测试联调安排在哪天？"
+        }
+      ],
+      "allow_forward": false,
+      "profile_id": "old"
+    }
+  },
+  {
+    "method": "opa_reply",
+    "kind": "params",
+    "value": {
+      "type": "final",
+      "content": "周三。",
+      "task": "tsk_001"
+    }
+  },
+  {
+    "method": "opa_reply",
+    "kind": "result",
+    "value": {
+      "receipt": "accepted",
+      "task_state": "working"
+    }
+  },
+  {
+    "method": "opa_task",
+    "kind": "result",
+    "value": {
+      "to": "sunlan-work",
+      "cardName": "孙岚的信贷秘书",
+      "task": "tsk_001",
+      "conversation_state": "open",
+      "state": "completed",
+      "messages": [
+        {
+          "peer_seq": 1,
+          "message": {
+            "id": "msg_002",
+            "kind": "reply",
+            "parts": [
+              {
+                "type": "text",
+                "text": "周三。"
+              }
+            ],
+            "reply_to": "msg_001"
+          }
+        }
+      ],
+      "next_cursor": 1,
+      "more": false,
+      "terminal": false
+    }
+  },
+  {
+    "method": "opa_send",
+    "kind": "result",
+    "value": {
+      "status": "failed",
+      "error": {
+        "reason": "outcome_unknown",
+        "retryable": false
+      },
+      "task": "tsk_001"
+    }
+  },
+  {
+    "method": "opa_send",
+    "kind": "result",
+    "value": {
+      "status": "failed",
+      "error": {
+        "reason": "outcome_unknown",
+        "retryable": true
+      }
+    }
+  },
+  {
+    "method": "opa_task",
+    "kind": "params",
+    "value": {
+      "cursor": 0
+    }
+  }
+]

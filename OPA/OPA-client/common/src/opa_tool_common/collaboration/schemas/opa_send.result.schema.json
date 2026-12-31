@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_send:result",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "pending"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "to": {
+          "$ref": "#/$defs/AgentName"
+        },
+        "phase": {
+          "enum": [
+            "submitted",
+            "working",
+            "waiting"
+          ]
+        },
+        "cardName": {
+          "$ref": "#/$defs/ProfileName"
+        }
+      },
+      "required": [
+        "status",
+        "task",
+        "to",
+        "phase",
+        "cardName"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "needs_input"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "to": {
+          "$ref": "#/$defs/AgentName"
+        },
+        "question": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissingItem"
+          }
+        },
+        "cardName": {
+          "$ref": "#/$defs/ProfileName"
+        }
+      },
+      "required": [
+        "status",
+        "task",
+        "to",
+        "question",
+        "cardName"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "replied"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "to": {
+          "$ref": "#/$defs/AgentName"
+        },
+        "reply": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "reply"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Part"
+              },
+              "minItems": 1
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "parts"
+          ],
+          "additionalProperties": false
+        },
+        "cardName": {
+          "$ref": "#/$defs/ProfileName"
+        }
+      },
+      "required": [
+        "status",
+        "task",
+        "to",
+        "reply",
+        "cardName"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "failed"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "retryable"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "status",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          },
+          "error": {
+            "properties": {
+              "reason": {
+                "const": "outcome_unknown"
+              }
+            }
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "then": {
+        "properties": {
+          "error": {
+            "properties": {
+              "retryable": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "TaskId": {
+      "type": "string",
+      "pattern": "^tsk_[A-Za-z0-9]+$"
+    },
+    "AgentName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(?![\\s\\S])"
+    },
+    "Part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "ProfileName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!\\s)(?![\\s\\S]*[\\x00-\\x1F\\x7F-\\x9F])[\\s\\S]*\\S(?![\\s\\S])",
+      "description": "组织内唯一，NFC 规范化，区分大小写，禁止首尾空白和控制字符。",
+      "examples": [
+        "孙岚的信贷秘书"
+      ]
+    },
+    "MissingItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "required"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "schema": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+:root {
+  color-scheme:light dark;
+  --bg:#fff; --ink:#19283d; --muted:#586b83; --soft:#f4f6fa; --line:#dee5ee;
+  --accent:#245ed0; --good:#087556; --bad:#b43826; --tint:#edf3ff;
+  font:14px/1.55 system-ui,sans-serif;
+}
+@media(prefers-color-scheme:dark) {
+  :root {
+    --bg:#192332; --ink:#eef4ff; --muted:#b2bfd1; --soft:#243248; --line:#374761;
+    --accent:#93baff; --good:#6bddbc; --bad:#ff9e90; --tint:#293f64;
+  }
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:var(--bg); color:var(--ink) }
+main { max-width:520px; margin:10vh auto 0; padding:28px }
+.signed-in main { max-width:1024px; margin:0 auto }
+button,input,select { font:inherit; color:inherit; background:var(--bg); border-radius:9px; border:1px solid var(--line) }
+button { cursor:pointer; padding:7px 14px; white-space:nowrap }
+button:hover { background:var(--soft); color:var(--accent) }
+button:disabled { opacity:.48; cursor:default }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+header,footer,nav,.row { display:flex; align-items:center; gap:10px }
+header,.row { justify-content:space-between }
+h1,h2,p { margin:0; overflow-wrap:anywhere }
+h1 { font-size:23px }
+h2 { font-size:16px }
+small,p,.presence,#badge { font-size:13px; color:var(--muted) }
+#badge::before,.presence::before {
+  content:""; display:inline-block; border-radius:50%; width:7px; height:7px;
+  margin-right:6px; background:currentColor; vertical-align:2px;
+}
+#badge[data-state=online],.presence.on { color:var(--good) }
+.identity { display:grid; gap:12px; margin:20px 0 }
+.signed-in .identity { grid-template-columns:2fr 3fr }
+.identity div {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px;
+  border-radius:12px; background:var(--soft); padding:16px;
+}
+.identity strong { overflow-wrap:anywhere }
+.presence { white-space:nowrap }
+p:not(:empty) { margin:12px 0 }
+input,select { width:100%; padding:11px; margin:8px 0 14px }
+form label { display:block; margin-top:18px }
+footer { margin-top:18px }
+#login,#createAccount,#days [aria-pressed=true] { background:#2259cb; color:white }
+#login,#createAccount { width:100%; padding:11px }
+#registerEntry { text-align:center; color:var(--muted); margin-top:14px }
+#register,#backToLogin { color:var(--accent); border:0; padding:7px }
+#backToLogin { display:block; margin:6px auto }
+#registered { color:var(--good); text-align:center }
+#workspaceSetup { padding:18px; background:var(--soft); border:1px solid var(--line); border-radius:12px }
+#workspaceSetup label { margin-top:12px }
+#workspaceSetup select,#workspacePolicy { display:block; margin-bottom:4px; min-width:0 }
+#workspacePolicy::file-selector-button { cursor:pointer; border:0; border-radius:6px; padding:6px 10px; background:var(--tint); color:var(--accent); margin-right:10px }
+#policyHint { display:block; overflow-wrap:anywhere }
+#previewWorkspace { margin-top:16px }
+#workspaceReview { margin-top:16px; padding:16px; background:var(--bg); border:1px solid var(--line); border-radius:10px }
+#workspaceSetup details { margin:12px 0 }
+#workspaceSetup summary { cursor:pointer }
+#workspaceSetup pre,#workspaceSummary { white-space:pre-wrap; overflow-wrap:anywhere }
+#workspaceSetup pre { max-height:260px; overflow:auto }
+#bindWorkspace { background:#2259cb; color:white }
+#workspaceResult { white-space:pre-wrap }
+#workspaceResult[data-status=error] { color:var(--bad) }
+#workspaceResult[data-status=success] { color:var(--good) }
+.registering main { margin:3vh auto 0; max-width:560px }
+.registering #badge { display:none }
+#registration fieldset { min-width:0; border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:8px 0 20px }
+#registration legend { font-weight:600; padding:0 6px }
+#registration label { margin-top:8px; min-width:0 }
+#registration .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+#registration .publish { display:flex; align-items:center; gap:8px; margin:0 0 4px }
+#publish { width:16px; height:16px; margin:0; accent-color:var(--accent) }
+@media(max-width:480px) {
+  #registration .pair { grid-template-columns:1fr; gap:0 }
+  .registering main { margin-top:0 }
+}
+#error,#logout,#confirm { color:var(--bad) }
+#confirmBox { padding:14px; background:var(--soft); border-radius:12px; margin-top:12px }
+nav { border-bottom:1px solid var(--line); margin-bottom:20px; gap:22px }
+nav button { border:0; border-bottom:3px solid transparent; border-radius:0; padding:10px 4px; color:var(--muted) }
+nav [aria-pressed=true] { color:var(--accent); border-color:var(--accent); font-weight:650 }
+#refresh,#today,#prev,#next { padding:5px 12px; font-size:13px }
+#messages,#events { max-height:max(260px,calc(100dvh - 390px)); overflow:auto; overscroll-behavior:contain }
+#messages { padding-right:6px }
+article { margin:10px 0 16px }
+article div {
+  padding:11px 16px; border-radius:4px 14px 14px; background:var(--soft);
+  white-space:pre-wrap; overflow-wrap:anywhere; margin-top:6px; width:fit-content; max-width:85%;
+}
+article.mine { text-align:right }
+article.mine div { background:var(--tint); margin-left:auto; border-radius:14px 4px 14px 14px; text-align:left }
+#calendarPage { display:grid; grid-template-columns:3fr 2fr; gap:28px; margin-top:16px }
+#weeks,#days { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; text-align:center }
+#weeks { font-size:13px; margin:16px 0 8px; color:var(--muted) }
+#days button { padding:4px 0; height:54px; line-height:18px; border-color:transparent }
+#days button.today { border-color:var(--accent) }
+#days span { display:block; font-size:11px; line-height:14px; color:var(--accent); font-weight:650 }
+#days [aria-pressed=true] span { color:white }
+.agenda { border-left:1px solid var(--line); padding-left:22px; min-width:0 }
+#date { margin:4px 0 14px }
+#events section { border-left:3px solid var(--accent); padding:12px 16px; background:var(--soft);
+  border-radius:0 10px 10px 0; overflow-wrap:anywhere; margin-bottom:10px }
+#events b { display:block; color:var(--accent); font-size:13px; margin-bottom:6px }
+#events p { margin:6px 0 0 }
+@media(max-width:740px) {
+  main { padding:16px }
+  .signed-in .identity,#calendarPage { grid-template-columns:1fr; gap:8px }
+  .identity div { padding:10px }
+  .agenda { border:0; padding:0 }
+  #weeks,#days { gap:2px }
+  #days button { height:42px }
+  #messages { max-height:54dvh }
+  nav { gap:14px }
+  #refresh,#today,#prev,#next { padding:4px 9px }
+}

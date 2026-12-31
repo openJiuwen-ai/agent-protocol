@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openjiuwen-opa-gateway-plugins"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "openjiuwen-opa-tool-common==0.1.0",
+    "openjiuwen-opa-service==0.1.0",
+    "new-opa-communication==0.1.0",
+    "cryptography>=41",
+    "quickjs-ng==0.18.0.2",
+    "jsonschema>=4.18",
+    "PyYAML>=6",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+opa_gateway_plugins = ["gateway_app/extension.yaml", "gateway_opa/extension.yaml", "gateway_v2/manifest.json", "owner_ui/*", "owner_panel.js"]

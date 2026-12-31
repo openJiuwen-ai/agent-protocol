@@ -1,0 +1,1 @@
+"""Native owner plugin resources."""

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_reply:result",
+  "type": "object",
+  "properties": {
+    "receipt": {
+      "enum": [
+        "accepted",
+        "duplicate"
+      ]
+    },
+    "task_state": {
+      "const": "completed"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "receipt",
+    "task_state"
+  ],
+  "$defs": {}
+}

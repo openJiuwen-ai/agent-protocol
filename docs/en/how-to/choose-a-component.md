@@ -38,6 +38,7 @@ How to choose: to gate "an agent executing an operation" with user authorization
 | C++ stack, embedded / high-performance scenarios (Linux / macOS) | MCP C++ SDK, A2A C++ SDK |
 | Python server side (≥ 3.10) | A2X Registry, A4P Python SDK |
 | Linux x86_64 server, Rust ≥ 1.91, Nginx, and Nchan | OPA |
+| Python ≥ 3.11 with JiuwenSwarm and Gateway plugins | [OPA Client](../../../OPA/OPA-client/README.md) |
 | Python ≥ 3.9, LLM gateway / proxy scenarios | IntelliRouter |
 | JVM server side (JDK ≥ 17, Maven ≥ 3.9) | A4P Java SDK |
 | HarmonyOS applications (DevEco Studio 5.0+, API 12) | A4P ArkTS SDK |

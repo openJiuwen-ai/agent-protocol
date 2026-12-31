@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "package_type": "extension",
+  "package": {"id": "gateway.opa", "version": "0.1.0", "domain": "gateway"},
+  "extensions": [
+    {"id": "opa_web", "runtime": "backend", "module": "extension.py"}
+  ],
+  "display": {"name": {"zh": "OPA 秘书", "en": "OPA secretary"}}
+}

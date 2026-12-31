@@ -1,0 +1,6 @@
+id: opa-direct
+name: OPA Protocol
+version: "2.0.0"
+package_type: peer
+requires_sdk: false
+description: OPA protocol, registry identity and trust providers for Gateway peer SDK

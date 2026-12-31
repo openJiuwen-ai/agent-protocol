@@ -1,0 +1,34 @@
+# Template only. Replace the installation paths, Python entry points and references.
+extensions:
+  extension_dirs: /path/to/extensions/applications
+  install_dir: /path/to/extensions/packages
+  gateway:
+    enabled: true
+gateway:
+  agent_client:
+    type: opa
+  opa_local_integration:
+    adapter: extensions_v2
+    mode: collaboration
+    enabled: true
+    agent: bob-agent
+    owner:
+      mode: authenticated
+      identity_mapping:
+        web-user-id: bob-account
+    policy_file: /path/to/examples/meeting/bob/policy.yaml
+    service_factory: replace_with_service_module:create_service
+    verify_isolation: replace_with_host_adapter:verify_isolation
+    service_config:
+      organization: bank.example
+      service_name: jiuwen
+      registry_url: https://registry.bank.example/opa/v1/registry
+      relay_base_url: https://relay.bank.example:9444
+      ca_file: null
+      state_directory: /path/to/private/opa-state
+      state_protection_ref: replace-with-ledger-protection
+      disclosure_policy_ref: replace-with-disclosure-policy
+      key_store_ref: null
+      policy_refs:
+        bob-agent:
+          bob-card: meeting

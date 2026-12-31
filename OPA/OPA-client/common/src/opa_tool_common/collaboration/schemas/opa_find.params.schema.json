@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_find:params",
+  "type": "object",
+  "properties": {
+    "exact_match": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "cursor": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "exact_match"
+  ],
+  "$defs": {}
+}

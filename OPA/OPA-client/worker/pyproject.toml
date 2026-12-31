@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openjiuwen-opa-tool"
+version = "0.1.0"
+description = "OPA tool bridges for E2A owner and secretary sessions"
+requires-python = ">=3.11"
+dependencies = ["openjiuwen-opa-tool-common==0.1.0", "openjiuwen-e2a>=0.3,<0.4", "jsonschema>=4.18", "PyYAML>=6", "httpx>=0.25"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.30,<2"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+opa_tool = ["skills/opa-*/SKILL.md", "skills/extended/opa-*/SKILL.md"]
+"opa_tool.jiuwenswarm.owner" = ["manifest.json"]
+"opa_tool.jiuwenswarm.skill" = ["manifest.json"]
+"opa_tool.jiuwenswarm.collaboration" = ["manifest.json"]
+"opa_tool.jiuwenswarm.agent_extensions.opa_bindings" = ["extension.yaml"]

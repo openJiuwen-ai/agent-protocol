@@ -1,0 +1,10 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.egg-info/
+build/
+dist/
+
+# Local test artifacts
+logs/
+.pytest_cache/

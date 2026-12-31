@@ -1,0 +1,29 @@
+# 本地模板，先替换示例账号和名片。仅供 Gateway 的 policy_file 使用，不发布给模型。
+disclosure:
+  semantic: false
+  deny:
+  - 内部密钥
+  softdeny:
+  - 工资
+send:
+- agent: bob-agent
+  to: alice-agent
+  card: alice-card
+  scope: 核对获准的预算汇总与统计口径。
+  allow_forward: false
+profiles:
+  budget-qa:
+    enabled: true
+    revision: budget-qa-v1
+    restriction_epoch: 1
+    guide: 按当前委托和本人发布的资源办理。未核实的信息不得当作结论。
+    reply:
+    - to: alice-agent/jiuwen@example.invalid
+      types:
+      - ask
+      - final
+      scope: 核对获准的预算汇总与统计口径。
+    resources: {}
+    forward:
+      max_children: 0
+      targets: []

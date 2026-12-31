@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_send:params",
+  "type": "object",
+  "properties": {
+    "to": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(?![\\s\\S])"
+    },
+    "cardName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!\\s)(?![\\s\\S]*[\\x00-\\x1F\\x7F-\\x9F])[\\s\\S]*\\S(?![\\s\\S])",
+      "description": "组织内唯一，NFC 规范化，区分大小写，禁止首尾空白和控制字符。",
+      "examples": [
+        "孙岚的信贷秘书"
+      ]
+    },
+    "parts": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "minItems": 1
+        }
+      ]
+    },
+    "allow_forward": {
+      "const": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "to",
+    "cardName",
+    "parts",
+    "allow_forward"
+  ],
+  "$defs": {}
+}

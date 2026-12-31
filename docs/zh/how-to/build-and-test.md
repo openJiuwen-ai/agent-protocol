@@ -68,9 +68,12 @@ python -m pytest
 ```bash
 python -B -X utf8 OPA-center/docs/check_contracts.py
 python -B OPA-relay/tests/test_contracts.py
+python -m pytest -q OPA-client/worker/tests/test_skill_sources.py OPA-client/tests/test_dependencies.py
 ```
 
 [组织中心的构建和 Rust 测试](../../../OPA/OPA-center/deploy/README.md)仅在服务器执行。[消息转发站](../../../OPA/OPA-relay/README.md)使用 Nginx 与 Nchan 独立部署。
+
+最后一条命令需要 pytest，检查客户端 Skill 和包边界。完整测试需要分别准备宿主与服务依赖，见 [Client 回归测试](../../../OPA/OPA-client/README.md#依赖与回归测试)。
 
 ### A4P Python SDK（`A4P-python-sdk`，Python ≥ 3.10 + uv）
 

@@ -1,0 +1,4 @@
+# Each participant keeps their own calendar and local copy of the calendar engine.
+*/tools/data/
+*/tools/engine/
+__pycache__/

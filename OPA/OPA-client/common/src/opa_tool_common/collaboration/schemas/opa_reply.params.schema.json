@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_reply:params",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "final"
+    },
+    "content": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "minItems": 1
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "content"
+  ],
+  "$defs": {}
+}

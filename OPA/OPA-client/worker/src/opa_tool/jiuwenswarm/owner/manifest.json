@@ -1,0 +1,22 @@
+{
+  "package_type": "plugin",
+  "id": "opa-owner",
+  "name": "OPA Owner Tools",
+  "version": "0.1.0",
+  "description": "OPA directory, messaging and task tools for the owner session.",
+  "metadata": {
+    "plugin_runtime": {
+      "contract_version": 1,
+      "profiles": ["work", "code"],
+      "role_scope": "main",
+      "direct_tools": ["opa_find", "opa_send", "opa_task", "opa_close"]
+    }
+  },
+  "rails": [{"file": "owner.py", "class": "OwnerRail"}],
+  "tools": [
+    {"file": "owner.py", "class": "Find"},
+    {"file": "owner.py", "class": "Send"},
+    {"file": "owner.py", "class": "Task"},
+    {"file": "owner.py", "class": "Close"}
+  ]
+}

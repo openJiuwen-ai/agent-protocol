@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openjiuwen-opa-tool-common"
+version = "0.1.0"
+description = "Shared OPA tool contracts and validation"
+requires-python = ">=3.11"
+dependencies = ["jsonschema>=4.18"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"opa_tool_common.collaboration" = ["schemas/*.json", "errors.json"]

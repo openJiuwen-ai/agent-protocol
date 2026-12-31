@@ -1,0 +1,19 @@
+{
+  "package_type": "plugin", "id": "opa-collaboration-extended", "name": "OPA Collaboration",
+  "version": "0.1.0", "description": "Role bound collaboration",
+  "metadata": {"plugin_runtime": {
+    "contract_version": 1, "profiles": ["work"], "role_scope": "main",
+    "direct_tools": ["workspace_read", "workspace_tool", "opa_find", "opa_send", "opa_task", "opa_reply", "opa_notify", "opa_close",
+                     "secretary_read", "secretary_write", "secretary_command", "secretary_external"]
+  }},
+  "rails": [{"file": "extended.py", "class": "CollaborationRail"}],
+  "tools": [
+    {"file":"extended.py","class":"ResourceRead"}, {"file":"extended.py","class":"ResourceTool"},
+    {"file":"extended.py","class":"Find"}, {"file":"extended.py","class":"Send"},
+    {"file":"extended.py","class":"Task"}, {"file":"extended.py","class":"Reply"},
+    {"file":"extended.py","class":"Notify"}, {"file":"extended.py","class":"Close"},
+    {"file":"extended.py","class":"Read"}, {"file":"extended.py","class":"Write"},
+    {"file":"extended.py","class":"External"},
+    {"file":"extended.py","class":"Command"}
+  ]
+}

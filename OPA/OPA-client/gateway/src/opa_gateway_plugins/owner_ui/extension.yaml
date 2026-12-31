@@ -1,0 +1,13 @@
+id: opa-ui
+name: OPA
+version: "0.1.0"
+package_type: application
+description: OPA local owner dashboard
+requires_sdk: false
+frontend:
+  - id: opa-home
+    nav_key: app:opa
+    title: OPA
+    render_mode: iframe
+    entrypoint: index.html
+    position: 100
