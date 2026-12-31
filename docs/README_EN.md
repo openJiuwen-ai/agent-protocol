@@ -52,7 +52,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 | MCP C++ SDK | [README](../MCP/cpp-sdk/README.md) · [API index](../MCP/cpp-sdk/docs/api/README.md) · [Dependencies](../MCP/cpp-sdk/docs/dependencies.md) |
 | A2A C++ SDK | [README](../A2A/cpp-sdk/README.md) · [API index](../A2A/cpp-sdk/docs/api/README.md) · [Dependencies](../A2A/cpp-sdk/docs/dependencies.md) |
 | A2X Registry | [README](../AgentRegistry/README.md) · [Backend API](../AgentRegistry/docs/backend_api.md) · [Environment variables](../AgentRegistry/docs/environment.md) · [Python client](../AgentRegistry/client/README.md) |
-| OPA | [README](../OPA/README.md) · [Directory design](../OPA/OPA-center/docs/README.md) · [Relay design](../OPA/OPA-relay/docs/README.md) |
+| OPA | [README](../OPA/README.md) · [Collaboration client](../OPA/OPA-client/README.md) · [Workspace examples](../OPA/examples/README.md) · [Directory design](../OPA/OPA-center/docs/README.md) · [Relay design](../OPA/OPA-relay/docs/README.md) |
 | A4P Python SDK | [README](../A4P-python-sdk/README.md) · [Protocol](../A4P-python-sdk/A4P_PROTOCOL.md) · [SDK design](../A4P-python-sdk/A4P_SDK_DESIGN.md) |
 | A4P Java SDK | [README](../A4P-java-sdk/README.md) · [API reference](../A4P-java-sdk/docs/API.md) · [Canonical JSON and signature rules](../A4P-java-sdk/docs/serialization_and_signature_rules.md) |
 | A4P ArkTS SDK | [README](../A4P-arkts-sdk/README.md) |

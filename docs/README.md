@@ -52,7 +52,7 @@
 | MCP C++ SDK | [README](../MCP/cpp-sdk/README.md) · [API 文档](../MCP/cpp-sdk/docs/api/README.md) · [依赖说明](../MCP/cpp-sdk/docs/dependencies.md) |
 | A2A C++ SDK | [README](../A2A/cpp-sdk/README.md) · [API 文档](../A2A/cpp-sdk/docs/api/README.md) · [依赖说明](../A2A/cpp-sdk/docs/dependencies.md) |
 | A2X Registry | [README](../AgentRegistry/README.md) · [后端 API](../AgentRegistry/docs/backend_api.md) · [环境变量](../AgentRegistry/docs/environment.md) · [Python 客户端](../AgentRegistry/client/README.md) |
-| OPA | [README](../OPA/README.md) · [组织中心设计](../OPA/OPA-center/docs/README.md) · [消息转发设计](../OPA/OPA-relay/docs/README.md) |
+| OPA | [README](../OPA/README.md) · [协作客户端](../OPA/OPA-client/README.md) · [工作文件夹示例](../OPA/examples/README.md) · [组织中心设计](../OPA/OPA-center/docs/README.md) · [消息转发设计](../OPA/OPA-relay/docs/README.md) |
 | A4P Python SDK | [README](../A4P-python-sdk/README.md) · [协议规范](../A4P-python-sdk/A4P_PROTOCOL.md) · [SDK 设计](../A4P-python-sdk/A4P_SDK_DESIGN.md) |
 | A4P Java SDK | [README（中文）](../A4P-java-sdk/README_zh.md) · [API 参考（中文）](../A4P-java-sdk/docs/API_zh.md) · [规范化 JSON 与签名规则](../A4P-java-sdk/docs/serialization_and_signature_rules_zh.md) |
 | A4P ArkTS SDK | [README（中文）](../A4P-arkts-sdk/README_zh.md) |

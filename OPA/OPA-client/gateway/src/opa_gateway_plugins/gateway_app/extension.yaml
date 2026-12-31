@@ -1,0 +1,6 @@
+id: opa
+name: OPA
+version: "0.1.0"
+package_type: application
+description: OPA service lifecycle and verified owner RPCs
+requires_sdk: false

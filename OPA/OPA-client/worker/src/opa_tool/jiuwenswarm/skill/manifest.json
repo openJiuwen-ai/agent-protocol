@@ -1,0 +1,17 @@
+{
+  "package_type": "plugin",
+  "id": "opa-skill",
+  "name": "OPA SkillCommand",
+  "version": "0.1.0",
+  "description": "Permission-scoped commands for installed Skills.",
+  "metadata": {
+    "plugin_runtime": {
+      "contract_version": 1,
+      "profiles": ["work", "code"],
+      "role_scope": "main",
+      "direct_tools": ["run_skill_command"]
+    }
+  },
+  "rails": [{"file": "owner.py", "class": "SkillCommandRail"}],
+  "tools": [{"file": "owner.py", "class": "SkillCommand"}]
+}

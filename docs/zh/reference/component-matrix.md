@@ -10,6 +10,7 @@
 | A2A C++ SDK | `A2A/cpp-sdk` | C++17，动态库（`liba2a.so`） | Linux（glibc / musl，主要）、macOS | CMake ≥ 3.15、OpenSSL、libcurl、libevent、nlohmann_json | `ClientFactory::Create` / `HttpServerBuilder` + `AgentExecutor`；HTTP + JSON-RPC |
 | A2X Registry | `AgentRegistry` | Python ≥ 3.10，FastAPI 服务 + Python 客户端 + Web UI | 跨平台 | LLM 配置仅搜索需要；向量检索需 `[vector]` 附加 | `a2x-registry` 命令 / `A2XRegistryClient` |
 | OPA | `OPA` | Rust 服务与 Nginx 站点 | Linux x86_64 | Rust ≥ 1.91、musl、Nginx 与 Nchan | `OPA-center/` 和 `OPA-relay/` |
+| OPA Client | `OPA/OPA-client` | Python ≥ 3.11，Worker 和 Gateway 插件 | 随宿主 | JiuwenSwarm、Gateway、OPA Service 和通信包 | `common/`、`worker/`、`gateway/` |
 | A4P Python SDK | `A4P-python-sdk` | Python ≥ 3.10，库（`a4p`） | 跨平台 | `cryptography`、`webauthn`（随 `uv sync` 安装） | `A4PServer` / `A4PClient` / `A4PHTTPServer` |
 | A4P Java SDK | `A4P-java-sdk` | Java 17，Maven 构件（`io.openjiuwen:a4p-java-sdk`） | JVM | JDK ≥ 17、Maven ≥ 3.9 | `A4p` 静态门面；`Signer` / `SignatureVerifier` 注入 |
 | A4P ArkTS SDK | `A4P-arkts-sdk` | ArkTS，HAR 库（模块名 `a4p`） | HarmonyOS（API 12） | DevEco Studio 5.0+、ohpm、hvigorw、Bash | `A4p` / `A4pCodec` 命名空间；`Index.ets` 单一导出入口 |
@@ -63,6 +64,7 @@
 
 - **OPA-center** · [使用指南](../../../OPA/OPA-center/README.md) · [接口设计与样例](../../../OPA/OPA-center/docs/README.md) · [部署与升级](../../../OPA/OPA-center/deploy/README.md)
 - **OPA-relay** · [部署与联调](../../../OPA/OPA-relay/README.md) · [接口设计与样例](../../../OPA/OPA-relay/docs/README.md) · [测试客户端](../../../OPA/OPA-relay/client/README.md)
+- **OPA-client** · [协作客户端](../../../OPA/OPA-client/README.md) · [插件接入](../../../OPA/OPA-client/gateway/GATEWAY_INTEGRATION.md) · [Worker 插件](../../../OPA/OPA-client/worker/README.md) · [工作文件夹示例](../../../OPA/examples/README.md)
 
 ### A4P Python SDK（`A4P-python-sdk`，文档为中文）
 

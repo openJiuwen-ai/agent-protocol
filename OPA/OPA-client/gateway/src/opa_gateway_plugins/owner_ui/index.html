@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OPA 协作</title>
+  <link rel="stylesheet" href="session.css">
+  <script defer src="session.js" data-frame-key="__OPA_FRAME_KEY__"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>OPA 协作</h1>
+      <span id="badge" aria-live="polite">检查中</span>
+    </header>
+    <div class="identity">
+      <div><small>用户</small><strong id="account">—</strong><span class="presence" id="userState"></span></div>
+      <div><small>Agent</small><strong id="agent">—</strong><span class="presence" id="agentState"></span></div>
+    </div>
+    <p id="info" role="status"></p>
+    <nav hidden aria-label="OPA 功能">
+      <button data-tab="secretary">秘书会话</button>
+      <button data-tab="calendar">日历</button>
+      <button data-tab="account">账号</button>
+    </nav>
+    <p id="error" role="alert"></p>
+    <section id="accountPage">
+      <p id="expiry"></p>
+      <p id="profiles" hidden></p>
+      <section id="workspaceSetup" hidden>
+        <h2>个人工作文件夹</h2>
+        <p>确认后为当前账号创建独立副本。你也可以稍后在账号页设置。</p>
+        <button id="chooseWorkspace">选择工作文件夹</button>
+        <form id="workspaceForm" hidden>
+          <label>工作文件夹<select id="workspaceChoice" required></select></label>
+          <details>
+            <summary>使用自己的工作文件夹</summary>
+            <p>将「目录名/workspace/」放到下方位置，再点击「选择工作文件夹」刷新列表。</p>
+            <pre id="workspaceInputs"></pre>
+          </details>
+          <label>接待权限<select id="workspaceCard"></select></label>
+          <div id="policyField" hidden>
+            <label>权限配置文件<input id="workspacePolicy" type="file" accept=".yaml,.yml" aria-describedby="policyHint" disabled></label>
+            <small id="policyHint">选择已填写真实账号和名片的 YAML 文件，最大 64 KiB。权限文件由本机 Gateway 保存，不放入工作文件夹。</small>
+          </div>
+          <button id="previewWorkspace">预览绑定内容</button>
+        </form>
+        <div id="workspaceReview" hidden>
+          <h2>核对本次绑定</h2>
+          <p id="workspaceSummary"></p>
+          <details><summary>查看文件来源、策略和校验摘要</summary><pre id="workspaceDetails"></pre></details>
+          <button id="bindWorkspace">确认初始化并绑定</button>
+        </div>
+      </section>
+      <p id="workspaceResult" role="status"></p>
+      <form id="loginForm" hidden>
+        <label id="usernameField" hidden>组织账号<input id="username" autocomplete="username" maxlength="63" spellcheck="false" autocapitalize="none" disabled></label>
+        <label>组织密码<input id="loginPassword" type="password" autocomplete="current-password" maxlength="1024" required></label>
+        <button id="login">登录 OPA</button>
+        <div id="registerEntry" hidden>还没有组织账号？<button type="button" id="register">注册账号</button></div>
+      </form>
+      <form id="registration" hidden>
+        <label>组织账号<input id="newUsername" autocomplete="username" maxlength="63" required
+          pattern="[A-Za-z0-9][A-Za-z0-9.\-]{0,62}" spellcheck="false" autocapitalize="none"
+          title="以字母或数字开头，可包含点和连字符，最多 63 位" placeholder="例如 sun.lan"></label>
+        <div class="pair">
+          <label>设置密码<input id="newPassword" type="password" autocomplete="new-password" maxlength="1024" required></label>
+          <label>确认密码<input id="repeatPassword" type="password" autocomplete="new-password" maxlength="1024" required></label>
+        </div>
+        <fieldset>
+          <legend>默认 Agent 和首张名片</legend>
+          <small>名称已根据账号生成，可在注册前修改。注册后不能改名。</small>
+          <div class="pair">
+            <label>Agent 名称<input id="newAgent" autocomplete="off" spellcheck="false" maxlength="63" required
+              pattern="[a-z][a-z0-9\-]{0,62}" title="以小写字母开头，可包含小写字母、数字和连字符"></label>
+            <label>名片名<input id="newProfile" autocomplete="off" maxlength="128" required></label>
+          </div>
+          <label class="publish"><input id="publish" type="checkbox">向其他用户公开名片</label>
+          <small>勾选后，其他用户可以在 Agent 在线时搜到这张名片。</small>
+        </fieldset>
+        <button id="createAccount">注册账号</button>
+        <button type="button" id="backToLogin">返回登录</button>
+      </form>
+      <p id="registered" role="status"></p>
+      <footer id="signout" hidden><button id="switch" hidden>切换账号</button><button id="logout">退出 OPA</button></footer>
+      <div id="confirmBox" hidden>
+        <p id="warning"></p>
+        <footer><button id="cancel">取消</button><button id="confirm">确认退出</button></footer>
+      </div>
+    </section>
+    <div class="row" id="tools" hidden><small id="summary"></small><button id="refresh">刷新</button></div>
+    <p id="notice" role="status"></p>
+    <section id="secretaryPage" hidden>
+      <select aria-label="选择秘书会话"></select>
+      <div id="messages"></div>
+    </section>
+    <section id="calendarPage" hidden>
+      <div>
+        <div class="row"><h2 id="month"></h2><div>
+          <button id="prev" aria-label="上个月">‹</button>
+          <button id="today">今天</button>
+          <button id="next" aria-label="下个月">›</button>
+        </div></div>
+        <div id="weeks"></div><div id="days"></div>
+      </div>
+      <div class="agenda"><h2 id="date"></h2><div id="events"></div></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -26,7 +26,7 @@ For capability discovery, A2X search combines an automatically constructed **hie
 
 ### Organization-wide agent discovery and messaging with OPA
 
-OPA has two independently deployed modules. A gateway publishes its agent's route and public keys to OPA-center and can search for online agents by responsibility. The sender posts messages to OPA-relay over HTTPS, and the recipient receives them over WebSocket.
+OPA Client connects owner sessions and secretary sessions to task delegation and approval through JiuwenSwarm and Gateway plugins. The directory and relay run as independent services. A gateway publishes its agent's route and public keys to OPA-center and can search for online agents by responsibility. The sender posts messages to OPA-relay over HTTPS, and the recipient receives them over WebSocket.
 
 ### Verifiable authorization with A4P
 
@@ -74,7 +74,7 @@ agent-protocol/
 ├── MCP/cpp-sdk/          # MCP C++ client/server SDK and examples
 ├── A2A/cpp-sdk/          # A2A C++ client/server SDK and examples
 ├── AgentRegistry/        # A2X registry, Python client, web UI, and documentation
-├── OPA/                  # Organization directory, message relay, and deployment guides
+├── OPA/                  # Collaboration client, directory, relay, and workspace examples
 ├── A4P-python-sdk/       # A4P Python SDK, protocol documentation, and examples
 ├── A4P-java-sdk/         # A4P Java payment-intent SDK, canonical JSON rules, and examples
 ├── A4P-arkts-sdk/        # A4P ArkTS (HarmonyOS) payment-intent HAR library and on-device tests
@@ -98,7 +98,7 @@ cd agent-protocol
 | [MCP C++ SDK](./MCP/cpp-sdk/README.md) | C++17, CMake ≥ 3.15, and system dependencies; Linux/macOS | Install dependencies, build the SDK, and run the tool client/server examples. |
 | [A2A C++ SDK](./A2A/cpp-sdk/README.md) | C++17, CMake ≥ 3.15, and system dependencies; Linux is the primary validation platform | Build with examples enabled, then run the Hello World and streaming examples. |
 | [A2X Registry](./AgentRegistry/README.md) | Python ≥ 3.10; LLM configuration for A2X search | Install the registry, start the service, and register/query services through HTTP APIs or the UI. |
-| [OPA](./OPA/README.md) | Linux x86_64 server, Rust ≥ 1.91, Nginx, and Nchan | Deploy the directory and relay separately, then verify message delivery between gateways. |
+| [OPA](./OPA/README.md) | Client requires Python ≥ 3.11 and compatible hosts. Servers use Linux x86_64, Rust ≥ 1.91, Nginx, and Nchan | [Integrate the client](./OPA/OPA-client/README.md) or deploy the directory and relay separately. |
 | [A4P Python SDK](./A4P-python-sdk/README.md) | Python ≥ 3.10 and uv | Install dependencies and run the non-interactive Ed25519 authorization example. |
 | [A4P Java SDK](./A4P-java-sdk/README.md) | JDK ≥ 17 and Maven ≥ 3.9 | Run `mvn test` and `mvn package` in `A4P-java-sdk`, then run `PaymentExample` following the SDK guide. |
 | [A4P ArkTS SDK](./A4P-arkts-sdk/README.md) | DevEco Studio 5.0+ with HarmonyOS SDK API 12; `ohpm`, `hvigorw`, and Bash for command-line builds | Run `scripts/build.sh` to build the HAR and the on-device test HAP, then run the hypium suites in DevEco Studio or on a device. |
@@ -112,7 +112,7 @@ The components are built and installed separately. See each guide for complete d
 - **MCP:** [API reference](./MCP/cpp-sdk/docs/api/README.md) · [Dependencies](./MCP/cpp-sdk/docs/dependencies.md) · [Testing](./MCP/cpp-sdk/docs/testing.md)
 - **A2A:** [API reference](./A2A/cpp-sdk/docs/api/README.md) · [Dependencies](./A2A/cpp-sdk/docs/dependencies.md) · [Error handling](./A2A/cpp-sdk/docs/errors.md)
 - **A2X:** [Registry guide](./AgentRegistry/README.md) · [Python client](./AgentRegistry/client/README.md) · [Agent Team deployment](./AgentRegistry/README_forAgentTeam.md)
-- **OPA** · [Organization directory](./OPA/OPA-center/README.md) · [Message relay](./OPA/OPA-relay/README.md)
+- **OPA** · [Collaboration client](./OPA/OPA-client/README.md) · [Workspace examples](./OPA/examples/README.md) · [Organization directory](./OPA/OPA-center/README.md) · [Message relay](./OPA/OPA-relay/README.md)
 - **A4P:** [Protocol](./A4P-python-sdk/A4P_PROTOCOL.md) · [SDK design](./A4P-python-sdk/A4P_SDK_DESIGN.md) · [MCP integration example](./A4P-python-sdk/examples/note_mcp_a4p/README.md)
 - **A4P Java:** [SDK guide](./A4P-java-sdk/README.md) · [Canonical JSON and signed bytes](./A4P-java-sdk/docs/serialization_and_signature_rules.md) · [Payment example](./A4P-java-sdk/examples/src/main/java/io/openjiuwen/a4p/examples/PaymentExample.java)
 - **A4P ArkTS:** [SDK guide](./A4P-arkts-sdk/README.md) · [Canonical JSON and signed bytes](./A4P-java-sdk/docs/serialization_and_signature_rules.md)

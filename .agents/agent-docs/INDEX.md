@@ -19,7 +19,9 @@ generated: true
 | [AgentRegistry/client](#module-AgentRegistry-client) |
 | [MCP/cpp-sdk](#module-MCP-cpp-sdk) |
 | [OPA/OPA-center](#module-OPA-OPA-center) |
+| [OPA/OPA-client](#module-OPA-OPA-client) |
 | [OPA/OPA-relay](#module-OPA-OPA-relay) |
+| [OPA/examples](#module-OPA-examples) |
 | [未分类](#module-unclassified) |
 
 <a id="module-A2A-cpp-sdk"></a>
@@ -68,6 +70,14 @@ generated: true
 |---|---|---|---|---|
 | [F_20261226_1152_opa_center_relay](features/F_20261226_1152_opa_center_relay.md) | F | OPA 组织中心和消息转发站迁移 | WeiZheng96 | 无独立 D：迁入两个已有组件，沿用各自的接口与设计，无独立设计提案。 |
 
+<a id="module-OPA-OPA-client"></a>
+
+## OPA/OPA-client
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261231_1514_opa-client-migration](features/F_20261231_1514_opa-client-migration.md) | F | OPA Client 及个人工作文件夹示例迁移 | ZhangRan-Zora | 无独立 D：按已确认的迁移范围复用既有实现，保留六种工具的调用契约。 |
+
 <a id="module-OPA-OPA-relay"></a>
 
 ## OPA/OPA-relay
@@ -75,6 +85,14 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
 |---|---|---|---|---|
 | [F_20261226_1152_opa_center_relay](features/F_20261226_1152_opa_center_relay.md) | F | OPA 组织中心和消息转发站迁移 | WeiZheng96 | 无独立 D：迁入两个已有组件，沿用各自的接口与设计，无独立设计提案。 |
+
+<a id="module-OPA-examples"></a>
+
+## OPA/examples
+
+| ID / 文档 | 类型 | 标题 | 作者 | 关联 D |
+|---|---|---|---|---|
+| [F_20261231_1514_opa-client-migration](features/F_20261231_1514_opa-client-migration.md) | F | OPA Client 及个人工作文件夹示例迁移 | ZhangRan-Zora | 无独立 D：按已确认的迁移范围复用既有实现，保留六种工具的调用契约。 |
 
 <a id="module-unclassified"></a>
 

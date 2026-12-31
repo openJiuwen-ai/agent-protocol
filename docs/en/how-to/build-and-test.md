@@ -68,9 +68,12 @@ From `OPA/`, check the contracts and examples offline using Python 3.11+ with Py
 ```bash
 python -B -X utf8 OPA-center/docs/check_contracts.py
 python -B OPA-relay/tests/test_contracts.py
+python -m pytest -q OPA-client/worker/tests/test_skill_sources.py OPA-client/tests/test_dependencies.py
 ```
 
 Run the [directory build and Rust tests](../../../OPA/OPA-center/deploy/README.md) only on the server. Deploy the [message relay](../../../OPA/OPA-relay/README.md) separately using Nginx and Nchan.
+
+The last command checks client Skills and package boundaries with pytest. See [client regression tests](../../../OPA/OPA-client/README.md#依赖与回归测试) for the host and service dependencies of the full suite.
 
 ### A4P Python SDK (`A4P-python-sdk`, Python ≥ 3.10 + uv)
 

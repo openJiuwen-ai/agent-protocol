@@ -1,0 +1,198 @@
+id: calendar
+entry: tools/calendar/main.js
+operations:
+  free:
+    effect: read
+    roles:
+    - owner
+    - secretary
+    instants:
+    - start
+    - end
+    params:
+      type: object
+      additionalProperties: false
+      required:
+      - start
+      - end
+      - minutes
+      properties:
+        start:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+        end:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+  book:
+    effect: write
+    roles:
+    - owner
+    prompt: 创建下列会议并允许向已确认参与人提供同步凭据
+    labels:
+      id: 会议 ID
+      title: 会议主题
+      organizer: 组织者
+      participants: 全部参与人
+      start: 开始
+      end: 结束
+    instants:
+    - start
+    - end
+    sets:
+    - participants
+    params:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - title
+      - organizer
+      - participants
+      - start
+      - end
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 140
+          pattern: ^[^\x00-\x1f]+$
+        organizer:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-zA-Z0-9_.-]+$
+        participants:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-zA-Z0-9_.-]+$
+          minItems: 2
+          maxItems: 32
+          uniqueItems: true
+        start:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+        end:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+  accept:
+    effect: grant
+    roles:
+    - secretary
+    prompt: 同意参加下列会议，并允许成约后同步到我的日历。向组织者回复仍须另行确认。
+    labels:
+      id: 会议 ID
+      title: 会议主题
+      organizer: 组织者
+      participants: 全部参与人
+      start: 开始
+      end: 结束
+    instants:
+    - start
+    - end
+    sets:
+    - participants
+    params:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - title
+      - organizer
+      - participants
+      - start
+      - end
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 140
+          pattern: ^[^\x00-\x1f]+$
+        organizer:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-zA-Z0-9_.-]+$
+        participants:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-zA-Z0-9_.-]+$
+          minItems: 2
+          maxItems: 32
+          uniqueItems: true
+        start:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+        end:
+          type: string
+          minLength: 1
+          maxLength: 35
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$
+    key: id
+    redeem: sync
+  sync:
+    effect: redeem
+    roles:
+    - secretary
+    params:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - source_ref
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$
+        source_ref:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: ^[a-f0-9]{32}$
+  month:
+    effect: view
+    roles:
+    - view
+    view: month
+    params:
+      type: object
+      additionalProperties: false
+      required:
+      - month
+      properties:
+        month:
+          type: string
+          minLength: 1
+          maxLength: 7
+          pattern: ^[1-9]\d{3}-(0[1-9]|1[0-2])$

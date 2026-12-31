@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_task:result",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/TaskToolDetail"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "$ref": "#/$defs/TaskId"
+              },
+              "state": {
+                "$ref": "#/$defs/TaskState"
+              },
+              "to": {
+                "$ref": "#/$defs/AgentName"
+              },
+              "cardName": {
+                "$ref": "#/$defs/ProfileName"
+              }
+            },
+            "required": [
+              "task",
+              "state",
+              "to",
+              "cardName"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "TaskId": {
+      "type": "string",
+      "pattern": "^tsk_[A-Za-z0-9]+$"
+    },
+    "AgentName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(?![\\s\\S])"
+    },
+    "TaskState": {
+      "enum": [
+        "submitted",
+        "working",
+        "waiting",
+        "input_required",
+        "completed",
+        "rejected",
+        "failed"
+      ]
+    },
+    "ProfileName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!\\s)(?![\\s\\S]*[\\x00-\\x1F\\x7F-\\x9F])[\\s\\S]*\\S(?![\\s\\S])",
+      "description": "组织内唯一，NFC 规范化，区分大小写，禁止首尾空白和控制字符。",
+      "examples": [
+        "孙岚的信贷秘书"
+      ]
+    },
+    "TaskToolDetail": {
+      "$ref": "#/$defs/TaskCompletion",
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/TaskId"
+        },
+        "state": {
+          "$ref": "#/$defs/TaskState"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "peer_seq": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/MessageId"
+                  },
+                  "kind": {
+                    "$ref": "#/$defs/EventKind"
+                  },
+                  "parts": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/Part"
+                    },
+                    "minItems": 1
+                  },
+                  "reply_to": {
+                    "$ref": "#/$defs/MessageId"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "parts"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "peer_seq",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "next_cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "conversation_state": {
+          "$ref": "#/$defs/ConversationState"
+        },
+        "to": {
+          "$ref": "#/$defs/AgentName"
+        },
+        "cardName": {
+          "$ref": "#/$defs/ProfileName"
+        }
+      },
+      "required": [
+        "task",
+        "state",
+        "conversation_state",
+        "messages",
+        "next_cursor",
+        "more",
+        "terminal",
+        "to",
+        "cardName"
+      ],
+      "additionalProperties": false
+    },
+    "ConversationState": {
+      "enum": [
+        "open",
+        "closed"
+      ]
+    },
+    "MessageId": {
+      "type": "string",
+      "pattern": "^msg_[A-Za-z0-9]+$"
+    },
+    "Part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "EventKind": {
+      "enum": [
+        "reply",
+        "event",
+        "update"
+      ]
+    },
+    "TaskCompletion": {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "completed",
+              "rejected",
+              "failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "terminal": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "terminal": {
+            "const": false
+          }
+        }
+      }
+    }
+  }
+}

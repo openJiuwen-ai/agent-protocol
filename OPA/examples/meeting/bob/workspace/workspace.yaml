@@ -1,0 +1,17 @@
+version: 1
+resources:
+- kind: playbook
+  id: meeting-owner
+  roles:
+  - owner
+  description: 发起会议预约、征集空档、选时、重发邀请
+  file: playbooks/meeting-owner.md
+- kind: playbook
+  id: meeting-secretary
+  roles:
+  - secretary
+  description: 接待会议邀约、查询空档、参会及同步
+  file: playbooks/meeting-secretary.md
+tools:
+- id: calendar
+  descriptor: tools/calendar/tool.yaml

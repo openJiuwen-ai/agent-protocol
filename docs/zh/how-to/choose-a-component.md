@@ -38,6 +38,7 @@
 | C++ 技术栈、嵌入式 / 高性能场景（Linux / macOS） | MCP C++ SDK、A2A C++ SDK |
 | Python 服务端（≥ 3.10） | A2X Registry、A4P Python SDK |
 | Linux x86_64 服务器、Rust ≥ 1.91、Nginx 与 Nchan | OPA |
+| Python ≥ 3.11，JiuwenSwarm 和 Gateway 插件 | [OPA Client](../../../OPA/OPA-client/README.md) |
 | Python ≥ 3.9、LLM 网关 / 代理场景 | IntelliRouter |
 | JVM 服务端（JDK ≥ 17，Maven ≥ 3.9） | A4P Java SDK |
 | HarmonyOS 应用（DevEco Studio 5.0+，API 12） | A4P ArkTS SDK |

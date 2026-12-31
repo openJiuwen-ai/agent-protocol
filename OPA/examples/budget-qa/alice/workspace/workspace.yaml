@@ -1,0 +1,9 @@
+version: 1
+resources:
+- id: budget-summary
+  kind: material
+  description: 平台组年度预算执行汇总，含统计单位和余额口径
+  roles:
+  - owner
+  - secretary
+  file: materials/budget-2026.md

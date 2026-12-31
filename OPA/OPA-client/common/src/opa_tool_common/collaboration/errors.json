@@ -1,0 +1,41 @@
+{
+  "connection_reason": [
+    "activation_timeout",
+    "identity_unresolved",
+    "binding_replaced",
+    "session_expired",
+    "credentials_invalid",
+    "activation_cancelled",
+    "activation_unknown",
+    "connection_lost",
+    "relay_unavailable",
+    "lease_expired",
+    "center_unavailable",
+    "activation_failed"
+  ],
+  "contract_error": [
+    "bad_request",
+    "not_permitted",
+    "call_conflict",
+    "config_invalid",
+    "unavailable",
+    "bad_credentials",
+    "identity_unresolved",
+    "no_default",
+    "conflict",
+    "not_found",
+    "conversation_closed",
+    "task_closed",
+    "agent_unavailable",
+    "submission_unknown"
+  ],
+  "send_reason_examples": [
+    "not_callable",
+    "outcome_unknown",
+    "not_permitted",
+    "conversation_closed",
+    "expired",
+    "agent_unavailable",
+    "unavailable"
+  ]
+}

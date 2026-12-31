@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opa:tools:opa_find:result",
+  "type": "object",
+  "properties": {
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!\\s)(?![\\s\\S]*[\\x00-\\x1F\\x7F-\\x9F])[\\s\\S]*\\S(?![\\s\\S])",
+            "description": "组织内唯一，NFC 规范化，区分大小写，禁止首尾空白和控制字符。",
+            "examples": [
+              "孙岚的信贷秘书"
+            ]
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}(?![\\s\\S])"
+          },
+          "username": {
+            "type": "string",
+            "description": "组织内唯一的规范账号。",
+            "pattern": "^(?!\\.{1,2}$)[a-z0-9.-]+(?![\\s\\S])",
+            "examples": [
+              "hdsunlan"
+            ]
+          },
+          "display_name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "tags"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "同一名片内唯一的技能标识。",
+                  "pattern": "\\S"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "技能名称。",
+                  "pattern": "\\S"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "技能说明。"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "examples": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "inputModes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "outputModes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "description": "id 和 name 必须含非空白字符。id 卡内唯一，说明和标签必传，无内容可分别传空串和空数组。"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "agent",
+          "username",
+          "display_name",
+          "description",
+          "skills"
+        ]
+      }
+    },
+    "next_cursor": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "cards"
+  ],
+  "$defs": {}
+}

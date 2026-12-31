@@ -1,0 +1,7 @@
+id: opa-bindings
+name: OPA E2A Bindings
+version: 0.1.0
+description: Verify OPA session grants before Work chat requests
+author: OPA
+requires_transport: false
+dependencies: {}

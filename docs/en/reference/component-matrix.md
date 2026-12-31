@@ -10,6 +10,7 @@ This page summarizes the agent-protocol components as a matrix: directory, langu
 | A2A C++ SDK | `A2A/cpp-sdk` | C++17, shared library (`liba2a.so`) | Linux (glibc / musl, primary), macOS | CMake ≥ 3.15, OpenSSL, libcurl, libevent, nlohmann_json | `ClientFactory::Create` / `HttpServerBuilder` + `AgentExecutor`; HTTP + JSON-RPC |
 | A2X Registry | `AgentRegistry` | Python ≥ 3.10, FastAPI service + Python client + web UI | Cross-platform | LLM config only for search; `[vector]` extras for vector search | `a2x-registry` command / `A2XRegistryClient` |
 | OPA | `OPA` | Rust service and Nginx site | Linux x86_64 | Rust ≥ 1.91, musl, Nginx, and Nchan | `OPA-center/` and `OPA-relay/` |
+| OPA Client | `OPA/OPA-client` | Python ≥ 3.11, Worker and Gateway plugins | Host platforms | JiuwenSwarm, Gateway, OPA Service and the communication package | `common/`, `worker/`, `gateway/` |
 | A4P Python SDK | `A4P-python-sdk` | Python ≥ 3.10, library (`a4p`) | Cross-platform | `cryptography`, `webauthn` (installed by `uv sync`) | `A4PServer` / `A4PClient` / `A4PHTTPServer` |
 | A4P Java SDK | `A4P-java-sdk` | Java 17, Maven artifact (`io.openjiuwen:a4p-java-sdk`) | JVM | JDK ≥ 17, Maven ≥ 3.9 | `A4p` static facade; `Signer` / `SignatureVerifier` injection |
 | A4P ArkTS SDK | `A4P-arkts-sdk` | ArkTS, HAR library (module `a4p`) | HarmonyOS (API 12) | DevEco Studio 5.0+, ohpm, hvigorw, Bash | `A4p` / `A4pCodec` namespaces; `Index.ets` as the single export entry |
@@ -63,6 +64,7 @@ Each component's full documentation (API, protocol, deployment details) lives in
 
 - **OPA-center** · [User guide](../../../OPA/OPA-center/README.md) · [API design and examples](../../../OPA/OPA-center/docs/README.md) · [Deployment and upgrades](../../../OPA/OPA-center/deploy/README.md)
 - **OPA-relay** · [Deployment and testing](../../../OPA/OPA-relay/README.md) · [API design and examples](../../../OPA/OPA-relay/docs/README.md) · [Test client](../../../OPA/OPA-relay/client/README.md)
+- **OPA-client** · [Collaboration client](../../../OPA/OPA-client/README.md) · [Gateway integration](../../../OPA/OPA-client/gateway/GATEWAY_INTEGRATION.md) · [Worker plugin](../../../OPA/OPA-client/worker/README.md) · [Workspace examples](../../../OPA/examples/README.md)
 
 ### A4P Python SDK (`A4P-python-sdk`, docs in Chinese)
 
